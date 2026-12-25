@@ -58,7 +58,7 @@ $tray = Measure-App 'In the tray, window never opened' 20
 [void]$show.Set()
 Start-Sleep 12
 Shot 'window'
-foreach ($place in @(@(170, 86, '#2c4a73', 'the page that is open'), @(90, 400, '#0c0d0f', 'the side'), @(240, 700, '#17191c', 'a card'), @(1060, 580, '#2c4a73', 'the input in use'))) {
+foreach ($place in @(@(150, 86, '#2c4a73', 'the page that is open'), @(90, 400, '#0c0d0f', 'the side'), @(240, 700, '#17191c', 'a card'), @(1060, 580, '#2c4a73', 'the input in use'))) {
     $color = Color-At $place[0] $place[1]
     Check ($color -eq $place[2]) "the window shows $($place[3]): $color"
 }

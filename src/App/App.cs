@@ -14,7 +14,7 @@ namespace DacEqSwitcher
         public static string DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DAC EQ Switcher 3");
         public static string ExePath => Assembly.GetEntryAssembly().Location;
 
-        const int DayMs = 24 * 60 * 60 * 1000, FirstUpdateCheckMs = 60000;
+        const int DayMs = 24 * 60 * 60 * 1000, FirstUpdateCheckMs = 60000, LookMs = 1000;
         static readonly int[] apoCheckMs = { 2000, 8000 };   // after a device change Windows takes a moment to set up a playback device
 
         readonly RuleEngine engine;
@@ -28,6 +28,8 @@ namespace DacEqSwitcher
         bool fixing;
         Eq solo;                   // what plays instead of the EQ in use while one filter is listened to
         double dacRate;
+        int looked;
+        bool dacChanging;          // the rules are checked because of the DAC, not the PC
         double fixedMask = 1, fixedLink;   // to go back to after fixed 0 dB
 
         public Settings Settings { get; }
@@ -113,7 +115,9 @@ namespace DacEqSwitcher
                     CheckRate();
                 }
             }
+            dacChanging = true;
             RunRules();
+            dacChanging = false;
         }
 
         /// The version is four numbers written in hexadecimal, second half first: 0x23071607 is 16.07.23.07.
@@ -125,7 +129,8 @@ namespace DacEqSwitcher
         {
             if (Dac.Known && !Dac.Busy)
             {
-                around.Look();
+                // turning the knob gets here many times a second; the PC doesn't have to be looked at each time
+                if (Environment.TickCount - looked > LookMs || !dacChanging) { around.Look(); looked = Environment.TickCount; }
                 var started = engine.Run(Settings.Rules);
                 Dac.Ceiling = engine.VolumeLimit;
                 if (started.Count > 0)
@@ -378,14 +383,14 @@ namespace DacEqSwitcher
                     var eq = Eqs.Load(name);
                     if (eq.Locked) { notes.Add("This EQ can't be combined with others"); break; }
                     bool fresh = eq.Idle;
+                    var added = Eqs.Import(file, name, notes);
+                    if (added.Empty) { notes.Add(Path.GetFileName(file) + " has no EQ in it"); continue; }
                     if (fresh && name.StartsWith("New EQ"))
                     {
                         string better = Eqs.Unused(title);
                         RenameEq(name, better);
                         name = better;
                     }
-                    var added = Eqs.Import(file, name, notes);
-                    if (added.Empty) { notes.Add(Path.GetFileName(file) + " has no EQ in it"); continue; }
                     if (added.Locked && !fresh)
                     {
                         string own = Eqs.Unused(title);
