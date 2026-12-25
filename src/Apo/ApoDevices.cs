@@ -13,8 +13,8 @@ namespace DacEqSwitcher
     ///
     /// Windows makes a new playback device (a new endpoint GUID) when a USB DAC re-enumerates,
     /// e.g. on another USB port or after a driver update. Equalizer APO stays on the old one, so the
-    /// EQ stops. The old endpoint keeps Equalizer APO's settings in the registry; Repair copies them
-    /// to the new one exactly as Equalizer APO's Device Selector would install it.
+    /// EQ stops. The old endpoint keeps Equalizer APO's settings in the registry; ReadState and Install
+    /// bring them to the new one exactly as Equalizer APO's Device Selector would.
     static class ApoDevices
     {
         const string RenderPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render";

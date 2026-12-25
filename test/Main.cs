@@ -4,8 +4,11 @@ namespace DacEqSwitcher.Tests
 {
     static class Tests
     {
+        /// No argument: the checks. --ui: for ui.py. --window folder: for window.ps1.
+        [STAThread]
         static int Main(string[] args)
         {
+            if (args.Length == 2 && args[0] == "--window") { RealWindow.Run(args[1]); return 0; }
             var loop = new Loop();
             if (args.Length > 0 && args[0] == "--ui") { PageHost.Run(loop); return 0; }
             EqTests.Run();
