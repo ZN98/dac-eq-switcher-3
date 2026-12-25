@@ -35,6 +35,19 @@ jobs:
       - name: Test the window and background use
         run: ./test/window.ps1 (Resolve-Path tests/Tests.exe) screenshots
 
+      - name: Start the program itself
+        run: |
+          $exe = Resolve-Path out/DacEqSwitcher.exe
+          $app = Start-Process $exe -ArgumentList '--tray' -PassThru
+          Start-Sleep 8
+          $second = Start-Process $exe -PassThru
+          if (-not $second.WaitForExit(10000)) { throw 'A second copy is running' }
+          Start-Sleep 8
+          $app.Refresh()
+          if ($app.HasExited -or $app.MainWindowTitle -ne 'DAC EQ Switcher') { throw 'Starting it again should show the window' }
+          Stop-Process $app
+          Get-Content "$env:APPDATA/DAC EQ Switcher 3/log.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match 'Error' } | ForEach-Object { throw $_ }
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
