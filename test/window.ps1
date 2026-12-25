@@ -3,6 +3,13 @@
 param([string]$Program, [string]$Shots)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -Namespace Native -Name Window -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)] public struct Box { public int Left, Top, Right, Bottom; }
+[DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr window, out Box box);
+[DllImport("user32.dll")] public static extern int MapWindowPoints(IntPtr from, IntPtr to, ref Box box, int points);
+[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+'@
+[void][Native.Window]::SetProcessDPIAware()
 New-Item -ItemType Directory -Force $Shots | Out-Null
 $folder = Join-Path $env:TEMP ([guid]::NewGuid())
 $show = New-Object System.Threading.EventWaitHandle($false, 'AutoReset', 'Local\DacEqSwitcherTest.Show')
@@ -30,6 +37,19 @@ function Shot([string]$Name) {
     $picture.Save((Join-Path $Shots "$Name.png"))
 }
 
+# The colour at a place on the page, which is 1300 x 770 at any scale
+function Color-At([int]$X, [int]$Y) {
+    $app.Refresh()
+    $box = New-Object Native.Window+Box
+    [void][Native.Window]::GetClientRect($app.MainWindowHandle, [ref]$box)
+    [void][Native.Window]::MapWindowPoints($app.MainWindowHandle, [IntPtr]::Zero, [ref]$box, 2)
+    $scale = ($box.Right - $box.Left) / 1300
+    $picture = New-Object System.Drawing.Bitmap (Join-Path $Shots 'window.png')
+    $c = $picture.GetPixel([int]($box.Left + $X * $scale), [int]($box.Top + $Y * $scale))
+    $picture.Dispose()
+    '#{0:x2}{1:x2}{2:x2}' -f $c.R, $c.G, $c.B
+}
+
 function Check([bool]$Ok, [string]$What) { if (-not $Ok) { Write-Host "FAIL  $What"; $script:failed = $true } }
 
 Start-Sleep 15
@@ -38,6 +58,10 @@ $tray = Measure-App 'In the tray, window never opened' 20
 [void]$show.Set()
 Start-Sleep 12
 Shot 'window'
+foreach ($place in @(@(170, 86, '#2c4a73', 'the page that is open'), @(90, 400, '#0c0d0f', 'the side'), @(240, 700, '#17191c', 'a card'), @(1060, 580, '#2c4a73', 'the input in use'))) {
+    $color = Color-At $place[0] $place[1]
+    Check ($color -eq $place[2]) "the window shows $($place[3]): $color"
+}
 $open = Measure-App 'Window open' 10
 Check ($open.WebProcesses -gt 0) 'the window shows its page'
 $app.Refresh()

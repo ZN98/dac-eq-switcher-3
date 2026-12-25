@@ -54,7 +54,7 @@ namespace DacEqSwitcher
 
         /// Where Windows keeps these settings. Tests use a stand-in.
         public static Func<RegistryKey> Root = () => RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-        public static bool Testing;
+        public static bool Testing = false;
 
         static bool IsApo(object v)
         {
