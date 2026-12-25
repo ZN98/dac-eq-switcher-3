@@ -120,7 +120,7 @@ def main():
     if shots:
         shots.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = p.chromium.launch(channel='msedge' if os.name == 'nt' else None)  # Edge is what WebView2 uses
         for test in TESTS if len(sys.argv) < 4 else [globals()[sys.argv[3]]]:
             app = App(browser, program)
             try:

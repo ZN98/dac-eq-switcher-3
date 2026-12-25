@@ -5,6 +5,10 @@ on:
   push:
   pull_request:
 
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
@@ -26,7 +30,6 @@ jobs:
       - name: Test the interface
         run: |
           pip install --quiet playwright
-          python -m playwright install --with-deps chromium
           python test/ui.py tests/Tests.exe screenshots
 
       - name: Test the window and background use
