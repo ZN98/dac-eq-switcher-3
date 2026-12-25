@@ -1,0 +1,516 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace DacEqSwitcher
+{
+    /// Brings everything together: the DAC, the EQs, Equalizer APO and the rules. Everything here runs on the main thread.
+    sealed class App : IRuleTarget, IDisposable
+    {
+        public static string DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DAC EQ Switcher 3");
+        public static string ExePath => Assembly.GetEntryAssembly().Location;
+
+        const int DayMs = 24 * 60 * 60 * 1000, FirstUpdateCheckMs = 60000;
+        static readonly int[] apoCheckMs = { 2000, 8000 };   // after a device change Windows takes a moment to set up a playback device
+
+        readonly RuleEngine engine;
+        readonly Surroundings around;
+        readonly AudioDevices audio;
+        readonly Later look, updateCheck, apoCheck;
+        string applied;            // what Equalizer APO was last told: the EQ's name, or null for none
+        bool appliedOnce, eqChanged;
+        int apoChecks;
+        bool repairTried;          // Windows asks for permission, so it's only tried once each time Equalizer APO is gone
+        bool fixing;
+        Eq solo;                   // what plays instead of the EQ in use while one filter is listened to
+        double dacRate;
+        double fixedMask = 1, fixedLink;   // to go back to after fixed 0 dB
+
+        public Settings Settings { get; }
+        public EqStore Eqs { get; }
+        public EqualizerApo Apo { get; }
+        public DacControl Dac { get; }
+        public int MicVolume { get; private set; } = -1;   // percent, -1: there is no microphone
+        public bool MicMuted { get; private set; }
+        public Updater Updater { get; } = new Updater();
+        public EqualizerApo.State ApoState { get; private set; }
+
+        /// The EQ in use, or Settings.NoEq.
+        public string Eq { get; private set; }
+
+        /// Counts up whenever an EQ or the rate it plays at changes, so that the window knows when to draw it again.
+        public int EqVersion { get; private set; }
+        public int SampleRate { get; private set; } = 48000;
+
+        public IList<Rule> LiveRules => engine.Live;
+        public bool RuleHoldsEq => engine.HoldsEq;
+        public bool Overridden(Rule rule, string type) => engine.Overridden(rule, type);
+        public double? VolumeLimit => engine.VolumeLimit;
+
+        /// The DAC seen last, also while it isn't connected.
+        public string ModelName => Dac.Model?.Name ?? Settings.Model;
+
+        /// Anything that the window or the tray icon shows.
+        public event Action Changed;
+
+        /// Something to tell the user with a notification: title and text.
+        public event Action<string, string> Notice;
+
+        /// An update has taken over.
+        public event Action Exit;
+
+        public App(DacConnection.Opener open, EqualizerApo apo, Surroundings around, AudioDevices audio)
+        {
+            Directory.CreateDirectory(DataFolder);
+            string settings = Path.Combine(DataFolder, "settings.json");
+            bool first = !File.Exists(settings);
+            Settings = Settings.Load(settings);
+            Eqs = new EqStore(Path.Combine(DataFolder, "EQ profiles"));
+            if (first)
+            {
+                OldVersion.TakeOver(Settings, Eqs);
+                Settings.Save();
+            }
+            Apo = apo;
+            this.around = around;
+            this.audio = audio;
+            engine = new RuleEngine(this);
+            Eq = Settings.DefaultEq;
+            look = new Later(RunRules);
+            updateCheck = new Later(CheckForUpdate);
+            apoCheck = new Later(OnApoCheck);
+            Dac = new DacControl(open, SynchronizationContext.Current);
+            Dac.Changed += OnDacChanged;
+            around.Changed += RunRules;
+            around.Watch(Settings.Rules);
+        }
+
+        public void Start()
+        {
+            Dac.Start();
+            DevicesChanged();
+            if (Settings.CheckUpdates) updateCheck.Start(FirstUpdateCheckMs);
+        }
+
+        void OnDacChanged(bool byDac)
+        {
+            if (byDac && Dac.Known)
+            {
+                string firmware = Firmware((uint)Dac.State["firmware"]);
+                if (Settings.Model != Dac.Model.Name || firmware != null && Settings.Firmware != firmware)
+                {
+                    Settings.Model = Dac.Model.Name;
+                    Settings.Firmware = firmware ?? Settings.Firmware;
+                    Settings.Save();
+                }
+                if (dacRate != Dac.State["rate"])
+                {
+                    dacRate = Dac.State["rate"];
+                    CheckRate();
+                }
+            }
+            RunRules();
+        }
+
+        /// The version is four numbers written in hexadecimal, second half first: 0x23071607 is 16.07.23.07.
+        static string Firmware(uint v) => v == 0 ? null : string.Join(".", new[] { 8, 0, 24, 16 }.Select(shift => (v >> shift & 0xFF).ToString("x2")));
+
+        // ----------------------------------------------------------------- rules --
+        /// Checks the rules and does what follows. Rules rest while the DAC is away: the last EQ stays.
+        public void RunRules()
+        {
+            if (Dac.Known && !Dac.Busy)
+            {
+                around.Look();
+                var started = engine.Run(Settings.Rules);
+                Dac.Ceiling = engine.VolumeLimit;
+                if (started.Count > 0)
+                {
+                    Log.Write("Rule: " + string.Join(", ", started));
+                    if (Settings.Notify) Notice?.Invoke("Rule: " + string.Join(", ", started), "EQ: " + Eq);
+                }
+                int next = around.NextLook();
+                if (next > 0) look.Start(next); else look.Stop();
+                ApplyEq();
+            }
+            else look.Stop();
+            Changed?.Invoke();
+        }
+
+        /// Replaces the list. Rules that stayed the same keep running as they are.
+        public void SetRules(List<Rule> rules)
+        {
+            var old = Settings.Rules.GroupBy(r => Json.Write(r.ToJson())).ToDictionary(g => g.Key, g => g.First());
+            Settings.Rules = rules.Select(r => old.TryGetValue(Json.Write(r.ToJson()), out var same) ? same : r).ToList();
+            Settings.Save();
+            around.Watch(Settings.Rules);
+            RunRules();
+        }
+
+        public bool Holds(Condition c)
+        {
+            if (c.Type != "out" && c.Type != "input" && c.Type != "gain") return around.Holds(c);
+            string key = c.Type == "out" ? OutputKey : c.Type;
+            return Dac.State.Has(key) && Dac.State[key] == c.Number != c.Not;
+        }
+
+        string OutputKey => Dac.Model.Kind == "dx5" ? "out" : "mask";
+
+        public object Get(string type)
+        {
+            switch (type)
+            {
+                case "eq": return Eq;
+                case "outs": return Dac.State[OutputKey];
+                case "vol": return Dac.Volume;
+                case "micMute": return audio.MicMuted(ModelName) ? 1.0 : 0.0;
+                default: return Dac.State[type];
+            }
+        }
+
+        public void Set(string type, object value)
+        {
+            switch (type)
+            {
+                case "eq": solo = null; Eq = Eqs.Exists((string)value) ? (string)value : Settings.NoEq; break;
+                case "eqDefault": Settings.DefaultEq = (string)value; Settings.Save(); break;
+                case "outs": Dac.Set(OutputKey, (double)value); break;
+                case "vol": Dac.FadeVolume(DacControl.Step((double)value)); break;
+                case "micMute": MuteMic((double)value == 1); break;
+                case "fixed" when !Dac.State.Has("fixed"): break;   // not every model has it
+                default: Dac.Set(type, (double)value); break;
+            }
+        }
+
+        // ----------------------------------------------------------- microphone --
+        public void SetMicVolume(int percent)
+        {
+            audio.SetMicVolume(ModelName, percent);
+            MicVolume = percent;
+        }
+
+        public void MuteMic(bool muted)
+        {
+            audio.SetMicMuted(ModelName, muted);
+            MicMuted = muted;
+            Changed?.Invoke();
+        }
+
+        /// Looks at what Windows doesn't report. Only while the window is open.
+        public void Refresh()
+        {
+            int volume = audio.MicVolume(ModelName);
+            bool muted = audio.MicMuted(ModelName), changed = volume != MicVolume || muted != MicMuted;
+            MicVolume = volume;
+            MicMuted = muted;
+            changed |= CheckRate();
+            CheckApo();
+            if (changed) Changed?.Invoke();
+        }
+
+        // --------------------------------------------------------- changed by hand --
+        /// Changes a DAC setting from the window.
+        public void SetDac(string key, double value)
+        {
+            if (key == "optVol" && Dac.State["link"] == 1)   // the two move together, and the DAC takes the other one
+            {
+                key = "vol";
+                value += Dac.State["vol"] - Dac.State["optVol"];
+            }
+            if (key == "vol")
+            {
+                engine.VolumeChanged();
+                value = DacControl.Step(Math.Min(value, engine.VolumeLimit ?? 0));
+            }
+            if (key == "fixed" && engine.VolumeLimit != null) return;
+            if (key == "fixed" && value == 1) { fixedMask = Dac.State["mask"]; fixedLink = Dac.State["link"]; }
+            Dac.Set(key, value);
+            if (key != "fixed" || value == 1) return;
+            Dac.Set("mask", fixedMask);
+            Dac.Set("link", fixedLink);
+        }
+
+        /// Picks an EQ. It stays the one to use when no rule sets another; while a rule does, it lasts until that rule ends.
+        public void PickEq(string name)
+        {
+            Set("eq", name);
+            if (!engine.HoldsEq) { Settings.DefaultEq = Eq; Settings.Save(); }
+            ApplyEq();
+            Changed?.Invoke();
+        }
+
+        public void SetDefaultEq(string name)
+        {
+            Settings.DefaultEq = name;
+            Settings.Save();
+            if (engine.HoldsEq) engine.EqAfter = name; else Set("eq", name);
+            ApplyEq();
+            Changed?.Invoke();
+        }
+
+        public void SetEqOn(bool on)
+        {
+            Settings.EqOn = on;
+            Settings.Save();
+            appliedOnce = true;
+            ApplyEq();
+            Changed?.Invoke();
+        }
+
+        // ------------------------------------------------------------------- EQs --
+        /// Gives Equalizer APO the EQ in use, if that or its contents changed. Until the DAC is seen for the first time
+        /// the EQ from last time stays.
+        void ApplyEq()
+        {
+            appliedOnce |= Dac.Known;
+            if (!appliedOnce) return;
+            string name = Settings.EqOn && Eq != Settings.NoEq ? Eq : null;
+            if (name == applied && !eqChanged) return;
+            applied = name;
+            eqChanged = false;
+            var eq = name == null ? null : solo ?? LoadEq(name);
+            Apo.Use(name, eq, eq != null && Eqs.HasFiles(name) ? Eqs.FilesOf(name) : null, SampleRate);
+        }
+
+        /// Null if it can't be read.
+        public Eq LoadEq(string name)
+        {
+            try { return Eqs.Load(name); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Write(name + ": " + ex.Message); return null; }
+        }
+
+        /// Equalizer APO works at the rate Windows sends to the DAC, and impulse responses have to match it.
+        bool CheckRate()
+        {
+            int rate = audio.SampleRate(ModelName);
+            if (rate <= 0 || rate == SampleRate) return false;
+            SampleRate = rate;
+            EqVersion++;
+            eqChanged |= Eqs.HasFiles(Eq);
+            ApplyEq();
+            return true;
+        }
+
+        void EqChanged(string name)
+        {
+            EqVersion++;
+            if (name == Eq) eqChanged = true;
+            ApplyEq();
+            Changed?.Invoke();
+        }
+
+        /// Stores an EQ, working out its preamp if that is automatic. listen: a filter to hear on its own, as its tab and
+        /// place there; null: all of them.
+        public void SaveEq(string name, Eq eq, Tuple<int, int> listen = null)
+        {
+            if (eq.Auto && !eq.Locked) eq.Preamp = Response.SafePreamp(eq, Eqs.FilesOf(name), SampleRate);
+            Eqs.Save(name, eq);
+            solo = listen == null || name != Eq ? null : eq.Solo(listen.Item1, listen.Item2);
+            EqChanged(name);
+        }
+
+        /// Plays the whole EQ again.
+        public void StopListening()
+        {
+            if (solo == null) return;
+            solo = null;
+            eqChanged = true;
+            ApplyEq();
+        }
+
+        /// EQs were added or got another name.
+        public void EqsChanged()
+        {
+            EqVersion++;
+            ApplyEq();
+            Changed?.Invoke();
+        }
+
+        /// The EQ in use for the graph: both sides together (null if they can't be told apart), left and right.
+        /// Null if there is none or it can't be worked out.
+        public double[][] Curves(double[] frequencies)
+        {
+            var eq = Eq == Settings.NoEq ? null : LoadEq(Eq);
+            var sides = eq == null ? null : Response.Of(eq, Eqs.FilesOf(Eq), SampleRate, frequencies);
+            if (sides == null) return null;
+            var both = eq.Locked ? null : eq.Sided ? Response.Of(eq.Shared(), Eqs.FilesOf(Eq), SampleRate, frequencies)?[0] : sides[0];
+            return new[] { both, sides[0], sides[1] };
+        }
+
+        public void RenameEq(string from, string to)
+        {
+            Eqs.Rename(from, to);
+            Replace(from, to);
+            applied = applied == from ? to : applied;
+        }
+
+        public void DeleteEq(string name)
+        {
+            Eqs.Delete(name);
+            Replace(name, Settings.NoEq);
+            RunRules();
+        }
+
+        /// Rules and settings that use an EQ use another one from now on.
+        void Replace(string from, string to)
+        {
+            foreach (var a in Settings.Rules.SelectMany(r => r.Do).Where(a => a.Type == "eq" && from.Equals(a.Value))) a.Value = to;
+            engine.RenameEq(from, to);
+            if (Settings.DefaultEq == from) Settings.DefaultEq = to;
+            if (Eq == from) Eq = to;
+            Settings.Save();
+        }
+
+        /// Adds files to an EQ. An EQ that was only just made and still has its standard name takes the first file's.
+        /// Returns the EQ's name and the channel to show; notes says what the user should know.
+        public string Import(string name, IEnumerable<string> files, List<string> notes, out string channel)
+        {
+            channel = "all";
+            foreach (var file in files)
+            {
+                string title = EqStore.Clean(Path.GetFileNameWithoutExtension(file));
+                try
+                {
+                    var eq = Eqs.Load(name);
+                    if (eq.Locked) { notes.Add("This EQ can't be combined with others"); break; }
+                    bool fresh = eq.Idle;
+                    if (fresh && name.StartsWith("New EQ"))
+                    {
+                        string better = Eqs.Unused(title);
+                        RenameEq(name, better);
+                        name = better;
+                    }
+                    var added = Eqs.Import(file, name, notes);
+                    if (added.Empty) { notes.Add(Path.GetFileName(file) + " has no EQ in it"); continue; }
+                    if (added.Locked && !fresh)
+                    {
+                        string own = Eqs.Unused(title);
+                        Eqs.Save(own, Eqs.Import(file, own, new List<string>()));
+                        notes.Add(title + " can't be combined, so it was added as its own EQ");
+                        continue;
+                    }
+                    if (added.Locked) eq = added; else channel = eq.Add(added, title);
+                    SaveEq(name, eq);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is FormatException || ex is ArgumentException)
+                {
+                    Log.Write("Import of " + file + ": " + ex.Message);
+                    notes.Add(Path.GetFileName(file) + " couldn't be read: " + ex.Message);
+                }
+            }
+            return name;
+        }
+
+        // --------------------------------------------------------- Equalizer APO --
+        /// Windows reported a device change.
+        public void DevicesChanged()
+        {
+            Dac.Look();
+            apoChecks = 0;
+            apoCheck.Start(apoCheckMs[0]);
+        }
+
+        void OnApoCheck()
+        {
+            CheckRate();
+            CheckApo();
+            if (++apoChecks < apoCheckMs.Length) apoCheck.Start(apoCheckMs[apoChecks]);
+        }
+
+        public void CheckApo()
+        {
+            if (fixing) return;
+            var before = ApoState;
+            ApoState = Apo.Check(ModelName);
+            if (ApoState != EqualizerApo.State.NotOnDac) repairTried = false;
+            if (ApoState == EqualizerApo.State.Ready || ApoState == EqualizerApo.State.OtherEq)
+            {
+                string setup = Apo.Remember();
+                if (setup != null && setup != Settings.ApoSetup) { Settings.ApoSetup = setup; Settings.Save(); }
+            }
+            // only a DAC that had Equalizer APO before gets it back by itself
+            if (ApoState == EqualizerApo.State.NotOnDac && Settings.RepairApo && Settings.ApoSetup != null && !repairTried)
+            {
+                repairTried = true;
+                FixApo();
+            }
+            if (ApoState != before) Changed?.Invoke();
+        }
+
+        /// Does what the current state of Equalizer APO needs.
+        public async void FixApo()
+        {
+            if (ApoState == EqualizerApo.State.NotInstalled) { Links.Open(Links.EqualizerApo); return; }
+            if (fixing) return;
+            fixing = true;
+            var state = ApoState;
+            string setup = Settings.ApoSetup, problem = null;
+            try { problem = await Task.Run(() => Apo.Fix(state, setup)); }
+            finally { fixing = false; }
+            eqChanged = true;
+            ApplyEq();
+            CheckApo();
+            if (problem != null) Notice?.Invoke("Equalizer APO", problem);
+            else if (state == EqualizerApo.State.NotOnDac) Notice?.Invoke("Equalizer APO is back on the " + ModelName, "The EQ works again");
+            Changed?.Invoke();
+        }
+
+        // --------------------------------------------------------------- updates --
+        /// The update takes this version's place and starts by itself. Returns what went wrong, or null.
+        public async Task<string> InstallUpdate(bool showWindow)
+        {
+            string problem = await Updater.Install(showWindow);
+            if (problem == null) Exit?.Invoke();
+            return problem;
+        }
+
+        async void CheckForUpdate()
+        {
+            await Updater.Check();
+            updateCheck.Start(DayMs);
+            if (Updater.Available == null) return;
+            string version = Updater.Name(Updater.Available);
+            if (Settings.ToldVersion != version)
+            {
+                Settings.ToldVersion = version;
+                Settings.Save();
+                Notice?.Invoke("DAC EQ Switcher " + version, "An update is available in Settings");
+            }
+            Changed?.Invoke();
+        }
+
+        public bool CheckUpdates
+        {
+            set
+            {
+                Settings.CheckUpdates = value;
+                Settings.Save();
+                if (value) updateCheck.Start(FirstUpdateCheckMs); else updateCheck.Stop();
+            }
+        }
+
+        public void Dispose()
+        {
+            look.Dispose();
+            updateCheck.Dispose();
+            apoCheck.Dispose();
+            around.Dispose();
+            Dac.Dispose();
+        }
+    }
+
+    static class Links
+    {
+        public const string EqualizerApo = "https://sourceforge.net/projects/equalizerapo/", WebView = "https://developer.microsoft.com/microsoft-edge/webview2/";
+
+        public static void Open(string address)
+        {
+            try { System.Diagnostics.Process.Start(address); }
+            catch (System.ComponentModel.Win32Exception ex) { Log.Write("Opening " + address + ": " + ex.Message); }
+        }
+    }
+}

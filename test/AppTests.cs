@@ -1,0 +1,350 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace DacEqSwitcher.Tests
+{
+    /// The whole app without its window, connected to a simulated DAC and an Equalizer APO folder.
+    sealed class TestApp : IDisposable
+    {
+        public readonly TempFolder Folder = new TempFolder();
+        public readonly SimDac Sim = new SimDac();
+        public readonly FakeSurroundings Around = new FakeSurroundings();
+        public readonly FakeAudio Audio = new FakeAudio();
+        public readonly Loop Loop;
+        public readonly App App;
+
+        public TestApp(Loop loop, bool start = true)
+        {
+            Loop = loop;
+            string config = Folder["config"];
+            Directory.CreateDirectory(config);
+            File.WriteAllText(Path.Combine(config, "config.txt"), "Include: daceqswitcher_active.txt\r\n");
+            File.WriteAllText(ActiveFile, "");
+            App.DataFolder = Folder["data"];
+            App = new App((out DacModel model) => SimDac.Open(Sim, out model), new EqualizerApo(config), Around, Audio);
+            if (!start) return;
+            App.Start();
+            loop.Until(() => App.Dac.Known && App.Dac.State.Has("k2"));
+            Settle();
+        }
+
+        string ActiveFile => Path.Combine(Folder["config"], "daceqswitcher_active.txt");
+        public string Active => File.ReadAllText(ActiveFile);
+        public void Settle() => Loop.For(700);
+
+        public Rule Rule(string name, string when, object value, params object[] actions)
+        {
+            var rule = new Rule { Name = name, When = { new Condition { Type = when, Value = value } } };
+            for (int i = 0; i < actions.Length; i += 2) rule.Do.Add(new RuleAction { Type = (string)actions[i], Value = actions[i + 1] is int n ? (double)n : actions[i + 1] });
+            return rule;
+        }
+
+        public void AddEq(string name, double gain)
+        {
+            var eq = new Eq { Preamp = -gain };
+            eq.Tabs.Add(new EqTab { Filters = { new EqFilter { Gain = gain } } });
+            App.SaveEq(name, eq);
+        }
+
+        public void Dispose()
+        {
+            App.Dispose();
+            Check.Same("", string.Join(", ", Sim.Mistakes), "nothing wrong was sent to the DAC");
+            Folder.Dispose();
+        }
+    }
+
+    static class AppTests
+    {
+        public static void Run(Loop loop)
+        {
+            Settings(loop);
+            VolumeAndOutputs(loop);
+            Scenes(loop);
+            Rules(loop);
+            VolumeLimit(loop);
+            Eqs(loop);
+            Reconnecting(loop);
+            FromVersion2(loop);
+        }
+
+        static void Settings(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                var s = t.App.Dac.State;
+                Check.That(t.App.Dac.Known, "connects");
+                Check.Same("DX1 II", t.App.ModelName, "model");
+                Check.Same("16.07.23.07", t.App.Settings.Firmware, "firmware version");
+                Check.Same(-34.0, s["vol"], "volume of the output in use");
+                Check.Same(1.0, s["standby"], "standby after 5 minutes");
+                Check.Same(1.0, s["remote"], "remote on");
+                Check.Same(3.0, s["k2"], "double press");
+                Check.Same(127.0, s["cycOutput"], "outputs to cycle through");
+
+                var every = new[] { "filter:0", "gain:1", "bright:2", "optMode:1", "off:4", "show:1", "arrow:1", "rmute:1", "input:1", "remote:0", "standby:3", "k1:6", "k2:14",
+                    "cycOutput:5", "cycFixed:1", "cycFilter:128", "cycScene:3", "optVol:-20", "mute:1", "target:1", "mask:6", "link:1" };
+                foreach (var one in every)
+                {
+                    var kv = one.Split(':');
+                    t.App.SetDac(kv[0], double.Parse(kv[1]));
+                }
+                t.Settle();
+                foreach (var one in every) Check.Same(double.Parse(one.Split(':')[1]), s[one.Split(':')[0]], one + " stays after the DAC confirmed it");
+                Check.Same(4u, t.Sim[0x7900], "standby never");
+                Check.Same(14u << 16, t.Sim[0x8200], "single press");
+                Check.Same(1u, t.Sim[0x8102], "remote locked");
+                Check.Same(128u, t.Sim.CycleFrame(5), "filters to cycle through");
+                Check.Same(3u, t.Sim.OutputFrame(7), "mutes both outputs");
+
+                t.Sim.TurnedTo(0x7500, 0);
+                t.Settle();
+                Check.Same(0.0, s["gain"], "a change on the DAC arrives");
+                t.App.SetDac("power", 0);
+                t.Settle();
+                Check.Same(2u, t.Sim[0x7100], "standby");
+            }
+        }
+
+        static void VolumeAndOutputs(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                var s = t.App.Dac.State;
+                for (int db = -34; db >= -60; db--) t.App.SetDac("vol", db);
+                t.Settle();
+                Check.Same(-60.0, s["vol"], "the last of many quick changes counts");
+                Check.Near(-60, t.Sim.Decibels(4), 0.01, "line out volume on the DAC");
+                Check.Near(-40, t.Sim.Decibels(3), 0.01, "headphone volume is left alone");
+                t.App.SetDac("mask", 2);
+                t.Settle();
+                Check.Same(-40.0, s["vol"], "headphones have a volume of their own");
+                t.App.SetDac("vol", -5.3);
+                Check.Same(-5.5, s["vol"], "half dB steps above -10");
+
+                t.App.SetDac("mask", 7);
+                t.App.SetDac("link", 1);
+                double difference = s["vol"] - s["optVol"];
+                t.App.SetDac("optVol", -50);
+                Check.Near(difference, s["vol"] - s["optVol"], 1.01, "linked volumes move together");
+                t.Settle();
+                Check.Near(-50, t.Sim.Decibels(6), 1.01, "linked optical volume on the DAC");
+
+                t.App.SetDac("fixed", 1);
+                Check.Same("5 0", s["mask"] + " " + s["link"], "fixed 0 dB leaves headphones out");
+                t.App.SetDac("fixed", 0);
+                Check.Same("7 1", s["mask"] + " " + s["link"], "and brings them back");
+                t.App.SetDac("mask", 2);
+                Check.Same(0.0, s["link"], "nothing to link with one output");
+            }
+        }
+
+        static void Scenes(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                t.App.Dac.RecallScene(2);
+                t.Settle();
+                t.Settle();
+                Check.Same("2 2", t.App.Dac.State["mask"] + " " + t.App.Dac.Scene, "recalls C2");
+                t.App.SetDac("vol", -50);
+                Check.Same(2, t.App.Dac.Scene, "a volume doesn't end a scene");
+                t.App.SetDac("gain", 1);
+                Check.Same(0, t.App.Dac.Scene, "another setting does");
+                t.Settle();
+
+                var read = t.App.Dac.ReadScene(3);
+                Check.That(t.App.Dac.Busy && t.Loop.Until(() => t.Sim.OutputFrame(7) == 3), "muted while a scene is read");
+                loop.Until(() => read.IsCompleted);
+                Check.Same(4.0, read.Result["mask"], "what C3 holds");
+                t.Settle();
+                Check.Same("2 1 -50 0", t.App.Dac.State["mask"] + " " + t.App.Dac.State["gain"] + " " + t.App.Dac.State["vol"] + " " + t.App.Dac.State["mute"], "everything is back afterwards");
+                Check.Same(0u, t.Sim.OutputFrame(7), "and not muted");
+
+                var scene = read.Result;
+                scene["mask"] = 1;
+                scene["vol"] = -42;
+                scene["filter"] = 7;
+                var saved = t.App.Dac.SaveScene(3, scene);
+                loop.Until(() => saved.IsCompleted);
+                t.Settle();
+                Check.Same(2.0, t.App.Dac.State["mask"], "saving a scene doesn't switch to it");
+                t.App.Dac.RecallScene(3);
+                t.Settle();
+                t.Settle();
+                Check.Same("1 -42 7", t.App.Dac.State["mask"] + " " + t.App.Dac.State["vol"] + " " + t.App.Dac.State["filter"], "the scene was stored");
+            }
+        }
+
+        static void Rules(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                t.AddEq("Speakers", 3);
+                t.AddEq("Headphones", 6);
+                t.App.SetDefaultEq("Speakers");
+                Check.That(t.Active.Contains("Gain 3 dB"), "the EQ to use when no rule sets one");
+
+                t.App.SetRules(new List<Rule>
+                {
+                    t.Rule("Game", "run", "cs2.exe", "outs", 2, "vol", -30, "gain", 1, "eq", "Headphones"),
+                    t.Rule("On headphones", "out", 2.0, "eq", "Speakers", "bright", 0),
+                });
+                Check.Same(0, t.App.LiveRules.Count, "nothing matches yet");
+                t.Around.True.Add("cs2.exe");
+                t.App.RunRules();
+                Check.Same("Game, On headphones", string.Join(", ", t.App.LiveRules.Select(r => r.Name)), "a rule sets off another");
+                Check.Same("Headphones", t.App.Eq, "the higher rule wins");
+                Check.That(t.App.Overridden(t.App.Settings.Rules[1], "eq") && !t.App.Overridden(t.App.Settings.Rules[1], "bright"), "what the higher rule overrides");
+                loop.Until(() => t.App.Dac.State["vol"] == -30);
+                t.Settle();
+                Check.Same("2 -30 1 0", string.Join(" ", new[] { "mask", "vol", "gain", "bright" }.Select(k => t.App.Dac.State[k])), "sets the DAC");
+                Check.Near(-30, t.Sim.Decibels(3), 0.01, "volume on the DAC after fading");
+
+                t.App.PickEq("Speakers");
+                Check.Same("Speakers", t.App.Eq, "an EQ chosen by hand counts while the rule goes on");
+                t.App.SetDac("gain", 0);
+                t.Settle();
+                t.Around.True.Clear();
+                t.App.RunRules();
+                t.Settle();
+                Check.Same("1 -34 0 1", string.Join(" ", new[] { "mask", "vol", "gain", "bright" }.Select(k => t.App.Dac.State[k])), "goes back when the rules end");
+                Check.Near(-40, t.Sim.Decibels(3), 0.01, "the headphone volume went back too");
+                Check.Same("Speakers", t.App.Eq, "and so does the EQ");
+
+                var keep = t.Rule("Stay", "run", "a.exe", "eq", "Headphones", "bright", 2);
+                keep.Keep = true;
+                t.App.SetRules(new List<Rule> { keep });
+                t.Around.True.Add("a.exe");
+                t.App.RunRules();
+                t.Around.True.Clear();
+                t.App.RunRules();
+                Check.Same("Headphones 2 Headphones", t.App.Eq + " " + t.App.Dac.State["bright"] + " " + t.App.Settings.DefaultEq, "a rule that leaves its settings");
+
+                t.App.RenameEq("Headphones", "HD 600");
+                Check.Same("HD 600 HD 600", t.App.Settings.Rules[0].Do[0].Value + " " + t.App.Eq, "rules follow a renamed EQ");
+                t.App.DeleteEq("HD 600");
+                Check.Same("No EQ No EQ", t.App.Settings.Rules[0].Do[0].Value + " " + t.App.Eq, "and a deleted one");
+
+                t.App.SetRules(new List<Rule> { t.Rule("Mute", "lock", 1.0, "micMute", 1, "mute", 1) });
+                t.Around.True.Add("lock");
+                t.App.RunRules();
+                Check.That(t.Audio.Muted && t.App.Dac.State["mute"] == 1, "mutes the microphone and the DAC");
+                t.App.SetRules(new List<Rule>());
+                Check.That(!t.Audio.Muted && t.App.Dac.State["mute"] == 0, "a deleted rule ends");
+            }
+        }
+
+        static void VolumeLimit(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                t.App.SetDac("vol", -15);
+                t.Settle();
+                t.App.SetRules(new List<Rule> { t.Rule("Night", "time", "night", "cap", -20) });
+                t.Around.True.Add("night");
+                t.App.RunRules();
+                Check.Same(-20.0, t.App.Dac.State["vol"], "comes down to the limit");
+                t.App.SetDac("vol", -5);
+                Check.Same(-20.0, t.App.Dac.State["vol"], "can't be set higher");
+                t.App.SetDac("fixed", 1);
+                Check.Same(0.0, t.App.Dac.State["fixed"], "fixed 0 dB would ignore it");
+                t.Settle();
+                t.Sim.TurnedOutputTo(4, 890);
+                loop.Until(() => t.Sim.Decibels(4) == -20);
+                Check.Near(-20, t.Sim.Decibels(4), 0.01, "turned past it on the DAC, it goes straight back");
+                t.Settle();
+                t.App.SetDac("vol", -30);
+                t.Settle();
+                t.Around.True.Clear();
+                t.App.RunRules();
+                Check.Same(-30.0, t.App.Dac.Volume, "a volume set by hand stays when the limit ends");
+                t.App.SetDac("vol", -15);
+                t.Around.True.Add("night");
+                t.App.RunRules();
+                t.Around.True.Clear();
+                t.App.RunRules();
+                Check.Same(-15.0, t.App.Dac.Volume, "otherwise it goes back up");
+            }
+        }
+
+        static void Eqs(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                var eq = new Eq { Auto = true };
+                eq.Tabs.Add(new EqTab { Filters = { new EqFilter { Gain = 6 }, new EqFilter { Fc = 50, Gain = 2 } } });
+                t.App.SaveEq("A", eq);
+                Check.Near(-6, eq.Preamp, 0.11, "automatic preamp");
+                t.App.PickEq("A");
+                Check.That(t.Active.StartsWith("Preamp: ") && t.Active.Contains("Gain 6 dB"), "Equalizer APO gets it");
+                t.App.SaveEq("A", eq, Tuple.Create(0, 1));
+                Check.That(!t.Active.Contains("Gain 6 dB") && t.Active.Contains("Gain 2 dB") && t.Active.StartsWith("Preamp: "), "one filter on its own");
+                t.App.StopListening();
+                Check.That(t.Active.Contains("Gain 6 dB"), "all of it again");
+                t.App.SetEqOn(false);
+                Check.Same("# No EQ\r\n", t.Active, "EQ off");
+                t.App.SetEqOn(true);
+
+                var curves = t.App.Curves(new[] { 1000.0 });
+                Check.Near(0, curves[1][0], 0.2, "graph at the peak with the preamp");
+
+                t.App.SaveEq("New EQ", new Eq { Auto = true });
+                var notes = new List<string>();
+                string name = t.App.Import("New EQ", new[] { t.Folder.Write("HD 600.txt", "Preamp: -5 dB\nFilter 1: ON PK Fc 100 Hz Gain 5 dB Q 1\nChannel: L\nFilter 2: ON PK Fc 200 Hz Gain -3 dB Q 1") }, notes, out string channel);
+                Check.Same("HD 600 all 0", name + " " + channel + " " + notes.Count, "an untouched new EQ takes the file's name");
+                var imported = t.App.LoadEq(name);
+                Check.Same("all:HD 600 L:HD 600", string.Join(" ", imported.Tabs.Select(x => x.Channel + ":" + x.Name)), "a tab in each channel the file uses");
+                Check.Same("-5 False", imported.Preamp + " " + imported.Auto, "with the file's preamp");
+                t.App.Import(name, new[] { t.Folder.Write("mix.txt", "Copy: L=R") }, notes, out channel);
+                Check.That(t.App.LoadEq("mix").Locked && notes.Count == 1, "what can't be combined becomes its own EQ");
+            }
+        }
+
+        static void Reconnecting(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                t.AddEq("A", 3);
+                t.App.PickEq("A");
+                t.Sim.Unplugged = true;
+                t.App.Dac.Look();
+                loop.Until(() => !t.App.Dac.Connected);
+                Check.That(!t.App.Dac.Connected && t.Active.Contains("Gain 3 dB"), "the EQ stays while the DAC is away");
+                t.App.SetDac("vol", -10);
+                t.Sim.Unplugged = false;
+                t.App.Dac.Look();
+                loop.Until(() => t.App.Dac.Known);
+                t.Settle();
+                Check.Same(-34.0, t.App.Dac.State["vol"], "back again");
+                t.App.Dac.Paused = true;
+                loop.Until(() => !t.App.Dac.Connected);
+                Check.That(!t.App.Dac.Connected, "paused: another program can use the DAC");
+                t.App.Dac.Paused = false;
+                Check.That(loop.Until(() => t.App.Dac.Known), "and connected again");
+            }
+        }
+
+        static void FromVersion2(Loop loop)
+        {
+            using (var old = new TempFolder())
+            using (var t = new TestApp(loop, false))
+            {
+                Directory.CreateDirectory(old["EQ profiles"]);
+                Directory.CreateDirectory(Path.Combine(old["EQ profiles"], "Room files"));
+                File.WriteAllText(Path.Combine(old["EQ profiles"], "Room files", "room.txt"), "Preamp: -1 dB");
+                File.WriteAllText(Path.Combine(old["EQ profiles"], "Room.txt"), "Include: room.txt\r\n");
+                File.WriteAllText(Path.Combine(old["EQ profiles"], "HD 600.txt"), "Preamp: -5 dB\r\nFilter: ON PK Fc 100 Hz Gain 5 dB Q 1\r\n");
+                old.Write("settings.json", "{\"Rules\":[{\"Conditions\":[{\"Field\":\"dx1.output\",\"Value\":2}],\"Profile\":\"HD 600\"},{\"Conditions\":[{\"Field\":\"dx1.mute\",\"Value\":1}],\"Profile\":\"\"}],\"DefaultProfile\":\"Room\",\"SwapProfiles\":[\"HD 600\"],\"EqOff\":false}");
+                OldVersion.TakeOver(old.Path, t.App.Settings, t.App.Eqs);
+                Check.Same("HD 600, Room", string.Join(", ", t.App.Eqs.Names()), "version 2's EQs");
+                Check.That(t.App.LoadEq("HD 600").Swap, "with their Swap L/R");
+                Check.That(t.App.LoadEq("Room").Locked && File.Exists(Path.Combine(t.App.Eqs.FilesOf("Room"), "room.txt")), "and the files they need");
+                Check.Same("Room 1 2 HD 600", t.App.Settings.DefaultEq + " " + t.App.Settings.Rules.Count + " " + t.App.Settings.Rules[0].When[0].Value + " " + t.App.Settings.Rules[0].Do[0].Value, "and its rules");
+                Check.That(!Directory.GetFiles(old["EQ profiles"], "~*", SearchOption.AllDirectories).Any(), "nothing is left in its folder");
+            }
+        }
+    }
+}

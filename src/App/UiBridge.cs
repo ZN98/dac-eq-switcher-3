@@ -1,0 +1,216 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+
+namespace DacEqSwitcher
+{
+    /// What the interface needs from the window it is in.
+    interface IUiHost
+    {
+        void Post(string json);
+
+        /// Ask for files. Empty if cancelled.
+        string[] OpenFiles(string filter, bool several);
+        string SaveFile(string name, string filter);
+    }
+
+    /// Connects the interface (web page) with the app. The page gets the whole state whenever something changed,
+    /// and sends commands: { do: name, id: number for the answer, ... }.
+    sealed class UiBridge : IDisposable
+    {
+        const int StateDelayMs = 15;       // changes that come together are sent together
+        const string EqFiles = "EQ files|*.txt;*.cfg;*.csv;*.peace;*.wav;*.flac;*.ogg;*.oga;*.opus;*.aif;*.aiff;*.aifc;*.w64;*.rf64;*.caf;*.mp3;*.au;*.snd|All files|*.*";
+        const string Presets = "Equalizer APO preset|*.txt", Programs = "Programs|*.exe";
+
+        readonly App app;
+        readonly IUiHost host;
+        readonly Later send;
+        bool sending;
+
+        public UiBridge(App app, IUiHost host)
+        {
+            this.app = app;
+            this.host = host;
+            send = new Later(SendState);
+            app.Changed += OnChanged;
+        }
+
+        void OnChanged()
+        {
+            if (sending) return;
+            sending = true;
+            send.Start(StateDelayMs);
+        }
+
+        void SendState()
+        {
+            sending = false;
+            host.Post(Json.Write(State()));
+        }
+
+        Obj State()
+        {
+            var dac = app.Dac;
+            var settings = app.Settings;
+            var values = new Obj();
+            foreach (var v in dac.State.All) values[v.Key] = v.Value;
+            return new Obj
+            {
+                ["t"] = "state",
+                ["dac"] = new Obj
+                {
+                    ["name"] = app.ModelName, ["kind"] = dac.Model?.Kind ?? "dx1", ["scenes"] = dac.Model?.Scenes ?? 3, ["settings"] = dac.Model?.Describe()?.ToList(),
+                    ["on"] = dac.Known, ["paused"] = dac.Paused, ["problem"] = dac.Problem, ["busy"] = dac.Busy, ["scene"] = dac.Scene, ["firmware"] = settings.Firmware,
+                },
+                ["v"] = values,
+                ["cap"] = app.VolumeLimit,
+                ["mic"] = app.MicVolume,
+                ["micMute"] = app.MicMuted,
+                ["eq"] = app.Eq, ["eqOn"] = settings.EqOn, ["def"] = settings.DefaultEq, ["heldEq"] = app.RuleHoldsEq, ["eqVersion"] = app.EqVersion, ["eqs"] = app.Eqs.Names(),
+                ["rules"] = settings.Rules.Select(r => r.ToJson()).ToList(),
+                ["live"] = app.LiveRules.Select(r => settings.Rules.IndexOf(r)).ToList(),
+                ["lost"] = settings.Rules.Select(r => r.Do.Where(a => app.Overridden(r, a.Type)).Select(a => a.Type).ToList()).ToList(),
+                ["apo"] = app.ApoState.ToString(),
+                ["set"] = new Obj { ["start"] = Startup.On, ["tell"] = settings.Notify, ["updates"] = settings.CheckUpdates, ["repair"] = settings.RepairApo },
+                ["version"] = Updater.Name(Updater.Current),
+                ["update"] = app.Updater.Available == null ? null : Updater.Name(app.Updater.Available),
+            };
+        }
+
+        /// A command from the page.
+        public async void Receive(string json)
+        {
+            Obj command = null;
+            var answer = new Obj();
+            try
+            {
+                command = (Obj)Json.Parse(json);
+                answer["is"] = await Do(command);
+            }
+            catch (Exception ex)
+            {
+                Log.Write("Command " + command?.Str("do") + ": " + ex);
+                answer["error"] = ex is IOException || ex is UnauthorizedAccessException ? ex.Message : "That didn't work";
+            }
+            if (command == null || !command.ContainsKey("id")) return;
+            answer["re"] = command["id"];
+            host.Post(Json.Write(answer));
+        }
+
+        async Task<object> Do(Obj c)
+        {
+            string name = c.Str("name");
+            switch (c.Str("do"))
+            {
+                case "ready": SendState(); return null;
+
+                // the DAC
+                case "set": app.SetDac(c.Str("key"), c.Num("value")); return null;
+                case "mic": app.SetMicVolume(Math.Max(0, Math.Min(100, c.Int("value")))); return null;
+                case "micMute": app.MuteMic(c.Flag("value")); return null;
+                case "scene": app.Dac.RecallScene(c.Int("scene")); return null;
+                case "scene.read": return Values(await app.Dac.ReadScene(c.Int("scene")));
+                case "scene.save": return await app.Dac.SaveScene(c.Int("scene"), FromValues(c.Sub("values"))) != null;
+
+                // EQs
+                case "eq.pick": app.PickEq(name); return null;
+                case "eq.default": app.SetDefaultEq(name); return null;
+                case "eq.on": app.SetEqOn(c.Flag("value")); return null;
+                case "eq.load": return app.LoadEq(name)?.ToJson();
+                case "eq.save": return SaveEq(c);
+                case "eq.new": app.SaveEq(name, new Eq { Auto = true }); return null;
+                case "eq.copy": app.Eqs.Copy(c.Str("from"), name); app.EqsChanged(); return null;
+                case "eq.rename": app.RenameEq(c.Str("from"), name); app.EqsChanged(); return null;
+                case "eq.delete": app.DeleteEq(name); return null;
+                case "eq.import": return Import(name);
+                case "eq.export": return Export(name);
+                case "eq.curves": return app.Curves(c.Items("at").OfType<double>().ToArray());
+
+                // rules
+                case "rules": app.SetRules(c.Items("rules").OfType<Obj>().Select(Rule.FromJson).Where(r => r != null).ToList()); return null;
+                case "program": return Path.GetFileName(host.OpenFiles(Programs, false).FirstOrDefault())?.ToLowerInvariant();
+
+                // settings
+                case "option": SetOption(c.Str("key"), c.Flag("value")); return null;
+                case "apo.fix": app.FixApo(); return null;
+                case "apo.selector": app.Apo.OpenDeviceSelector(); return null;
+                case "update.check": return await app.Updater.Check() ?? (app.Updater.Available == null ? "You have the latest version" : Shown());
+                case "update.install": return await app.InstallUpdate(true);
+                default: throw new InvalidOperationException("Unknown command");
+            }
+        }
+
+        string Shown()
+        {
+            OnChanged();
+            return null;
+        }
+
+        static Obj Values(DacState state)
+        {
+            if (state == null) return null;
+            var o = new Obj();
+            foreach (var v in state.All) o[v.Key] = v.Value;
+            return o;
+        }
+
+        static DacState FromValues(Obj o)
+        {
+            var state = new DacState();
+            foreach (var key in o.Keys) state[key] = o.Num(key);
+            return state;
+        }
+
+        /// Returns the preamp, which the app works out if it is automatic.
+        object SaveEq(Obj c)
+        {
+            string name = c.Str("name");
+            var eq = Eq.FromJson(c.Sub("eq"));
+            if (!app.Eqs.Exists(name)) return null;   // deleted meanwhile
+            var stored = app.LoadEq(name);
+            if (stored != null && stored.Locked) { stored.Swap = eq.Swap; eq = stored; }
+            var solo = c.Sub("solo");
+            app.SaveEq(name, eq, solo == null ? null : Tuple.Create(solo.Int("tab"), solo.Int("filter")));
+            return eq.Preamp;
+        }
+
+        /// Null if nothing was chosen.
+        object Import(string name)
+        {
+            var files = host.OpenFiles(EqFiles, true);
+            if (files.Length == 0) return null;
+            var notes = new List<string>();
+            name = app.Import(name, files, notes, out string channel);
+            return new Obj { ["name"] = name, ["channel"] = channel, ["notes"] = notes };
+        }
+
+        /// Where it was saved, or null.
+        object Export(string name)
+        {
+            string file = host.SaveFile(name + ".txt", Presets);
+            if (file == null) return null;
+            app.Eqs.Export(name, file);
+            return Path.GetFileName(file);
+        }
+
+        void SetOption(string key, bool on)
+        {
+            switch (key)
+            {
+                case "start": Startup.On = on; break;
+                case "updates": app.CheckUpdates = on; break;
+                case "tell": app.Settings.Notify = on; app.Settings.Save(); break;
+                case "repair": app.Settings.RepairApo = on; app.Settings.Save(); break;
+            }
+            OnChanged();
+        }
+
+        public void Dispose()
+        {
+            app.Changed -= OnChanged;
+            send.Dispose();
+        }
+    }
+}

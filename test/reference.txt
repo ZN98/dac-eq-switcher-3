@@ -1,0 +1,111 @@
+# Response of Equalizer APO text in dB, left and right, at 25 40 63 100 160 250 400 1000 2500 4000 6300 10000 16000 Hz.
+# Worked out from Equalizer APO's own formulas with a separate program (numpy), to check this app's against.
+
+case peaking: Q, BW Oct, Modal, PEQ
+rate 48000
+| Preamp: -6 dB
+| Filter 1: ON PK Fc 1000 Hz Gain 5 dB Q 2
+| Filter 2: ON PEQ Fc 120 Hz Gain -4 dB BW Oct 0.5
+| Filter: ON Modal Fc 60 Hz Gain 3 dB Q 5.41 T60 target 100 ms
+| Filter: ON PK Fc 15000 Hz Gain 4 dB BW Oct 0.3
+L -5.997 -5.924 -3.901 -7.797 -7.009 -6.087 -5.771 -1.005 -5.715 -5.885 -5.887 -5.630 -3.219
+R -5.997 -5.924 -3.901 -7.797 -7.009 -6.087 -5.771 -1.005 -5.715 -5.885 -5.887 -5.630 -3.219
+
+case pass filters with and without Q
+rate 44100
+| Filter: ON LP Fc 8000 Hz
+| Filter: ON HPQ Fc 40 Hz Q 1.2
+| Filter: ON HP Fc 20 Hz
+| Filter: ON LPQ Fc 15000 Hz Q 0.5
+L -7.735 1.320 1.920 0.872 0.350 0.144 0.054 -0.005 -0.110 -0.407 -1.789 -8.097 -28.959
+R -7.735 1.320 1.920 0.872 0.350 0.144 0.054 -0.005 -0.110 -0.407 -1.789 -8.097 -28.959
+
+case band-pass, notch, all-pass
+rate 48000
+| Filter: ON BP Fc 1000 Hz Q 0.4
+| Filter: ON NO Fc 3000 Hz
+| Filter: ON NO Fc 6000 Hz Q 3
+| Filter: ON AP Fc 900 Hz Q 0.707
+| Preamp: 10 dB
+L -14.106 -10.042 -6.139 -2.234 1.579 4.871 7.673 9.987 7.502 4.159 -9.076 -3.815 -10.539
+R -14.106 -10.042 -6.139 -2.234 1.579 4.871 7.673 9.987 7.502 4.159 -9.076 -3.815 -10.539
+
+case shelves: plain, Q, slope, 6/12 dB, corner
+rate 48000
+| Filter: ON LS Fc 300 Hz Gain 5 dB
+| Filter: ON LSC 10.8 dB Fc 200 Hz Gain 4 dB
+| Filter: ON LSC Fc 90 Hz Gain 6 dB Q 0.7
+| Filter: ON HS Fc 1000 Hz Gain -3 dB
+| Filter: ON HSC 6 dB Fc 5000 Hz Gain -6 dB
+| Filter: ON HSC Fc 8000 Hz Gain 2 dB Q 0.4272
+| Filter: ON LS 6dB Fc 50 Hz Gain 7.2 dB
+| Filter: ON LS 12dB Fc 2000 Hz Gain -5 dB
+| Filter: ON HS 6dB Fc 12000 Hz Gain 10 dB
+| Filter: ON HS 12dB Fc 500 Hz Gain 5 dB
+| Filter: ON LS Fc 100 Hz Gain 6 dB Q 0.7
+| Filter: ON HS Fc 3000 Hz Gain -4 dB Q 1.1
+L 22.355 21.158 18.380 12.602 5.815 1.148 -0.922 -1.036 -0.516 -1.914 -0.701 1.156 3.098
+R 22.355 21.158 18.380 12.602 5.815 1.148 -0.922 -1.036 -0.516 -1.914 -0.701 1.156 3.098
+
+case REW number forms: comma decimals, 1.500 Hz
+rate 48000
+| Filter  1: ON PK Fc 1.500 Hz Gain -3,5 dB Q 1,41
+| Filter  2: ON PK Fc 62,5 Hz Gain 2,0 dB Q 4,0
+| Filter 3: OFF PK Fc 400 Hz Gain 9 dB Q 1
+L 0.028 0.137 1.989 0.116 0.006 -0.043 -0.138 -1.466 -1.063 -0.297 -0.099 -0.031 -0.006
+R 0.028 0.137 1.989 0.116 0.006 -0.043 -0.138 -1.466 -1.063 -0.297 -0.099 -0.031 -0.006
+
+case custom IIR coefficients
+rate 48000
+| Filter: ON IIR Order 2 Coefficients 0.0380602 0.0761205 0.0380602 1.2706 -1.84776 0.729402
+| Filter: ON IIR Order 1 Coefficients 0.5 0.5 1 0
+L -0.000 -0.000 -0.000 -0.000 -0.001 -0.001 -0.004 -0.070 -1.804 -6.629 -14.631 -25.483 -43.617
+R -0.000 -0.000 -0.000 -0.000 -0.001 -0.001 -0.004 -0.070 -1.804 -6.629 -14.631 -25.483 -43.617
+
+case per-channel EQ and channel numbers
+rate 48000
+| Preamp: -3 dB
+| Channel: L
+| Filter: ON PK Fc 200 Hz Gain 4 dB Q 1
+| Channel: 2
+| Filter: ON PK Fc 5000 Hz Gain -5 dB Q 2
+| Preamp: -1 dB
+| Channel: all
+| Filter: ON HS Fc 10000 Hz Gain 2 dB
+L -2.934 -2.828 -2.553 -1.758 0.313 0.313 -1.758 -2.827 -2.959 -2.935 -2.754 -1.999 -1.112
+R -4.000 -4.000 -4.000 -4.000 -4.001 -4.003 -4.008 -4.051 -4.465 -6.557 -6.198 -3.367 -2.167
+
+case delay and crossfeed with Copy
+rate 48000
+| Channel: R
+| Delay: 0.3 ms
+| Channel: all
+| Copy: L=0.8*L+-6dB*R R=0.8*R+-6dB*L
+| Filter: ON LP Fc 700 Hz
+L 2.285 2.281 2.273 2.250 2.186 1.999 1.284 -8.793 -23.326 -29.560 -38.010 -46.945 -66.186
+R 2.285 2.281 2.273 2.250 2.186 1.999 1.284 -8.793 -23.326 -29.560 -38.010 -46.945 -66.186
+
+case Copy: swap, new channel, delay in samples
+rate 44100
+| Copy: L=R R=L X=L
+| Channel: X
+| Filter: ON PK Fc 300 Hz Gain 12 dB Q 1
+| Channel: L
+| Delay: 13 samples
+| Channel: all
+| Copy: L=L+0.5*X
+L 3.531 3.547 3.590 3.729 4.353 7.532 7.397 1.785 0.009 2.519 2.611 3.396 0.116
+R 0.000 0.000 0.000 0.000 0.000 0.000 0.000 0.000 0.000 0.000 0.000 0.000 0.000
+
+case GraphicEQ (APO's minimum-phase FIR)
+rate 48000
+| Preamp: -6 dB
+| GraphicEQ: 20 6.2; 50 5.1; 100 3.0; 1000 0; 3000 -2.5; 8000 4; 16000 -3
+L -0.031 -0.609 -1.564 -2.973 -3.606 -4.190 -4.804 -5.999 -8.084 -6.595 -3.584 -4.253 -8.999
+R -0.031 -0.609 -1.564 -2.973 -3.606 -4.190 -4.804 -5.999 -8.084 -6.595 -3.584 -4.253 -8.999
+
+case GraphicEQ at 44.1 kHz, unsorted, edges held
+rate 44100
+| GraphicEQ: 1000 -2; 100 4; 25 8; 12000 3; 19000 -8
+L 7.972 6.694 5.365 4.020 2.786 1.619 0.392 -1.997 -0.157 0.789 1.703 2.633 -3.885
+R 7.972 6.694 5.365 4.020 2.786 1.619 0.392 -1.997 -0.157 0.789 1.703 2.633 -3.885

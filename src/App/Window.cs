@@ -1,0 +1,238 @@
+using System;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+
+namespace DacEqSwitcher
+{
+    /// The window: a frame around the interface, which is a web page inside the program shown by WebView2 (part of Windows).
+    /// All of WebView2's processes end when the window is closed.
+    sealed class Window : Form, IUiHost
+    {
+        const int PageWidth = 1300, PageHeight = 770, Dpi = 96, RefreshMs = 3000;
+        const string Address = "https://app.invalid/";   // never leaves the program: every request is answered from its resources
+        const int DpiMessage = 0x02E0, DarkTitle = 20, TitleColor = 35;
+        static readonly Color back = Color.FromArgb(16, 17, 19), title = Color.FromArgb(12, 13, 15);
+
+        readonly App app;
+        readonly UiBridge bridge;
+        readonly Later refresh;
+        readonly SynchronizationContext main = SynchronizationContext.Current;
+        CoreWebView2Controller view;
+        CoreWebView2Environment environment;
+        int dpi = Dpi;
+
+        public Window(App app)
+        {
+            this.app = app;
+            Text = Program.Name;
+            Icon = Icon.ExtractAssociatedIcon(App.ExePath);
+            AutoScaleMode = AutoScaleMode.None;
+            FormBorderStyle = FormBorderStyle.FixedSingle;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.Manual;
+            BackColor = back;
+            bridge = new UiBridge(app, this);
+            refresh = new Later(OnRefresh);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            int dark = 1, color = ColorTranslator.ToWin32(title);
+            DwmSetWindowAttribute(Handle, DarkTitle, ref dark, sizeof(int));
+            DwmSetWindowAttribute(Handle, TitleColor, ref color, sizeof(int));   // Windows 11
+            dpi = GetDpiForWindow(Handle);
+            FitTo(Screen.FromPoint(Cursor.Position));
+        }
+
+        /// The size of the page, or as much of it as the screen has room for.
+        void FitTo(Screen screen)
+        {
+            var room = screen.WorkingArea;
+            var frame = new Rect();
+            AdjustWindowRectExForDpi(ref frame, (int)GetWindowLongPtr(Handle, -16), false, 0, dpi);
+            int frameWidth = frame.Right - frame.Left, frameHeight = frame.Bottom - frame.Top;
+            double scale = new[] { dpi / (double)Dpi, (room.Width - frameWidth) / (double)PageWidth, (room.Height - frameHeight) / (double)PageHeight }.Min();
+            int width = (int)Math.Round(PageWidth * scale) + frameWidth, height = (int)Math.Round(PageHeight * scale) + frameHeight;
+            SetBounds(room.X + (room.Width - width) / 2, room.Y + (room.Height - height) / 2, width, height);
+        }
+
+        protected override async void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            try { await Open(); }
+            catch (WebView2RuntimeNotFoundException)
+            {
+                if (MessageBox.Show(this, "The window needs Microsoft Edge WebView2, which is missing on this PC. Open its download page?", Program.Name, MessageBoxButtons.OKCancel) == DialogResult.OK)
+                    Links.Open(Links.WebView);
+                Close();
+            }
+            catch (Exception ex) when (ex is COMException || ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
+            {
+                if (IsDisposed) return;   // closed before it was ready
+                Log.Write("Window: " + ex);
+                MessageBox.Show(this, "The window couldn't be opened: " + ex.Message, Program.Name);
+                Close();
+            }
+        }
+
+        async System.Threading.Tasks.Task Open()
+        {
+            environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Resources.LocalFolder, "WebView"));
+            if (IsDisposed) return;
+            var created = await environment.CreateCoreWebView2ControllerAsync(Handle);
+            if (IsDisposed) { created.Close(); return; }
+            view = created;
+            view.DefaultBackgroundColor = back;
+            view.AllowExternalDrop = false;
+            FillWithView();
+
+            var web = view.CoreWebView2;
+            var settings = web.Settings;
+            settings.AreDefaultContextMenusEnabled = settings.AreDevToolsEnabled = settings.IsStatusBarEnabled = settings.IsZoomControlEnabled = false;
+            settings.AreBrowserAcceleratorKeysEnabled = settings.IsBuiltInErrorPageEnabled = settings.AreHostObjectsAllowed = false;
+            settings.IsReputationCheckingRequired = false;
+            web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            web.WebResourceRequested += (s, a) => a.Response = Answer(a.Request.Uri);
+            web.NewWindowRequested += (s, a) => a.Handled = true;
+            web.WebMessageReceived += (s, a) =>
+            {
+                string message = a.WebMessageAsJson;
+                main.Post(_ => { if (!IsDisposed) bridge.Receive(message); }, null);   // file dialogs must not open inside this event
+            };
+            web.ProcessFailed += (s, a) =>
+            {
+                Log.Write("Window: " + a.ProcessFailedKind);
+                if (a.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited || a.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) main.Post(_ => Close(), null);
+            };
+            web.Navigate(Address + "index.html");
+            view.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+            app.Dac.WindowOpen = true;
+            OnRefresh();
+        }
+
+        CoreWebView2WebResourceResponse Answer(string address)
+        {
+            var file = address.StartsWith(Address) ? Resources.Open("ui." + address.Substring(Address.Length)) : null;
+            if (file == null) return environment.CreateWebResourceResponse(null, 404, "Not found", "");
+            string type = address.EndsWith(".js") ? "text/javascript" : address.EndsWith(".css") ? "text/css" : "text/html";
+            return environment.CreateWebResourceResponse(file, 200, "OK", "Content-Type: " + type + "; charset=utf-8");
+        }
+
+        void FillWithView()
+        {
+            if (view == null || ClientSize.Width == 0) return;
+            view.Bounds = ClientRectangle;
+            view.ZoomFactor = ClientSize.Width / (double)PageWidth / (dpi / (double)Dpi);
+        }
+
+        void OnRefresh()
+        {
+            app.Refresh();
+            refresh.Start(RefreshMs);
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (view == null) return;
+            bool visible = WindowState != FormWindowState.Minimized;
+            view.IsVisible = visible;
+            app.Dac.WindowOpen = visible;
+            if (visible) { FillWithView(); OnRefresh(); } else refresh.Stop();
+        }
+
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            view?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == DpiMessage)
+            {
+                dpi = m.WParam.ToInt32() & 0xFFFF;
+                FitTo(Screen.FromHandle(Handle));
+                FillWithView();
+                return;
+            }
+            base.WndProc(ref m);
+            const int Move = 0x0003;
+            if (m.Msg == Move) view?.NotifyParentWindowPositionChanged();
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            app.Dac.WindowOpen = false;
+            refresh.Dispose();
+            bridge.Dispose();
+            app.StopListening();
+            view?.Close();
+            view = null;
+            environment = null;
+            base.OnFormClosed(e);
+        }
+
+        // --------------------------------------------------- what the page needs --
+        void IUiHost.Post(string json) => view?.CoreWebView2.PostWebMessageAsJson(json);
+
+        string[] IUiHost.OpenFiles(string filter, bool several)
+        {
+            using (var d = new OpenFileDialog { Filter = filter, Multiselect = several }) return d.ShowDialog(this) == DialogResult.OK ? d.FileNames : new string[0];
+        }
+
+        string IUiHost.SaveFile(string name, string filter)
+        {
+            using (var d = new SaveFileDialog { Filter = filter, FileName = name }) return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null;
+        }
+
+        [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+        [DllImport("user32.dll")] static extern int GetDpiForWindow(IntPtr window);
+        [DllImport("user32.dll")] static extern bool AdjustWindowRectExForDpi(ref Rect rect, int style, bool menu, int extended, int dpi);
+        [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
+    }
+
+    /// Files inside the program.
+    static class Resources
+    {
+        /// For what can be made again at any time.
+        public static string LocalFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DAC EQ Switcher 3");
+
+        public static Stream Open(string name) => Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
+
+        /// WebView2 comes as two libraries. Both are inside the program so that it stays a single file; Windows can load
+        /// one of them only from a real file.
+        public static void PrepareWebView()
+        {
+            const string Library = "Microsoft.Web.WebView2.Core", Loader = "WebView2Loader.dll";
+            AppDomain.CurrentDomain.AssemblyResolve += (s, e) => new AssemblyName(e.Name).Name == Library ? Assembly.Load(Read(Library + ".dll")) : null;
+            Directory.CreateDirectory(LocalFolder);
+            string file = Path.Combine(LocalFolder, Loader);
+            byte[] wanted = Read(Loader);
+            if (!File.Exists(file) || !File.ReadAllBytes(file).SequenceEqual(wanted)) File.WriteAllBytes(file, wanted);
+            UseLoader();
+        }
+
+        /// On its own because it needs the library that is only found from here on.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static void UseLoader() => CoreWebView2Environment.SetLoaderDllFolderPath(LocalFolder);
+
+        static byte[] Read(string name)
+        {
+            using (var from = Open(name))
+            using (var to = new MemoryStream())
+            {
+                from.CopyTo(to);
+                return to.ToArray();
+            }
+        }
+    }
+}

@@ -1,0 +1,156 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+
+namespace DacEqSwitcher
+{
+    /// Finds the DAC, keeps one connection to it and passes messages both ways, on a thread of its own.
+    /// That thread sleeps until the DAC says something, the app has something to send, or Windows reports
+    /// that a device was plugged in. What the DAC says is handed over on the app's main thread.
+    sealed class DacConnection : IDisposable
+    {
+        public delegate IDacLink Opener(out DacModel model);
+
+        const int PaceMs = 4;            // between two messages to the DAC
+        const int PauseMs = 120;         // where a model asks for a pause
+        const int NoAnswerMs = 5000;     // this long after a question without an answer: reconnect
+        const int RetryMs = 3000;        // after an error
+        const int QuietAfterMs = 2000;   // the DAC may send empty reports all the time; once it has nothing to say,
+        const int BusyReadMs = 10, QuietReadMs = 100;   // they are left in Windows' buffer and read this often
+
+        readonly Opener open;
+        readonly SynchronizationContext main;
+        readonly AutoResetEvent wake = new AutoResetEvent(false);
+        readonly List<KeyValuePair<string, byte[][]>> outbox = new List<KeyValuePair<string, byte[][]>>();
+        readonly Thread thread;
+        volatile bool stopping, paused, windowOpen;
+
+        /// All raised on the main thread.
+        public event Action<DacModel> Connected;
+        public event Action<string> Disconnected;   // with the reason, or null if there simply is no DAC
+        public event Action<List<Frame>> Received;
+
+        public DacConnection(Opener open, SynchronizationContext main)
+        {
+            this.open = open;
+            this.main = main;
+            thread = new Thread(Run, 256 * 1024) { IsBackground = true, Name = "DAC" };
+        }
+
+        public void Start() => thread.Start();
+
+        /// Looks for the DAC again (Windows reported a change).
+        public void Look() => wake.Set();
+
+        public bool Paused
+        {
+            get => paused;
+            set { paused = value; wake.Set(); }
+        }
+
+        /// Some models are asked for changes, more often while the window shows them.
+        public bool WindowOpen { set { windowOpen = value; wake.Set(); } }
+
+        /// Queues messages. A newer change of the same setting replaces one that hasn't been sent yet.
+        public void Send(string key, IEnumerable<byte[]> messages)
+        {
+            var entry = new KeyValuePair<string, byte[][]>(key, messages.ToArray());
+            lock (outbox)
+            {
+                outbox.RemoveAll(e => e.Key == key);
+                outbox.Add(entry);   // at the end: it may depend on what was changed before it
+            }
+            wake.Set();
+        }
+
+        void Run()
+        {
+            while (!stopping)
+            {
+                string reason = null;
+                bool error = false;
+                if (!paused)
+                {
+                    try
+                    {
+                        using (var link = open(out var model))
+                            if (link != null)
+                            {
+                                Log.Write("Connected to the " + model.Name);
+                                lock (outbox) outbox.Clear();
+                                main.Post(_ => Connected?.Invoke(model), null);
+                                Talk(link, model);
+                            }
+                    }
+                    catch (Exception ex)
+                    {
+                        error = true;
+                        reason = ex.Message;
+                        Log.Write("DAC: " + ex.Message);
+                    }
+                }
+                if (stopping) return;
+                main.Post(_ => Disconnected?.Invoke(reason), null);
+                wake.WaitOne(error ? RetryMs : Timeout.Infinite);
+            }
+        }
+
+        void Talk(IDacLink link, DacModel model)
+        {
+            var buffer = new byte[link.ReportLength * 64];
+            SendAll(link, model.Hello());
+            int polled = Environment.TickCount, heard = polled - 1;
+            while (!stopping && !paused)
+            {
+                while (NextToSend(out var messages)) SendAll(link, messages);
+                int now = Environment.TickCount, every = model.PollMs(windowOpen);
+                if (now - polled >= every)
+                {
+                    SendAll(link, model.Poll());
+                    polled = now;
+                }
+                bool waiting = heard - polled < 0;   // nothing heard since the last question
+                if (waiting && now - polled > NoAnswerMs) throw new TimeoutException("The DAC stopped answering");
+                int until = Math.Max(1, every - (now - polled));
+                int count = link.Read(buffer, wake, waiting ? Math.Min(until, NoAnswerMs) : until);
+
+                List<Frame> frames = null;
+                for (int at = 0; at + link.ReportLength <= count; at += link.ReportLength)
+                    if (Frame.TryParse(buffer, at, link.ReportLength, out var frame)) (frames ?? (frames = new List<Frame>())).Add(frame);
+                if (frames != null)
+                {
+                    heard = Environment.TickCount;
+                    main.Post(_ => Received?.Invoke(frames), null);
+                }
+                else if (count > 0) wake.WaitOne(Environment.TickCount - heard > QuietAfterMs ? QuietReadMs : BusyReadMs);
+            }
+        }
+
+        bool NextToSend(out byte[][] messages)
+        {
+            lock (outbox)
+            {
+                messages = outbox.Count > 0 ? outbox[0].Value : null;
+                if (messages != null) outbox.RemoveAt(0);
+                return messages != null;
+            }
+        }
+
+        static void SendAll(IDacLink link, IEnumerable<byte[]> messages)
+        {
+            foreach (var m in messages)
+            {
+                if (m != null) link.Write(m);
+                Thread.Sleep(m != null ? PaceMs : PauseMs);
+            }
+        }
+
+        public void Dispose()
+        {
+            stopping = true;
+            wake.Set();
+            if (thread.IsAlive) thread.Join(2000);
+        }
+    }
+}

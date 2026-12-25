@@ -1,0 +1,82 @@
+using System;
+using System.Collections.Generic;
+
+namespace DacEqSwitcher
+{
+    /// What is known about the DAC's settings, by name. Every value is a number; the names and
+    /// meanings are listed in Dx1.cs and Dx5.cs.
+    sealed class DacState
+    {
+        readonly Dictionary<string, double> values = new Dictionary<string, double>();
+
+        public double this[string key]
+        {
+            get => values.TryGetValue(key, out double v) ? v : 0;
+            set => values[key] = value;
+        }
+
+        public bool Has(string key) => values.ContainsKey(key);
+        public IEnumerable<KeyValuePair<string, double>> All => values;
+
+        /// True if this changed anything.
+        public bool Set(string key, double value)
+        {
+            if (values.TryGetValue(key, out double old) && old == value) return false;
+            values[key] = value;
+            return true;
+        }
+
+        public void Clear() => values.Clear();
+
+        public DacState Copy(IEnumerable<string> keys)
+        {
+            var copy = new DacState();
+            foreach (var k in keys) copy[k] = this[k];
+            return copy;
+        }
+    }
+
+    /// How to talk to one model of DAC.
+    abstract class DacModel
+    {
+        public abstract string Name { get; }
+
+        /// Short name the interface uses to choose what to show.
+        public abstract string Kind { get; }
+
+        /// Sent once when the DAC connects, to learn all its settings.
+        public abstract IEnumerable<byte[]> Hello();
+
+        /// Sent every PollMs. Models that report changes by themselves only need this as a safety net.
+        public abstract IEnumerable<byte[]> Poll();
+        public abstract int PollMs(bool windowOpen);
+
+        /// Puts what the DAC said into the state. True if anything changed.
+        public abstract bool Read(Frame frame, DacState state);
+
+        /// For models without a page of their own: the settings to show.
+        public virtual IEnumerable<Obj> Describe() => null;
+
+        /// The messages that change a setting. The state already holds the new value.
+        public abstract IEnumerable<byte[]> Write(string key, DacState state);
+
+        /// The scenes the DAC has, and the messages to recall and save one (from 1).
+        public abstract int Scenes { get; }
+        public abstract IEnumerable<byte[]> RecallScene(int scene);
+
+        /// For models whose scenes can be edited: saving the DAC's settings as a scene, what a scene holds, and setting all of that at once.
+        public virtual IEnumerable<byte[]> SaveScene(int scene) => throw new NotSupportedException();
+        public virtual string[] SceneKeys => new string[0];
+        public virtual void Compose(DacState scene) { }   // after changing a scene's settings by name
+        public virtual IEnumerable<byte[]> WriteScene(DacState state) => throw new NotSupportedException();
+
+        /// The model for a USB product name, or null if it isn't supported.
+        public static DacModel For(string product)
+        {
+            string name = (product ?? "").ToUpperInvariant().Replace("Ⅱ", "II").Replace(" ", "").Replace("-", "");
+            if (name.Contains("DX1II")) return new Dx1();
+            if (name.Contains("DX5II")) return new Dx5();
+            return null;
+        }
+    }
+}

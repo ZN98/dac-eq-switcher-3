@@ -1,0 +1,149 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+
+namespace DacEqSwitcher.Tests
+{
+    /// Behaves like a DX1 II on USB: it reports everything once connected, confirms every change and reports what is
+    /// done on the DAC itself. Asking for a setting that a real one would reset by that is a mistake.
+    sealed class SimDac : IDacLink
+    {
+        const int Output = 0x810A, Cycle = 0x810D;
+        static readonly int[] safeToRead = { Output, 0x7100, 0x1204, 0x1206 };
+
+        readonly object gate = new object();
+        readonly Queue<byte[]> reports = new Queue<byte[]>();
+        readonly AutoResetEvent ready = new AutoResetEvent(false);
+        readonly Dictionary<int, uint> values = new Dictionary<int, uint>
+        {
+            { 0x7300, 4 }, { 0x7500, 0 }, { 0x7900, 0 }, { 0x7A00, 1 }, { 0x7B00, 0 }, { 0x7C00, 0 }, { 0x7D00, 2 }, { 0x8102, 0 }, { 0x8105, 0x23071607 },
+            { 0x8109, 0 }, { 0x810E, 0 }, { 0x810F, 0 }, { 0x8200, 1 << 16 }, { 0x8300, 4 << 16 }, { 0x7100, 1 }, { 0x1204, 0 }, { 0x1206, 0 }, { 0x1107, 48000 },
+        };
+        readonly uint[] output = { 0, 0, 1, 590, 650, 600, 700, 0, 0, 0, 0, 0, 0 };   // by frame: state, headphones, line out, both, optical, mute
+        readonly uint[] cycle = { 0, 0, 127, 7, 0, 255, 0, 7 };
+        readonly Dictionary<uint, uint[]> scenes = new Dictionary<uint, uint[]>();
+        static readonly int[] sceneRegisters = { 0x7300, 0x7500, 0x7B00, 0x7C00 };
+        bool connected;
+
+        public bool Unplugged;
+        public readonly List<string> Mistakes = new List<string>();
+        public int Written;
+
+        public SimDac()
+        {
+            for (uint n = 1; n <= 3; n++) StoreScene(n);
+            scenes[2][0] = 2;
+            scenes[3][0] = 4;
+        }
+
+        public static IDacLink Open(SimDac dac, out DacModel model)
+        {
+            model = dac == null || dac.Unplugged ? null : new Dx1();
+            if (model == null) return null;
+            dac.connected = false;
+            return dac;
+        }
+
+        public uint this[int cmd] { get { lock (gate) return values[cmd]; } }
+        public uint OutputFrame(int frame) { lock (gate) return output[frame]; }
+        public uint CycleFrame(int frame) { lock (gate) return cycle[frame]; }
+        public double Decibels(int frame) => OutputFrame(frame) / 10.0 - 99;
+
+        /// Someone changes something on the DAC itself.
+        public void TurnedTo(int cmd, uint value) { lock (gate) { values[cmd] = value; Report(cmd, value); } }
+        public void TurnedOutputTo(int frame, uint value) { lock (gate) { output[frame] = value; ReportOutput(); } }
+
+        void Report(int cmd, uint value, int index = 1, int count = 1)
+        {
+            var report = new byte[16];
+            Frame.Write(cmd, value, index, count).CopyTo(report, 1);
+            reports.Enqueue(report);
+            ready.Set();
+        }
+
+        void ReportOutput() { for (int i = 1; i <= 12; i++) Report(Output, output[i], i, 12); }
+
+        void ReportAll()
+        {
+            foreach (var v in values.Where(v => v.Key != 0x1204 && v.Key != 0x1206)) Report(v.Key, v.Value);
+            for (int i = 1; i <= 7; i++) Report(Cycle, cycle[i], i, 7);
+            ReportOutput();
+        }
+
+        void StoreScene(uint n) => scenes[n] = output.Skip(2).Take(5).Concat(sceneRegisters.Select(r => values[r])).ToArray();
+
+        void RecallScene(uint n)
+        {
+            Array.Copy(scenes[n], 0, output, 2, 5);
+            for (int i = 0; i < sceneRegisters.Length; i++) { values[sceneRegisters[i]] = scenes[n][5 + i]; Report(sceneRegisters[i], values[sceneRegisters[i]]); }
+            ReportOutput();
+        }
+
+        // -------------------------------------------------------------- IDacLink --
+        public int ReportLength => 16;
+
+        public int Read(byte[] buffer, WaitHandle wake, int timeoutMs)
+        {
+            if (Unplugged) throw new IOException("The DAC was unplugged");
+            lock (gate) if (reports.Count > 0) return Take(buffer);
+            if (WaitHandle.WaitAny(new[] { wake, ready }, timeoutMs) != 1) return 0;
+            lock (gate) return Take(buffer);
+        }
+
+        int Take(byte[] buffer)
+        {
+            int n = 0;
+            while (reports.Count > 0 && (n + 1) * ReportLength <= buffer.Length) reports.Dequeue().CopyTo(buffer, n++ * ReportLength);
+            if (reports.Count > 0) ready.Set();
+            return n * ReportLength;
+        }
+
+        public void Write(byte[] f)
+        {
+            if (Unplugged) throw new IOException("The DAC was unplugged");
+            int cmd = f[5] << 8 | f[6], index = f[4], count = f[3];
+            uint value = (uint)(f[7] << 24 | f[8] << 16 | f[9] << 8 | f[10]);
+            lock (gate)
+            {
+                if (f[2] == 0x10)
+                {
+                    if (!safeToRead.Contains(cmd)) Mistakes.Add("asked for " + cmd.ToString("X4"));
+                    else if (cmd == Output) ReportOutput();
+                    else Report(cmd, values[cmd]);
+                    return;
+                }
+                Written++;
+                switch (cmd)
+                {
+                    case 0x1101: connected = true; return;
+                    case 0x1120: if (connected) ReportAll(); else Mistakes.Add("agreed before connecting"); return;
+                    case 0x110E: values[0x1204] = value == 0xFFFFFFFF ? 0u : 6u; if (value < 3) values[0x1206] = value; return;
+                    case 0x7700: StoreScene(value); return;
+                    case 0x7800: RecallScene(value); return;
+                    case Output:
+                        if (count != 12) Mistakes.Add("output frame with count " + count);
+                        if (index >= 3 && index <= 6 && value > 990) Mistakes.Add("volume " + value);
+                        if (index == 2 && (value & 7) == 0) Mistakes.Add("no output left");
+                        if (index == 5 && (output[2] & 16) != 0) output[6] = (uint)Math.Max(0, Math.Min(990, output[6] + ((int)value - (int)output[5])));
+                        output[index] = value;
+                        ReportOutput();
+                        return;
+                    case Cycle:
+                        if (value == 0) Mistakes.Add("nothing left to cycle through");
+                        cycle[index] = value;
+                        Report(Cycle, value, index, 7);
+                        return;
+                    default:
+                        if (!values.ContainsKey(cmd)) Mistakes.Add("wrote " + cmd.ToString("X4"));
+                        values[cmd] = value;
+                        Report(cmd, value);
+                        return;
+                }
+            }
+        }
+
+        public void Dispose() { lock (gate) reports.Clear(); }
+    }
+}
