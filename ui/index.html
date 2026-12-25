@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:">
+    <title>DAC EQ Switcher</title>
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="app.js"></script>
+  </head>
+  <body hidden>
+    <svg width="0" height="0" class="icons" aria-hidden="true">
+      <defs>
+        <symbol id="i-home" viewBox="0 0 20 20"><path d="M3 9l7-6 7 6v8h-5v-5H8v5H3z"/></symbol>
+        <symbol id="i-dac" viewBox="0 0 20 20"><rect x="2" y="5" width="16" height="10" rx="2"/><circle cx="13.5" cy="10" r="2.2"/><path d="M5.5 8.500h3M5.5 11.500h3"/></symbol>
+        <symbol id="i-wave" viewBox="0 0 20 20"><path d="M2 11c3 0 3-6 6-6s3 10 6 10 2-4 4-4"/></symbol>
+        <symbol id="i-branches" viewBox="0 0 20 20"><path d="M3 6h5l4 8h5M3 14h5l1-2M11 8l1-2h5M15 4l2 2-2 2M15 12l2 2-2 2"/></symbol>
+        <symbol id="i-sliders" viewBox="0 0 20 20"><path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></symbol>
+        <symbol id="i-power" viewBox="0 0 20 20"><path d="M10 3v7M6 5.5a6 6 0 1 0 8 0"/></symbol>
+        <symbol id="i-speaker" viewBox="0 0 20 20"><path d="M3 8v4h3l4 3V5L6 8zM13 7.5a4 4 0 0 1 0 5M15.5 5.5a7 7 0 0 1 0 9"/></symbol>
+        <symbol id="i-muted" viewBox="0 0 20 20"><path d="M3 8v4h3l4 3V5L6 8zM13 8l4 4M17 8l-4 4"/></symbol>
+        <symbol id="i-microphone" viewBox="0 0 20 20"><rect x="7.5" y="2.5" width="5" height="9" rx="2.5"/><path d="M4.5 9a5.5 5.5 0 0 0 11 0M10 14.5v3"/></symbol>
+        <symbol id="i-x" viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></symbol>
+        <symbol id="i-down" viewBox="0 0 20 20"><path d="M5 8l5 5 5-5"/></symbol>
+        <symbol id="i-grip" viewBox="0 0 20 20"><path d="M7 5h.01M13 5h.01M7 10h.01M13 10h.01M7 15h.01M13 15h.01" stroke-width="2.6"/></symbol>
+        <symbol id="i-to" viewBox="0 0 20 20"><path d="M3 10h14M12 5l5 5-5 5"/></symbol>
+        <symbol id="i-chevron" viewBox="0 0 20 20"><path d="M8 5l5 5-5 5"/></symbol>
+      </defs>
+    </svg>
+
+    <nav aria-label="Pages">
+      <b>DAC EQ Switcher</b>
+      <button data-page="home" aria-current="page"><svg class="i"><use href="#i-home"/></svg>Home</button>
+      <button data-page="dac"><svg class="i"><use href="#i-dac"/></svg>DAC settings</button>
+      <button data-page="eq"><svg class="i"><use href="#i-wave"/></svg>EQ profiles</button>
+      <button data-page="rules"><svg class="i"><use href="#i-branches"/></svg>Rules</button>
+      <button data-page="set" class="last"><svg class="i"><use href="#i-sliders"/></svg>Settings</button>
+      <div class="status">
+        <div class="stat"><span id="dacName"></span><span class="muted" id="dacState" role="status"></span></div>
+        <button class="stat" id="apo"><span>Equalizer APO</span><span class="v" role="status"></span></button>
+      </div>
+    </nav>
+
+    <main>
+      <div id="p-home">
+        <section class="card response">
+          <div class="row">
+            <label class="muted" for="eqPick">EQ profile</label>
+            <select id="eqPick"></select>
+            <span id="key" class="push" hidden><i class="both"></i>All<i class="left"></i>Left<i class="right"></i>Right</span>
+            <label class="row eqSwitch">EQ <input type="checkbox" class="sw" id="eqOn"></label>
+          </div>
+          <div class="alert" id="dacEq" role="status" hidden>The DAC's own EQ is on<button class="btn">Turn it off</button></div>
+          <div class="graph">
+            <svg id="graph" role="img" aria-label="Frequency response of the active EQ"></svg>
+            <span id="cant" class="muted" hidden>This EQ can't be drawn</span>
+          </div>
+        </section>
+
+        <section class="card running">
+          <h2>Active rules</h2>
+          <div class="list" id="active"></div>
+        </section>
+
+        <section class="card" id="controls" aria-label="DAC controls">
+          <div class="row">
+            <div class="switches">
+              <button class="round" id="power" aria-label="Power"><svg class="i"><use href="#i-power"/></svg></button>
+              <button class="round" id="mute" aria-label="Mute"><svg class="i"><use href="#i-speaker"/></svg></button>
+              <button class="round" id="mic" aria-label="Microphone" aria-haspopup="dialog"><svg class="i"><use href="#i-microphone"/></svg></button>
+            </div>
+            <button class="round small" id="down" aria-label="Volume down"><svg class="i" viewBox="0 0 20 20"><path d="M4 10h12"/></svg></button>
+            <div id="dial" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="-99" aria-valuemax="0">
+              <svg viewBox="0 0 160 160"><path id="track"/><path id="level"/></svg>
+              <div><b id="vol"></b><span class="muted" id="unit"></span></div>
+            </div>
+            <button class="round small" id="up" aria-label="Volume up"><svg class="i" viewBox="0 0 20 20"><path d="M4 10h12M10 4v12"/></svg></button>
+          </div>
+          <div class="choices">
+            <span>Scene</span><div class="group" id="scene" role="group" aria-label="Recall scene"></div>
+            <span>Input</span><div class="group" id="input" role="group" aria-label="Input"></div>
+            <span>Output</span><select id="output" aria-label="Output"></select>
+            <span>Gain</span><div class="group" id="gain" role="group" aria-label="Headphone gain"><button data-v="0">Low</button><button data-v="1">High</button></div>
+          </div>
+        </section>
+      </div>
+
+      <div id="p-dac" class="sheet" hidden></div>
+
+      <div id="p-eq" hidden>
+        <section class="card profiles">
+          <div class="row"><h2>EQ profiles</h2><button class="btn push" id="newEq">New</button></div>
+          <div class="list" id="eqs"></div>
+        </section>
+        <section class="card" id="editor" hidden>
+          <div class="row tools">
+            <div class="preamp" id="preamp"><label><span>Preamp</span><input id="preampValue" inputmode="decimal">dB</label><button id="auto">Auto</button></div>
+            <label class="row" id="swapLabel">Swap L/R <input type="checkbox" class="sw" id="swap"></label>
+            <button class="btn" id="import">Import</button>
+            <span class="push" id="parts"></span>
+          </div>
+          <div id="channels" role="group" aria-label="Channels"></div>
+          <div id="tabs">
+            <div class="row">
+              <div id="tabList" role="group" aria-label="Tabs"></div>
+              <button id="addTab" aria-label="Add tab">+</button>
+              <div class="preamp push" id="side"><label><span>Channel preamp</span><input id="sideValue" inputmode="decimal">dB</label></div>
+            </div>
+            <div id="bands"></div>
+          </div>
+          <p id="locked" class="muted" hidden></p>
+        </section>
+      </div>
+
+      <div id="p-rules" hidden>
+        <section class="card">
+          <div class="row"><h2>Rules</h2><button class="btn push" id="newRule">New rule</button></div>
+          <div class="list" id="rules"></div>
+          <div class="row otherwise"><span>When no rule sets the EQ</span><b class="live push" id="defaultLive"></b><select id="default" aria-label="EQ when no rule sets it"></select></div>
+        </section>
+      </div>
+
+      <div id="p-set" class="sheet" hidden></div>
+    </main>
+
+    <div id="micPanel" class="float" role="dialog" aria-label="Microphone" hidden>
+      <h2>Microphone</h2>
+      <div class="opt"><span>Volume</span><span class="slide"><input type="range" id="micVolume" data-unit="%" aria-label="Microphone volume"><span class="db"></span></span></div>
+      <div class="opt"><span>Mute</span><input type="checkbox" class="sw" id="micMute" aria-label="Mute microphone"></div>
+    </div>
+    <div id="menu" class="float" role="menu" hidden></div>
+    <div id="tip" role="tooltip" hidden></div>
+    <dialog id="ruleDialog" aria-label="Rule"></dialog>
+    <dialog id="sceneDialog"></dialog>
+    <dialog id="dialog"></dialog>
+    <div id="note" role="status"></div>
+  </body>
+</html>

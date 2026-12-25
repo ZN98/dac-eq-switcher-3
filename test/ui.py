@@ -1,0 +1,433 @@
+"""Drives the interface in a browser, connected to the real app with a simulated DAC (Tests.exe --ui).
+
+    python test/ui.py <Tests.exe> [folder for screenshots] [test]
+"""
+
+import functools
+import http.server
+import json
+import os
+import pathlib
+import queue
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+from playwright.sync_api import sync_playwright
+
+UI = pathlib.Path(__file__).resolve().parent.parent / 'ui'
+
+# What WebView2 gives a page to talk to its program
+BRIDGE = """
+window.chrome = window.chrome ?? {};
+const listeners = [];
+window.chrome.webview = {
+  postMessage: (message) => toApp(JSON.stringify(message)),
+  addEventListener: (_, listener) => listeners.push(listener),
+};
+window.fromApp = (message) => listeners.forEach((listener) => listener({ data: message }));
+"""
+
+
+class Files(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+
+class App:
+    """The page and the program behind it."""
+
+    def __init__(self, browser, program):
+        command = [program, '--ui'] if os.name == 'nt' else ['mono', program, '--ui']
+        self.program = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding='utf-8')
+        self.out = queue.Queue()
+        threading.Thread(target=lambda: [self.out.put(line) for line in self.program.stdout], daemon=True).start()
+        self.program_said({'ready': True})
+        self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Files, directory=UI))
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.errors = []
+        self.page = page = browser.new_page(viewport={'width': 1300, 'height': 770})
+        page.set_default_timeout(3000)
+        page.on('pageerror', lambda e: self.errors.append(str(e)))
+        page.on('console', lambda m: m.type == 'error' and self.errors.append(m.text))
+        page.expose_function('toApp', self.tell)
+        page.add_init_script(BRIDGE)
+        page.goto(f'http://127.0.0.1:{self.server.server_port}/index.html')
+        self.wait(400)
+
+    def program_said(self, wanted):
+        while json.loads(self.out.get(timeout=20)) != wanted:
+            pass
+
+    def tell(self, line):
+        self.program.stdin.write(line + '\n')
+        self.program.stdin.flush()
+
+    def deliver(self):
+        """Hands what the program said to the page. Returns the answer for the test, if there is one."""
+        answer = None
+        while not self.out.empty():
+            message = json.loads(self.out.get())
+            if 'test' in message:
+                answer = message['test']
+            elif 'notice' not in message:
+                self.page.evaluate('m => fromApp(m)', message)
+        return answer
+
+    def wait(self, ms=250):
+        end = time.time() + ms / 1000
+        while time.time() < end:
+            self.deliver()
+            self.page.wait_for_timeout(10)
+
+    def ask(self):
+        """What the program and the simulated DAC know."""
+        self.wait()
+        self.tell('!ask')
+        for _ in range(200):
+            answer = self.deliver()
+            if answer:
+                return answer
+            self.page.wait_for_timeout(10)
+        raise TimeoutError
+
+    def do(self, action, ms=250):
+        """Runs something on the page and lets the program answer."""
+        action(self.page)
+        self.wait(ms)
+
+    def close(self):
+        self.page.close()
+        self.program.stdin.close()
+        self.program.wait(10)
+        self.server.shutdown()
+
+
+failed = []
+
+
+def check(ok, what):
+    if not ok:
+        failed.append(what)
+        print('FAIL ', what)
+
+
+def main():
+    program = sys.argv[1]
+    shots = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else None
+    if shots:
+        shots.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        for test in TESTS if len(sys.argv) < 4 else [globals()[sys.argv[3]]]:
+            app = App(browser, program)
+            try:
+                test(app, shots)
+            except Exception as e:
+                failed.append(test.__name__)
+                print('FAIL ', test.__name__, type(e).__name__, str(e)[:600])
+            check(not app.errors, f'{test.__name__}: no errors on the page: {app.errors}')
+            app.close()
+        browser.close()
+    print('Interface:', 'all fine' if not failed else f'{len(failed)} failed')
+    sys.exit(bool(failed))
+
+
+def pages(app, shots):
+    for name in ('home', 'dac', 'eq', 'rules', 'set'):
+        go(app, name)
+        app.page.mouse.move(5, 5)
+        snap(app, shots, name)
+        size = app.page.evaluate('[document.documentElement.scrollWidth, document.documentElement.scrollHeight]')
+        check(size == [1300, 770], f'{name} fits the window: {size}')
+
+
+def snap(app, shots, name):
+    if shots:
+        app.page.screenshot(path=shots / f'{name}.png')
+
+
+def go(app, name):
+    app.do(lambda page: page.click(f'[data-page={name}]'), 300)
+
+
+def home(app, shots):
+    page = app.page
+    check(page.eval_on_selector('#power', 'e => e.classList.contains("on")'), 'power is lit while the DAC is on')
+    app.do(lambda p: p.click('#up'))
+    check(page.inner_text('#vol') == '-33', 'volume up')
+    box = page.locator('#dial').bounding_box()
+    middle = (box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+    app.do(lambda p: p.mouse.click(middle[0], middle[1] - 60))
+    check(page.inner_text('#vol') in ('-49', '-50'), 'the dial goes to where it is clicked')
+    page.mouse.move(middle[0] - 60, middle[1])
+    page.mouse.down()
+    page.mouse.move(middle[0], middle[1] - 60)
+    page.mouse.move(middle[0] + 60, middle[1])
+    page.mouse.move(middle[0] + 50, middle[1] + 50)
+    page.mouse.up()
+    app.wait()
+    check(page.is_visible('#dialog') and 'Set volume to' in page.inner_text('#dialog'), 'a loud volume is asked about')
+    check(app.ask()['volume'] <= -10, 'and not set before that')
+    snap(app, shots, 'loud')
+    app.do(lambda p: p.click('#dialog [data-cancel]'))
+    check(float(page.inner_text('#vol')) <= -10, 'cancelled')
+    app.do(lambda p: (p.hover('#dial'), p.mouse.wheel(0, 100)))
+    app.do(lambda p: p.select_option('#output', '2'), 900)
+    check(page.inner_text('#vol') == '-40' and 'Headphones' in page.inner_text('#active'), 'headphones, their volume and their rule')
+    check(page.input_value('#eqPick') == 'Headphones', 'and their EQ')
+    app.do(lambda p: p.click('#gain [data-v="1"]'))
+    check(page.get_attribute('#gain [data-v="1"]', 'aria-pressed') == 'true', 'gain')
+    app.do(lambda p: p.click('#scene [data-v="3"]'), 1000)
+    check(page.input_value('#output') == '4' and page.inner_text('#unit') == 'dB optical', 'scene C3 plays through optical')
+    check(page.get_attribute('#scene [data-v="3"]', 'aria-pressed') == 'true', 'and is lit')
+    check(page.is_disabled('#gain [data-v="1"]'), 'no headphone gain without headphones')
+    app.do(lambda p: p.click('#mute'))
+    app.do(lambda p: p.click('#mic'))
+    snap(app, shots, 'mic')
+    app.do(lambda p: p.fill('#micVolume', '40'))
+    check(app.ask()['mic'] == 40, 'microphone volume')
+    app.do(lambda p: p.click('#micMute'))
+    app.do(lambda p: p.keyboard.press('Escape'))
+    check(page.is_hidden('#micPanel') and page.eval_on_selector('#mic', 'e => e.classList.contains("off")'), 'microphone muted')
+    app.do(lambda p: p.click('#eqOn'))
+    check(app.ask()['active'].startswith('# No EQ') and page.is_hidden('#key'), 'EQ off')
+    app.do(lambda p: p.click('#eqOn'))
+    app.tell('!turn 6 500')
+    app.wait(600)
+    check(page.inner_text('#vol') == '-49', "turning the DAC's knob shows at once")
+    app.tell('!plug out')
+    app.wait(500)
+    check(page.inner_text('#dacState') == 'Not connected' and page.get_attribute('#controls', 'inert') is not None, 'unplugged')
+    snap(app, shots, 'unplugged')
+    app.tell('!plug in')
+    app.wait(1000)
+    check(page.inner_text('#dacState') == '48 kHz', 'and back')
+    check(app.ask()['mistakes'] == '', 'nothing wrong was sent to the DAC')
+
+
+def dac_settings(app, shots):
+    page = app.page
+    go(app, 'dac')
+    dim = lambda key: page.eval_on_selector(f'#p-dac [data-key={key}]', 'e => e.closest(".opt").classList.contains("dim")')
+    check(dim('gain') and dim('link') and dim('target') and not dim('vol'), 'what does nothing is greyed out')
+    app.do(lambda p: p.select_option('#p-dac [data-key=mask]', '7'), 700)
+    check(not dim('gain') and not dim('link') and not dim('target'), 'and available with several outputs')
+    app.do(lambda p: p.click('#p-dac [data-key=link]'))
+    check(dim('target'), 'linked: the knob turns both')
+    before = page.input_value('#p-dac [data-key=vol]'), page.input_value('#p-dac [data-key=optVol]')
+    app.do(lambda p: p.fill('#p-dac [data-key=vol]', '-60'), 800)
+    after = page.input_value('#p-dac [data-key=vol]'), page.input_value('#p-dac [data-key=optVol]')
+    check(after[0] == '-60' and int(before[0]) - int(before[1]) == int(after[0]) - int(after[1]), f'linked volumes move together: {before} {after}')
+    app.do(lambda p: p.click('#p-dac [data-key=fixed]'))
+    check('Turn on fixed 0 dB?' in page.inner_text('#dialog'), 'fixed 0 dB is asked about')
+    app.do(lambda p: p.click('#dialog .main'), 700)
+    check(dim('vol') and page.input_value('#p-dac [data-key=mask]') == '5', 'fixed 0 dB leaves out headphones')
+    app.do(lambda p: p.click('#p-dac [data-key=fixed]'))
+    app.do(lambda p: p.click('#dialog .main'), 700)
+    check(page.input_value('#p-dac [data-key=mask]') == '7' and page.is_checked('#p-dac [data-key=link]'), 'off: as before')
+    for key, value in (('bright', 0), ('off', 4), ('standby', 3), ('arrow', 1)):
+        app.do(lambda p: p.click(f'#p-dac [data-key={key}] [data-v="{value}"]'), 30)
+    app.do(lambda p: p.select_option('#p-dac [data-key=k2]', '10'))
+    app.do(lambda p: p.click('#p-dac [data-key=remote]'), 700)
+    check(dim('arrow') and dim('rmute'), 'the remote is off')
+    check(page.get_attribute('#p-dac [data-key=off] [data-v="4"]', 'aria-pressed') == 'true', 'the screen stays on')
+    app.do(lambda p: p.click('#cycle'))
+    snap(app, shots, 'cycle')
+    for i in range(6):
+        page.click(f'[data-cycle=cycOutput] label:nth-of-type({i + 1}) input')
+    check(page.is_disabled('[data-cycle=cycOutput] label:last-of-type input'), 'the last tick is locked')
+    app.do(lambda p: p.click('#dialog .main'))
+
+    app.do(lambda p: p.click('[data-scene="2"]'), 2200)
+    check(page.is_visible('#sceneDialog') and page.input_value('#sceneDialog [data-key=mask]') == '2', 'a scene opens with what it holds')
+    snap(app, shots, 'scene')
+    app.do(lambda p: p.select_option('#sceneDialog [data-key=mask]', '1'))
+    app.do(lambda p: p.fill('#sceneDialog [data-key=vol]', '-5'))
+    app.do(lambda p: p.click('#sceneDialog .main'))
+    check('Save C2 with Line out at -5 dB?' in page.inner_text('#dialog'), 'a loud scene is asked about')
+    app.do(lambda p: p.click('#dialog .main'), 2200)
+    check(page.input_value('#p-dac [data-key=mask]') == '7', 'the DAC is as it was')
+    go(app, 'home')
+    app.do(lambda p: p.click('#scene [data-v="2"]'), 1000)
+    check(page.is_hidden('#dialog') and page.inner_text('#vol') == '-5', 'recalling it asks nothing')
+    check(app.ask()['mistakes'] == '', 'nothing wrong was sent to the DAC')
+
+
+def eq_profiles(app, shots):
+    page = app.page
+    go(app, 'eq')
+    check(page.input_value('#bands .band:first-child [data-field=fc]') == '62', 'opens the EQ in use')
+    app.do(lambda p: p.click('#eqs [data-name=Headphones]'))
+    check(page.locator('#bands .band').count() == 5 and page.inner_text('#channels .current small') == '5', 'five filters')
+    app.do(lambda p: p.click('#eqs [data-name=Speakers]'))
+    app.do(lambda p: p.fill('#bands .band:nth-child(2) [type=range]', '7.5'))
+    check('Gain 7.5 dB' in app.ask()['active'], 'a slider is heard at once')
+    app.do(lambda p: p.click('#auto'), 400)
+    check(float(page.input_value('#preampValue')) < -2 and page.get_attribute('#preampValue', 'readonly') is not None, 'automatic preamp')
+    app.do(lambda p: p.click('#bands .band:nth-child(2) [data-s]'), 400)
+    check('Gain -5 dB' not in app.ask()['active'] and 'Gain 7.5 dB' in app.ask()['active'], 'solo')
+    snap(app, shots, 'solo')
+    go(app, 'home')
+    check('Gain -5 dB' in app.ask()['active'], 'ends with the page')
+    go(app, 'eq')
+    app.do(lambda p: p.click('#bands .band:nth-child(1) [data-m]'), 400)
+    check('Gain -5 dB' not in app.ask()['active'] and page.inner_text('#channels .current small') == '2', 'mute')
+    app.do(lambda p: p.click('#bands .band:nth-child(3) .type'))
+    snap(app, shots, 'types')
+    app.do(lambda p: p.click('#menu [data-key=LP]'), 400)
+    check('LPQ Fc 9000 Hz' in app.ask()['active'], 'another type')
+    app.do(lambda p: p.click('.add'))
+    check(page.locator('#bands .band').count() == 4, 'another filter')
+    app.do(lambda p: (p.fill('#bands .band:nth-child(4) [data-field=fc]', '1.2k'), p.keyboard.press('Enter')))
+    check(page.input_value('#bands .band:nth-child(4) [data-field=fc]') == '1200', 'reads 1.2k')
+
+    app.do(lambda p: p.click('[data-channel=L]'))
+    check(page.locator('#bands .band').count() == 6 and page.is_visible('#side'), 'left starts with six flat filters and has its own preamp')
+    app.do(lambda p: (p.fill('#sideValue', '-3'), p.keyboard.press('Enter')))
+    app.do(lambda p: p.fill('#bands .band:nth-child(1) [type=range]', '-4'), 400)
+    check('Channel: L' in app.ask()['active'] and 'Preamp: -3 dB' in app.ask()['active'], 'left on its own')
+    app.do(lambda p: p.click('#addTab'))
+    app.do(lambda p: (p.fill('#dialog input', 'Bass'), p.keyboard.press('Enter')))
+    check(page.inner_text('#tabList .current') == 'Bass' and page.input_value('#sideValue') == '-3.0', "a tab shares its channel's preamp")
+    app.do(lambda p: p.fill('#bands .band:nth-child(1) [type=range]', '5'), 400)
+    app.do(lambda p: p.click('#tabList .current [data-tab]', button='right'))
+    snap(app, shots, 'tabs')
+    app.do(lambda p: p.click('#menu button:has-text("Disable")'), 400)
+    check('Gain 5 dB' not in app.ask()['active'], 'a tab can be switched off')
+    app.do(lambda p: p.click('#tabList .x'))
+    app.do(lambda p: p.click('#dialog .main'))
+    check(page.inner_text('#tabList .current') == 'Main', 'and removed')
+    app.do(lambda p: p.click('#swap'), 400)
+    check('Copy: L=R R=L' in app.ask()['active'], 'swapped')
+    app.do(lambda p: p.click('[data-page=home]'), 400)
+    snap(app, shots, 'sides')
+
+    go(app, 'eq')
+    app.do(lambda p: p.click('#newEq'))
+    check(page.input_value('#dialog input') == 'New EQ', 'a name for a new EQ')
+    app.do(lambda p: p.fill('#dialog input', 'night'))
+    check(page.is_disabled('#dialog .main') and 'already used' in page.inner_text('#dialog'), 'one that is free')
+    snap(app, shots, 'name')
+    app.do(lambda p: p.fill('#dialog input', 'New EQ'))
+    app.do(lambda p: p.keyboard.press('Enter'), 400)
+    check(page.inner_text('#eqs [aria-current]') == 'New EQ' and page.locator('#bands .band').count() == 6, 'a new EQ')
+    with tempfile.TemporaryDirectory() as folder:
+        both = pathlib.Path(folder, 'HD 600.txt')
+        both.write_text('Preamp: -6 dB\nChannel: L\nFilter: ON PK Fc 100 Hz Gain 6 dB Q 1\nChannel: R\nGraphicEQ: 20 1; 1000 0; 20000 3\n')
+        mix = pathlib.Path(folder, 'mix.txt')
+        mix.write_text('Copy: L=0.5*L+0.5*R R=0.5*L+0.5*R\n')
+        app.tell(f'!files {both}|{mix}')
+        app.do(lambda p: p.click('#import'), 800)
+        check(page.inner_text('#eqs [aria-current]') == 'HD 600', 'an untouched EQ takes the name of the file')
+        check(page.get_attribute('[data-channel=L]', 'aria-pressed') == 'true' and page.inner_text('#tabList .current') == 'HD 600', 'and shows where the file went')
+        check(page.inner_text('#parts') == 'Includes graphic EQ [R]' and page.input_value('#preampValue') == '-6.0', 'and what else is in it')
+        check("mix can't be combined" in page.inner_text('#note'), 'what became of the other file')
+        snap(app, shots, 'import')
+        app.do(lambda p: p.click('#eqs [data-name=mix]'))
+        check('uses Copy' in page.inner_text('#locked') and page.is_hidden('#tabs'), 'an EQ that can only be played')
+        export = pathlib.Path(folder, 'out.txt')
+        app.tell(f'!files {export}')
+        app.do(lambda p: p.click('#eqs [data-name="HD 600"]', button='right'))
+        app.do(lambda p: p.click('#menu button:has-text("Export")'))
+        check('GraphicEQ: 20 1; 1000 0; 20000 3' in export.read_text(), 'exported')
+    app.do(lambda p: p.focus('#eqs [aria-current]'))
+    app.do(lambda p: p.keyboard.press('F2'))
+    app.do(lambda p: (p.fill('#dialog input', 'HD 650'), p.keyboard.press('Enter')), 400)
+    check(page.inner_text('#eqs [aria-current]') == 'HD 650', 'renamed')
+    app.do(lambda p: p.keyboard.press('Delete'))
+    app.do(lambda p: p.click('#dialog .main'), 400)
+    check(app.ask()['names'] == ['Headphones', 'mix', 'Night', 'Speakers'], 'deleted')
+    app.do(lambda p: p.hover('#import'), 800)
+    check('Impulse responses' in page.inner_text('#tip'), 'tooltip')
+    app.do(lambda p: p.click('#eqs [data-name=Speakers]'))
+    app.do(lambda p: p.hover('#swapLabel'), 800)
+    check('applied after the swap' in page.inner_text('#tip'), 'what the swap does')
+
+
+def rules(app, shots):
+    page = app.page
+    go(app, 'rules')
+    check(page.inner_text('#rules .rule:nth-child(3) .live') == 'Active', 'the rule for speakers is active')
+    app.do(lambda p: p.click('#newRule'))
+    check(page.is_disabled('#dialog .main'), 'a rule needs a name')
+    app.do(lambda p: (p.fill('#dialog input', 'Late'), p.keyboard.press('Enter')))
+    check(page.inner_text('#ruleDialog .title') == 'Late' and page.is_disabled('#ruleDialog .main'), 'and something to do')
+    app.do(lambda p: p.click('[data-list=when] [data-add]'))
+    snap(app, shots, 'conditions')
+    app.do(lambda p: p.click('#menu [data-key=out]'))
+    app.do(lambda p: p.click('[data-list=do] [data-add]'))
+    app.do(lambda p: p.click('#menu [data-key=cap]'))
+    check(page.input_value('[data-list=do] [type=number]') == '-20', 'a volume limit starts at -20 dB')
+    app.do(lambda p: p.click('[data-list=do] [data-add]'))
+    app.do(lambda p: p.click('#menu [data-key=vol]'))
+    app.do(lambda p: (p.fill('[data-list=do] .part:nth-of-type(2) input', '-15'), p.keyboard.press('Tab')))
+    check(page.inner_text('.problem') == 'Rule conflict' and page.locator('.part.bad').count() == 2, 'a volume above the limit is a conflict')
+    snap(app, shots, 'rule')
+    app.do(lambda p: p.click('[data-list=do] .part:nth-of-type(2) .ic'))
+    app.do(lambda p: (p.fill('[data-list=do] input', '-40'), p.keyboard.press('Tab')))
+    app.do(lambda p: p.click('#ruleDialog .main'), 900)
+    check(page.locator('#rules .rule').count() == 5 and app.ask()['volume'] == -40, 'the limit works at once')
+    app.do(lambda p: p.click('#rules .rule:nth-child(5) .sw'), 1500)
+    check(app.ask()['volume'] == -34, 'and ends when the rule is switched off')
+
+    app.do(lambda p: p.click('#rules .rule:nth-child(1) .open'))
+    app.do(lambda p: p.select_option('[data-list=when] [data-part=state]', '1'))
+    check(page.input_value('[data-list=when] [data-part=state]') == '1', 'is not open')
+    app.tell('!files C:/Games/Doom.exe')
+    app.do(lambda p: p.click('[data-browse]'))
+    app.do(lambda p: p.click('[data-list=when] [data-add]'))
+    app.do(lambda p: p.click('#menu [data-key=day]'))
+    snap(app, shots, 'program')
+    app.do(lambda p: p.click('.days [data-v="5"]'))
+    app.do(lambda p: p.click('#ruleDialog [data-restore]'))
+    app.do(lambda p: p.click('#ruleDialog [data-cancel]'))
+    check(app.ask()['rules'][0]['when'][0]['v'] == 'cs2.exe', 'cancelled: nothing changed')
+    app.tell('!running cs2.exe')
+    app.wait(1500)
+    check(page.locator('#rules .lost').count() == 1 and app.ask()['live'] == 2, 'a game starts')
+    app.tell('!running ')
+    app.wait(1500)
+
+    app.do(lambda p: p.click('#rules .rule:nth-child(2) .open', button='right'))
+    snap(app, shots, 'rulemenu')
+    app.do(lambda p: p.click('#menu button:has-text("Duplicate")'))
+    app.do(lambda p: p.click('#dialog .main'))
+    names = lambda: [rule['name'] for rule in app.ask()['rules']]
+    check(names() == ['Counter-Strike 2', 'Headphones', 'Headphones (2)', 'Speakers', 'Quiet at night', 'Late'], 'duplicated')
+    from_ = page.locator('#rules .rule:nth-child(3) .grip').bounding_box()
+    to = page.locator('#rules .rule:nth-child(1)').bounding_box()
+    page.mouse.move(from_['x'] + 10, from_['y'] + 10)
+    page.mouse.down()
+    page.mouse.move(from_['x'] + 10, to['y'] + 60, steps=5)
+    page.mouse.move(from_['x'] + 10, to['y'] + 5, steps=5)
+    page.mouse.up()
+    app.wait()
+    check(names()[0] == 'Headphones (2)', f'dragged to the top: {names()}')
+    app.do(lambda p: p.focus('#rules .rule:nth-child(1) .grip'))
+    app.do(lambda p: p.keyboard.press('ArrowDown'))
+    check(names()[1] == 'Headphones (2)', 'moved with the keyboard')
+    app.do(lambda p: p.click('#rules .rule:nth-child(2) .open', button='right'))
+    app.do(lambda p: p.click('#menu button:has-text("Delete")'))
+    app.do(lambda p: p.click('#dialog .main'))
+    check('Headphones (2)' not in names(), 'deleted')
+    app.do(lambda p: p.select_option('#default', 'Night'))
+    check(page.input_value('#default') == 'Night', 'the EQ when no rule sets one')
+    go(app, 'home')
+    check(page.input_value('#eqPick') == 'Speakers', 'which a rule still does')
+
+
+def settings(app, shots):
+    page = app.page
+    go(app, 'set')
+    app.do(lambda p: p.click('#p-set [data-key=tell]'))
+    check(page.is_checked('#p-set [data-key=tell]'), 'a setting')
+    check(page.inner_text('#apo .v') == 'Active' and page.is_disabled('#apo'), 'Equalizer APO is fine')
+
+
+TESTS = [pages, home, dac_settings, eq_profiles, rules, settings]
+
+if __name__ == '__main__':
+    main()

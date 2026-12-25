@@ -1,0 +1,176 @@
+/* Small helpers for the page: finding and escaping, messages, menus and windows. */
+
+export const $ = (selector, root = document) => root.querySelector(selector);
+export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+
+export const esc = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+export const icon = (id) => `<svg class="i"><use href="#i-${id}"/></svg>`;
+export const iconButton = (id, label) => `<button class="ic" aria-label="${esc(label)}">${icon(id)}</button>`;
+
+/** Changes an element only if there is something to change. True if there was. */
+export function fill(element, html) {
+  if (element.filled === html) return false;
+  element.filled = html;
+  element.innerHTML = html;
+  return true;
+}
+
+/** Marks a button as pressed or not. */
+export function press(button, on) {
+  button.classList.toggle('on', on);
+  button.setAttribute('aria-pressed', on);
+}
+
+let noteTimer;
+export function note(text) {
+  $('#note').textContent = text;
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => ($('#note').textContent = ''), 2600 + 40 * text.length);
+}
+
+/** Puts something by a rectangle, kept inside the window. */
+function place(element, { left, top, bottom }) {
+  const { offsetWidth: width, offsetHeight: height } = element;
+  const y = bottom + 6 + height > innerHeight - 8 ? Math.max(8, top - 6 - height) : bottom + 6;
+  element.style.left = Math.min(left, innerWidth - 8 - width) + 'px';
+  element.style.top = y + 'px';
+}
+
+/** Closes something as soon as the mouse is pressed elsewhere or Escape is. */
+function closeOutside(element, opener, onClose) {
+  const close = () => {
+    element.hidden = true;
+    removeEventListener('pointerdown', outside, true);
+    removeEventListener('keydown', escape, true);
+    onClose?.();
+  };
+  const outside = (e) => {
+    if (element.contains(e.target)) return;
+    close();
+    // the click that closes it must not open it again
+    if (opener.contains?.(e.target)) opener.addEventListener('click', (c) => c.stopImmediatePropagation(), { once: true, capture: true });
+  };
+  const escape = (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+    opener.focus?.();
+  };
+  addEventListener('pointerdown', outside, true);
+  addEventListener('keydown', escape, true);
+  return close;
+}
+
+/** Opens a small window with controls by a button. */
+export function flyout(element, opener) {
+  element.hidden = false;
+  place(element, opener.getBoundingClientRect());
+  closeOutside(element, opener);
+}
+
+/** Where a right-click was, as something to open a menu at. */
+export const pointer = (e) => ({ getBoundingClientRect: () => ({ left: e.clientX, top: e.clientY, bottom: e.clientY - 4 }) });
+
+/**
+ * A menu at a button or pointer. items: { label, act, key?, picture? }, or null for a line.
+ * current: the one that is chosen, for a menu that is a choice.
+ */
+export function menu(opener, items, current) {
+  const element = $('#menu');
+  const chooses = current !== undefined;
+  // a window that is open covers everything outside it
+  (opener.closest?.('dialog') ?? document.body).append(element);
+  element.innerHTML = items
+    .map((item) => {
+      if (!item) return '<hr>';
+      const role = chooses ? `role="menuitemradio" aria-checked="${item === current}"` : 'role="menuitem"';
+      return `<button ${role} data-key="${item.key ?? ''}">${item.picture ?? ''}${esc(item.label)}</button>`;
+    })
+    .join('');
+  element.hidden = false;
+  place(element, opener.getBoundingClientRect());
+  const close = closeOutside(element, opener, () => document.body.append(element)); // out of the window again
+
+  const buttons = $$('button', element);
+  const real = items.filter(Boolean);
+  buttons.forEach(
+    (button, i) =>
+      (button.onclick = (e) => {
+        e.stopPropagation(); // it isn't a click on the window
+        close();
+        real[i].act();
+      }),
+  );
+  element.onkeydown = (e) => {
+    const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!move) return;
+    e.preventDefault();
+    buttons[(buttons.indexOf(document.activeElement) + move + buttons.length) % buttons.length].focus();
+  };
+  buttons[Math.max(0, real.indexOf(current))].focus();
+}
+
+const buttonsRow = (ok) =>
+  `<div class="row end"><button class="btn main">${esc(ok)}</button><button class="btn" type="button" data-cancel>Cancel</button></div>`;
+
+/** Shows a window and waits for it. read gives the result if it was confirmed; otherwise the result is undefined. */
+function ask(html, read, start) {
+  const dialog = $('#dialog');
+  return new Promise((resolve) => {
+    dialog.innerHTML = html;
+    dialog.returnValue = '';
+    $('form', dialog).onsubmit = () => (dialog.returnValue = 'ok');
+    $('[data-cancel]', dialog).onclick = () => dialog.close('');
+    dialog.onclose = () => resolve(dialog.returnValue === 'ok' ? read?.(dialog) : undefined);
+    dialog.showModal();
+    start(dialog);
+  });
+}
+
+/** Asks before something that can't be taken back or may be loud. True if confirmed. */
+export async function confirm(title, text, ok) {
+  const html = `<form method="dialog" class="warn"><h2>${esc(title)}</h2><p>${esc(text)}</p>${buttonsRow(ok)}</form>`;
+  return !!(await ask(
+    html,
+    () => true,
+    (dialog) => $('[data-cancel]', dialog).focus(),
+  ));
+}
+
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+/**
+ * Asks for a name. taken: names that can't be used; own: the name it has now, when renaming.
+ * file: the name also becomes a file's. Undefined if cancelled.
+ */
+export function askName({ title, value, ok, taken, own = '', max = 60, file = false }) {
+  const html =
+    `<form method="dialog"><h2>${esc(title)}</h2>` +
+    `<input type="text" maxlength="${max}" aria-label="Name" aria-describedby="problem" autocomplete="off" spellcheck="false">` +
+    `<p id="problem" role="status"></p>${buttonsRow(ok)}</form>`;
+  const name = (dialog) => $('input', dialog).value.trim();
+  return ask(html, name, (dialog) => {
+    const input = $('input', dialog);
+    const check = () => {
+      const now = name(dialog);
+      let problem = '';
+      if (file && /[\\/:*?"<>|]/.test(now)) problem = 'A name can\'t contain \\ / : * ? " < > |';
+      else if (now && !same(now, own) && taken.some((other) => same(other, now))) problem = 'That name is already used';
+      $('#problem', dialog).textContent = problem;
+      $('.main', dialog).disabled = !now || !!problem;
+    };
+    input.value = value;
+    input.oninput = check;
+    check();
+    input.select();
+  });
+}
+
+/** A name with a number behind it if it is used already. */
+export function unused(name, taken) {
+  let free = name;
+  for (let i = 2; taken.some((other) => same(other, free)); i++) free = `${name} (${i})`;
+  return free;
+}
