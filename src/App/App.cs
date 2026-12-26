@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -46,7 +47,8 @@ namespace DacEqSwitcher
 
         /// Counts up whenever an EQ or the rate it plays at changes, so that the window knows when to draw it again.
         public int EqVersion { get; private set; }
-        public int SampleRate { get; private set; } = 48000;
+        public int SampleRate { get; private set; }   // 0: not known yet
+        double DrawnRate => SampleRate > 0 ? SampleRate : 48000;
 
         public IList<Rule> LiveRules => engine.Live;
         public bool RuleHoldsEq => engine.HoldsEq;
@@ -276,7 +278,7 @@ namespace DacEqSwitcher
             applied = name;
             eqChanged = false;
             var eq = name == null ? null : solo ?? LoadEq(name);
-            Apo.Use(name, eq, eq != null && Eqs.HasFiles(name) ? Eqs.FilesOf(name) : null, SampleRate);
+            Apo.Use(name, eq, eq != null && Eqs.HasFiles(name) ? Eqs.FilesOf(name) : null);
         }
 
         /// Null if it can't be read.
@@ -286,15 +288,13 @@ namespace DacEqSwitcher
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Write(name + ": " + ex.Message); return null; }
         }
 
-        /// Equalizer APO works at the rate Windows sends to the DAC, and impulse responses have to match it.
+        /// The rate Windows sends to the DAC. Equalizer APO works at it too.
         bool CheckRate()
         {
             int rate = audio.SampleRate(ModelName);
             if (rate <= 0 || rate == SampleRate) return false;
             SampleRate = rate;
             EqVersion++;
-            eqChanged |= Eqs.HasFiles(Eq);
-            ApplyEq();
             return true;
         }
 
@@ -310,7 +310,7 @@ namespace DacEqSwitcher
         /// place there; null: all of them.
         public void SaveEq(string name, Eq eq, Tuple<int, int> listen = null)
         {
-            if (eq.Auto && !eq.Locked) eq.Preamp = Response.SafePreamp(eq, Eqs.FilesOf(name), SampleRate);
+            if (eq.Auto && !eq.Locked) eq.Preamp = Response.SafePreamp(eq, Eqs.FilesOf(name), DrawnRate);
             Eqs.Save(name, eq);
             solo = listen == null || name != Eq ? null : eq.Solo(listen.Item1, listen.Item2);
             EqChanged(name);
@@ -338,11 +338,26 @@ namespace DacEqSwitcher
         public double[][] Curves(double[] frequencies)
         {
             var eq = Eq == Settings.NoEq ? null : LoadEq(Eq);
-            var sides = eq == null ? null : Response.Of(eq, Eqs.FilesOf(Eq), SampleRate, frequencies);
+            var sides = eq == null ? null : Response.Of(eq, Eqs.FilesOf(Eq), DrawnRate, frequencies);
             if (sides == null) return null;
-            var both = eq.Locked ? null : eq.Sided ? Response.Of(eq.Shared(), Eqs.FilesOf(Eq), SampleRate, frequencies)?[0] : sides[0];
+            var both = eq.Locked ? null : eq.Sided ? Response.Of(eq.Shared(), Eqs.FilesOf(Eq), DrawnRate, frequencies)?[0] : sides[0];
             return new[] { both, sides[0], sides[1] };
         }
+
+        /// Equalizer APO works at the rate Windows sends to the DAC and ignores impulse responses at any other.
+        /// Says which ones of an EQ those are, or null.
+        public string InvalidFiles(string name)
+        {
+            var eq = SampleRate == 0 || !Eqs.HasFiles(name) ? null : LoadEq(name);
+            if (eq == null) return null;
+            var invalid = EqText.Lines(EqText.WriteActive(eq)).Where(l => EqText.Command(l) == "Convolution").Select(EqText.Argument).Distinct()
+                .Select(file => new { file, path = Path.Combine(Eqs.FilesOf(name), file) }).Where(f => File.Exists(f.path))
+                .Select(f => new { f.file, rate = AudioFile.RateOf(f.path) }).Where(f => f.rate > 0 && f.rate != SampleRate)
+                .Select(f => f.file + " (" + KiloHertz(f.rate) + ")").ToList();
+            return invalid.Count == 0 ? null : "Invalid impulse response: " + string.Join(", ", invalid) + ". The DAC is at " + KiloHertz(SampleRate) + ".";
+        }
+
+        static string KiloHertz(int rate) => (rate / 1000.0).ToString(CultureInfo.InvariantCulture) + " kHz";
 
         public void RenameEq(string from, string to)
         {
@@ -411,6 +426,8 @@ namespace DacEqSwitcher
                     notes.Add(Path.GetFileName(file) + " couldn't be read: " + ex.Message);
                 }
             }
+            string invalid = InvalidFiles(name);
+            if (invalid != null) notes.Add(invalid);
             return name;
         }
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using System.Threading;
 
 namespace DacEqSwitcher.Tests
@@ -64,6 +65,32 @@ namespace DacEqSwitcher.Tests
         public string this[string name] => System.IO.Path.Combine(Path, name);
         public string Write(string name, string text) { File.WriteAllText(this[name], text); return this[name]; }
         public void Dispose() => Directory.Delete(Path, true);
+    }
+
+    static class WavFile
+    {
+        /// Writes a 32-bit float WAV file.
+        public static void Save(this AudioFile file, string path)
+        {
+            int channels = file.Samples.Length, frames = file.Samples[0].Length, bytes = frames * channels * 4;
+            using (var w = new BinaryWriter(File.Create(path)))
+            {
+                w.Write(Encoding.ASCII.GetBytes("RIFF"));
+                w.Write(36 + bytes);
+                w.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
+                w.Write(16);
+                w.Write((short)3);   // float
+                w.Write((short)channels);
+                w.Write(file.SampleRate);
+                w.Write(file.SampleRate * channels * 4);
+                w.Write((short)(channels * 4));
+                w.Write((short)32);
+                w.Write(Encoding.ASCII.GetBytes("data"));
+                w.Write(bytes);
+                for (int i = 0; i < frames; i++)
+                    for (int c = 0; c < channels; c++) w.Write(file.Samples[c][i]);
+            }
+        }
     }
 
     /// Programs, time and so on, as a test sets them.

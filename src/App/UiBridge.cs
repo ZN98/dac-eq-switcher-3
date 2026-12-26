@@ -74,6 +74,7 @@ namespace DacEqSwitcher
                 ["lost"] = settings.Rules.Select(r => r.Do.Where(a => app.Overridden(r, a.Type)).Select(a => a.Type).ToList()).ToList(),
                 ["apo"] = app.ApoState.ToString(),
                 ["set"] = new Obj { ["start"] = Startup.On, ["tell"] = settings.Notify, ["updates"] = settings.CheckUpdates, ["repair"] = settings.RepairApo },
+                ["rate"] = app.SampleRate,
                 ["version"] = Updater.Name(Updater.Current),
                 ["update"] = app.Updater.Available == null ? null : Updater.Name(app.Updater.Available),
             };
@@ -126,7 +127,8 @@ namespace DacEqSwitcher
                 case "eq.delete": app.DeleteEq(name); return null;
                 case "eq.import": return Import(name);
                 case "eq.export": return Export(name);
-                case "eq.curves": return app.Curves(c.Items("at").OfType<double>().ToArray());
+                case "eq.curves": return new Obj { ["curves"] = app.Curves(c.Items("at").OfType<double>().ToArray()), ["invalid"] = app.InvalidFiles(app.Eq) };
+                case "eq.invalid": return app.InvalidFiles(name);
 
                 // rules
                 case "rules": app.SetRules(c.Items("rules").OfType<Obj>().Select(Rule.FromJson).Where(r => r != null).ToList()); return null;

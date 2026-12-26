@@ -45,10 +45,10 @@ namespace DacEqSwitcher.Tests
             }
         }
 
-        static void CompareSound(string what, double[][] a, double[][] b, double tolerance = 0.02)
+        static void CompareSound(string what, double[][] a, double[][] b)
         {
             double difference = Enumerable.Range(0, 2).Max(s => a[s].Zip(b[s], (x, y) => x < -40 && y < -40 ? 0 : Math.Abs(x - y)).Max());
-            Check.That(difference < tolerance, what + ": " + difference.ToString("0.000") + " dB off");
+            Check.That(difference < 0.02, what + ": " + difference.ToString("0.000") + " dB off");
         }
 
         static void WrittenBack()
@@ -90,8 +90,7 @@ namespace DacEqSwitcher.Tests
                 Check.Same("44100 2 512", back.SampleRate + " " + back.Samples.Length + " " + back.Samples[0].Length, "a WAV file reads back");
                 var once = Response.Of("Convolution: room.wav", folder.Path, 44100, frequencies);
                 Check.Near(6.02, once[0][5] - once[1][5], 0.01, "one channel for each side");
-                back.At(48000).Save(folder["room48.wav"]);
-                CompareSound("converted to 48 kHz", Response.Of("Convolution: room48.wav", folder.Path, 48000, frequencies.Where(f => f <= 10000).ToArray()), Response.Of("Convolution: room.wav", folder.Path, 44100, frequencies.Where(f => f <= 10000).ToArray()), 0.1);
+                Check.That(Response.Of("Convolution: room.wav", folder.Path, 48000, frequencies)[0].All(db => Math.Abs(db) < 0.001), "at another rate it does nothing, as in Equalizer APO");
             }
         }
 

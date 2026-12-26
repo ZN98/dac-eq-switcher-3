@@ -19,7 +19,9 @@ async function drawGraph() {
   const uses = S.eqOn && S.eq !== NO_EQ;
   const answer = uses ? await call('eq.curves', { at: FREQUENCIES }) : null;
   if (wanted !== drawn) return; // it changed again meanwhile
-  curves = answer;
+  curves = answer?.curves;
+  $('#invalid').textContent = answer?.invalid ?? '';
+  $('#invalid').hidden = !answer?.invalid;
   $('#key').hidden = !curves;
   $('#cant').hidden = !uses || !!curves;
   plot($('#graph'), curves);

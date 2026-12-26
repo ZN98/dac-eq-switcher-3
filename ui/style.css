@@ -799,11 +799,15 @@ button.opt .i {
 }
 
 #parts {
-  max-width: 300px;
+  max-width: 420px;
   color: var(--muted);
   font-size: 12px;
   line-height: 16px;
   text-align: right;
+}
+
+#parts.bad {
+  color: var(--warn);
 }
 
 .preamp {

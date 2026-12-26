@@ -183,6 +183,23 @@ function describeParts() {
   return found.length ? 'Includes ' + found.join(', ').replace(/, ([^,]*)$/, ' and $1') : '';
 }
 
+/** What else is in the EQ, or what is wrong with it. */
+function showParts(invalid) {
+  $('#parts').textContent = invalid ?? (E.eq.locked ? '' : describeParts());
+  $('#parts').classList.toggle('bad', !!invalid);
+}
+
+let checkedRate;
+
+/** Impulse responses only work at the sample rate the DAC runs at. */
+async function checkFiles() {
+  checkedRate = S.rate;
+  const now = E;
+  await stored();
+  const invalid = await call('eq.invalid', { name: now.name });
+  if (now === E) showParts(invalid);
+}
+
 function renderEditor() {
   $('#editor').hidden = !E;
   if (!E) return;
@@ -190,7 +207,8 @@ function renderEditor() {
   $('#swap').checked = eq.swap;
   $('#preamp').hidden = $('#import').hidden = $('#channels').hidden = $('#tabs').hidden = !!eq.locked;
   $('#locked').hidden = !eq.locked;
-  $('#parts').textContent = eq.locked ? '' : describeParts();
+  showParts(null);
+  checkFiles();
   if (eq.locked) $('#locked').textContent = `This EQ uses ${eq.locked}. It plays as imported, but can't be edited here.`;
   else {
     renderTabs();
@@ -546,4 +564,5 @@ export function render() {
   if (loading) return;
   if (E ? !S.eqs.includes(E.name) : S.eqs.length) load(S.eqs[0]);
   else renderList();
+  if (E && S.rate !== checkedRate) checkFiles();
 }

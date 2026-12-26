@@ -1,11 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 
 namespace DacEqSwitcher
 {
-    /// Reads impulse responses, to draw them and to convert them to the rate the DAC runs at: WAV (PCM 8-32 bit
-    /// and float) and FLAC. Equalizer APO itself plays more formats; those are used as they are.
+    /// Reads impulse responses, to draw them and to check their sample rate: WAV (PCM 8-32 bit and float) and FLAC.
+    /// Equalizer APO itself plays more formats; those are used without a check.
     sealed class AudioFile
     {
         public int SampleRate;
@@ -28,55 +29,16 @@ namespace DacEqSwitcher
             throw new NotSupportedException("format not readable here");
         }
 
-        /// The same impulse response at another sample rate (band-limited interpolation). The level is scaled so that
-        /// the filter it describes stays the same. The first sample is the sound that isn't changed; it stays one sample,
-        /// because spreading it out would need time before the start.
-        public AudioFile At(int rate)
-        {
-            const int SideLobes = 32;
-            double ratio = (double)SampleRate / rate, cutoff = Math.Min(1, 1 / ratio), reach = SideLobes / cutoff;
-            var result = new float[Samples.Length][];
-            for (int c = 0; c < Samples.Length; c++)
-            {
-                var from = Samples[c];
-                var to = result[c] = new float[(int)Math.Ceiling(from.Length / ratio)];
-                for (int n = 0; n < to.Length; n++)
-                {
-                    double centre = n * ratio, sum = 0;
-                    int last = Math.Min(from.Length - 1, (int)(centre + reach));
-                    for (int k = Math.Max(1, (int)Math.Ceiling(centre - reach)); k <= last; k++)
-                    {
-                        double x = centre - k, window = 0.5 + 0.5 * Math.Cos(Math.PI * x / reach), arg = Math.PI * cutoff * x;
-                        sum += from[k] * window * cutoff * (Math.Abs(arg) < 1e-9 ? 1 : Math.Sin(arg) / arg);
-                    }
-                    to[n] = (float)(sum * ratio);
-                }
-                to[0] += from[0];
-            }
-            return new AudioFile { SampleRate = rate, Samples = result };
-        }
+        static readonly Dictionary<string, int> rates = new Dictionary<string, int>();
 
-        /// Writes a 32-bit float WAV file.
-        public void Save(string path)
+        /// The sample rate of a file, or 0 if it can't be read. Remembered for each version of a file.
+        public static int RateOf(string path)
         {
-            int channels = Samples.Length, frames = Samples[0].Length, bytes = frames * channels * 4;
-            using (var w = new BinaryWriter(File.Create(path)))
-            {
-                w.Write(Encoding.ASCII.GetBytes("RIFF"));
-                w.Write(36 + bytes);
-                w.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
-                w.Write(16);
-                w.Write((short)3);   // float
-                w.Write((short)channels);
-                w.Write(SampleRate);
-                w.Write(SampleRate * channels * 4);
-                w.Write((short)(channels * 4));
-                w.Write((short)32);
-                w.Write(Encoding.ASCII.GetBytes("data"));
-                w.Write(bytes);
-                for (int i = 0; i < frames; i++)
-                    for (int c = 0; c < channels; c++) w.Write(Samples[c][i]);
-            }
+            string key = path + "|" + File.GetLastWriteTimeUtc(path).Ticks;
+            if (rates.TryGetValue(key, out int rate)) return rate;
+            try { rate = Read(path).SampleRate; }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is NotSupportedException) { }
+            return rates[key] = rate;
         }
 
         static string Ascii(byte[] d, int o, int n) { return Encoding.ASCII.GetString(d, o, n); }

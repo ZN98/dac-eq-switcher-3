@@ -17,15 +17,18 @@ namespace DacEqSwitcher
         static readonly Regex copyTerm = new Regex(@"^([-+]?[\d.,]+(?:dB)?)?\*?([A-Za-z]\w*|\d+)?$", RegexOptions.IgnoreCase);
 
         /// Left and right in dB at each frequency, or null if the EQ uses something that can't be worked out
-        /// (conditions, expressions, plug-ins) or a file that can't be read.
+        /// (conditions, expressions, plug-ins) or a file that can't be read. As in Equalizer APO, an impulse response at another
+        /// sample rate does nothing.
         public static double[][] Of(Eq eq, string folder, double sampleRate, double[] frequencies) => Of(EqText.WriteActive(eq), folder, sampleRate, frequencies);
 
         /// The highest preamp at which nothing gets louder than the music itself, in steps of 0.1 dB.
         public static double SafePreamp(Eq eq, string folder, double sampleRate)
         {
-            double top = Math.Min(24000, sampleRate / 2) * 0.99;
-            var levels = Of(eq.WithPreamp(0), folder, sampleRate, Steps(600, 10, top));
-            double peak = levels == null ? 0 : levels.Max(side => side.Max());
+            var steps = Steps(600, 10, Math.Min(24000, sampleRate / 2) * 0.99);
+            string text = EqText.WriteActive(eq.WithPreamp(0));
+            // it has to be safe with and without the impulse responses, because the DAC can change its rate at any time
+            double peak = new[] { true, false }.Take(text.Contains("Convolution:") ? 2 : 1)
+                .Select(all => Of(text, folder, sampleRate, steps, all)).Max(levels => levels == null ? 0 : levels.Max(side => side.Max()));
             return peak <= 0 ? 0 : -Math.Ceiling(peak * 10 - 1e-6) / 10;
         }
 
@@ -33,9 +36,9 @@ namespace DacEqSwitcher
         public static double[] Steps(int count, double from, double to) =>
             Enumerable.Range(0, count + 1).Select(i => from * Math.Pow(to / from, (double)i / count)).ToArray();
 
-        public static double[][] Of(string text, string folder, double sampleRate, double[] frequencies)
+        public static double[][] Of(string text, string folder, double sampleRate, double[] frequencies, bool anyRate = false)
         {
-            var run = new Run { Folder = folder, Rate = sampleRate, F = frequencies };
+            var run = new Run { Folder = folder, Rate = sampleRate, F = frequencies, AnyRate = anyRate };
             try { run.Text(text, 0); }
             catch (Exception ex) when (ex is NotSupportedException || ex is IOException || ex is UnauthorizedAccessException || ex is FormatException) { return null; }
             return new[] { run.Decibels("L"), run.Decibels("R") };
@@ -45,6 +48,7 @@ namespace DacEqSwitcher
         {
             public string Folder;
             public double Rate;
+            public bool AnyRate;   // also impulse responses at another rate
             public double[] F;
             readonly Dictionary<string, Complex[]> channels = new Dictionary<string, Complex[]>();
             List<string> selected = new List<string> { "L", "R" };
@@ -198,9 +202,11 @@ namespace DacEqSwitcher
                 });
             }
 
-            /// Each selected channel in turn uses the file's next channel. A file at another rate is drawn as converted (see Apo.Sync).
+            /// Each selected channel in turn uses the file's next channel.
             void Convolve(string path)
             {
+                int rate = AudioFile.RateOf(path);
+                if (rate > 0 && rate != Rate && !AnyRate) return;
                 var file = Spectrum(path);
                 for (int i = 0; i < selected.Count; i++)
                 {

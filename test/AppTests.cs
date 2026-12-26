@@ -323,7 +323,7 @@ namespace DacEqSwitcher.Tests
             }
         }
 
-        /// Impulse responses are converted once, not at every switch.
+        /// Impulse responses are used as they are. One that doesn't fit the DAC's rate is reported.
         static void BigFiles(Loop loop)
         {
             using (var t = new TestApp(loop))
@@ -331,7 +331,7 @@ namespace DacEqSwitcher.Tests
                 var samples = Enumerable.Range(0, 65536).Select(i => (float)Math.Exp(-i / 4000.0)).ToArray();
                 foreach (var name in new[] { "A", "B" })
                 {
-                    new AudioFile { SampleRate = 44100, Samples = new[] { samples, samples } }.Save(t.Folder[name + ".wav"]);
+                    new AudioFile { SampleRate = 48000, Samples = new[] { samples, samples } }.Save(t.Folder[name + ".wav"]);
                     t.App.SaveEq(name, new Eq());
                     t.App.Import(name, new[] { t.Folder[name + ".wav"] }, new List<string>(), out _);
                     t.App.PickEq(name);
@@ -342,6 +342,15 @@ namespace DacEqSwitcher.Tests
                 Check.That(t.Active.Contains("\\B\\"), "each EQ has its own files");
                 t.App.RenameEq("B", "C");
                 Check.That(t.Active.Contains("\\C\\") && !Directory.Exists(t.SyncedFolder("B")) && Directory.GetFiles(t.SyncedFolder("C")).Length == 2, "also with a new name");
+                Check.Same(null, t.App.InvalidFiles("C"), "it fits the DAC");
+                t.Audio.Rate = 44100;
+                t.App.Refresh();
+                Check.Same("Invalid impulse response: B.wav (48 kHz). The DAC is at 44.1 kHz.", t.App.InvalidFiles("C"), "and doesn't at another rate");
+                var notes = new List<string>();
+                t.App.SaveEq("D", new Eq { Auto = true });
+                t.App.Import("D", new[] { t.Folder["B.wav"] }, notes, out _);
+                Check.That(notes.Count == 1 && notes[0].StartsWith("Invalid"), "which importing it says");
+                Check.That(t.App.LoadEq("D").Preamp < -20, "its automatic preamp is safe in case the rate changes back");
                 t.App.DeleteEq("A");
                 Check.That(!Directory.Exists(t.SyncedFolder("A")), "and they go with it");
             }

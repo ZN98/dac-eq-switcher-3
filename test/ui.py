@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+import wave
 
 from playwright.sync_api import sync_playwright
 
@@ -369,6 +370,30 @@ def eq_profiles(app, shots):
     check('applied after the swap' in page.inner_text('#tip'), 'what the swap does')
 
 
+
+def impulse_response(app, shots):
+    page = app.page
+    go(app, 'eq')
+    with tempfile.TemporaryDirectory() as folder:
+        room = pathlib.Path(folder, 'Room correction.wav')
+        with wave.open(str(room), 'wb') as file:
+            file.setparams((1, 2, 44100, 0, 'NONE', None))
+            file.writeframes(b'\x00\x40' + b'\x00\x00' * 99)
+        app.tell(f'!files {room}')
+        app.do(lambda p: p.click('#import'), 600)
+    wrong = 'Invalid impulse response: Room correction.wav (44.1 kHz). The DAC is at 48 kHz.'
+    check(page.inner_text('#note') == wrong and page.inner_text('#parts') == wrong, 'one at another rate than the DAC is reported')
+    snap(app, shots, 'invalid-eq')
+    go(app, 'home')
+    check(page.inner_text('#invalid') == wrong, 'also on Home while it is in use')
+    snap(app, shots, 'invalid-home')
+    go(app, 'eq')
+    app.do(lambda p: p.click('#tabList .x'))
+    app.do(lambda p: p.click('#dialog .main'), 600)
+    check(page.inner_text('#parts') == '', 'until it is removed')
+    go(app, 'home')
+    check(page.is_hidden('#invalid'), 'on Home as well')
+
 def rules(app, shots):
     page = app.page
     go(app, 'rules')
@@ -449,7 +474,7 @@ def settings(app, shots):
     check(page.inner_text('#apo .v') == 'Active' and page.is_disabled('#apo'), 'Equalizer APO is fine')
 
 
-TESTS = [pages, side, home, dac_settings, eq_profiles, rules, settings]
+TESTS = [pages, side, home, dac_settings, eq_profiles, impulse_response, rules, settings]
 
 if __name__ == '__main__':
     main()
