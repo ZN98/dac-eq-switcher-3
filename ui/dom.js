@@ -66,42 +66,44 @@ function closeOutside(element, opener, onClose) {
 /** Where a right-click was, as something to open a menu at. */
 export const pointer = (e) => ({ getBoundingClientRect: () => ({ left: e.clientX, top: e.clientY, bottom: e.clientY - 4 }) });
 
+const entry = (item, current) => {
+  const role =
+    'checked' in item
+      ? `role="menuitemcheckbox" aria-checked="${item.checked}"`
+      : current
+        ? `role="menuitemradio" aria-checked="${item === current}"`
+        : 'role="menuitem"';
+  return `<button ${role} data-key="${item.key ?? ''}"${item.disabled ? ' disabled' : ''}>${item.picture ?? ''}${esc(item.label)}</button>`;
+};
+
 /**
- * A menu at a button or pointer. items: { label, act, key?, picture? }, or null for a line.
+ * A menu at a button or pointer. list: items { label, act, key?, picture?, disabled? }, or columns of { heading, items }.
  * current: the one that is chosen, for a menu that is a choice. Items with checked are ticks: the menu stays open,
  * and act returns whether it is ticked now.
  */
-export function menu(opener, items, current) {
+export function menu(opener, list, current) {
   const element = $('#menu');
-  const chooses = current !== undefined;
   // a window that is open covers everything outside it
   (opener.closest?.('dialog') ?? document.body).append(element);
-  element.innerHTML = items
-    .map((item) => {
-      if (!item) return '<hr>';
-      const role =
-        'checked' in item
-          ? `role="menuitemcheckbox" aria-checked="${item.checked}"`
-          : chooses
-            ? `role="menuitemradio" aria-checked="${item === current}"`
-            : 'role="menuitem"';
-      return `<button ${role} data-key="${item.key ?? ''}">${item.picture ?? ''}${esc(item.label)}</button>`;
-    })
-    .join('');
-  element.classList.toggle('two', items.length > 14);
+  const columns = Array.isArray(list[0]) ? list : [[{ items: list }]];
+  const groupHtml = ({ heading, items }) =>
+    (heading ? `<div role="group" aria-label="${heading}"><h3>${heading}</h3>` : '<div>') +
+    items.map((item) => entry(item, current)).join('') +
+    '</div>';
+  element.innerHTML = columns.map((column) => `<div>${column.map(groupHtml).join('')}</div>`).join('');
   element.hidden = false;
   place(element, opener.getBoundingClientRect());
   const close = closeOutside(element, opener, () => document.body.append(element)); // out of the window again
 
-  const buttons = $$('button', element);
-  const real = items.filter(Boolean);
+  const items = columns.flatMap((column) => column.flatMap((group) => group.items)).filter((item) => !item.disabled);
+  const buttons = $$('button:enabled', element);
   buttons.forEach(
     (button, i) =>
       (button.onclick = (e) => {
         e.stopPropagation(); // it isn't a click on the window
-        if ('checked' in real[i]) return button.setAttribute('aria-checked', real[i].act());
+        if ('checked' in items[i]) return button.setAttribute('aria-checked', items[i].act());
         close();
-        real[i].act();
+        items[i].act();
       }),
   );
   element.onkeydown = (e) => {
@@ -110,7 +112,7 @@ export function menu(opener, items, current) {
     e.preventDefault();
     buttons[(buttons.indexOf(document.activeElement) + move + buttons.length) % buttons.length].focus();
   };
-  buttons[Math.max(0, real.indexOf(current))].focus();
+  buttons[Math.max(0, items.indexOf(current))]?.focus();
 }
 
 const buttonsRow = (ok) =>

@@ -1,10 +1,11 @@
 /* Rules: when every condition holds, do these things. The app runs them; this is the list and the editor. */
 
 import {
-  RULE_ACTIONS,
+  actionColumns,
   addMenu,
   describe,
   group,
+  menuName,
   number,
   numbered,
   optionControl,
@@ -30,17 +31,25 @@ const CONDITIONS = {
   out: { ...setting('outs'), start: () => S.v[outputKey()] },
   input: { ...setting('input'), start: () => S.v.input },
   gain: { ...setting('gain'), start: () => S.v.gain },
-  run: { name: 'Program running', kind: 'program', start: () => '' },
+  run: { name: 'Program', kind: 'program', start: () => '' },
   front: { name: 'Program in front', kind: 'program', start: () => '' },
   full: { name: 'Full-screen program', kind: 'verb', verbs: ['is open', 'is not open'], start: () => 1 },
-  time: { name: 'Time', kind: 'time', start: () => ['22:00', '07:00'] },
+  time: { name: 'Time', menu: 'Time of day', kind: 'time', start: () => ['22:00', '07:00'] },
   day: { name: 'Day', kind: 'days', start: () => WORKDAYS },
-  idle: { name: 'PC idle', kind: 'minutes', verbs: ['for more than', 'for less than'], start: () => 10 },
-  lock: { name: 'PC', menuName: 'PC locked', kind: 'verb', verbs: ['is locked', 'is not locked'], start: () => 1 },
+  idle: { name: 'PC idle', menu: 'Idle', kind: 'minutes', verbs: ['for more than', 'for less than'], start: () => 10 },
+  lock: { name: 'PC', menu: 'Locked', kind: 'verb', verbs: ['is locked', 'is not locked'], start: () => 1 },
 };
 
-const COMMON_CONDITIONS = { out: 'Output', input: 'Input', run: 'Program' };
-const COMMON_ACTIONS = ['eq', 'outs', 'vol', 'gain'];
+const CONDITION_MENU = [
+  [
+    ['DAC', ['out', 'input', 'gain']],
+    ['Programs', ['run', 'full']],
+  ],
+  [
+    ['Time', ['time', 'day']],
+    ['PC', ['idle', 'lock']],
+  ],
+];
 
 /* ---- in words ---- */
 const program = (file) => file.replace(/\.exe$/i, '');
@@ -275,10 +284,9 @@ function edit(i) {
 
   const actionMenu = () =>
     addMenu(
-      RULE_ACTIONS.filter((t) => isDx1() || t !== 'optVol'),
-      COMMON_ACTIONS,
+      actionColumns(true),
       rule.do.map((a) => a.t),
-      (t) => setting(t).name,
+      menuName,
       (t) => {
         const own = (type) => rule.do.find((a) => a.t === type)?.v;
         let v = startValue(t);
@@ -290,10 +298,9 @@ function edit(i) {
     );
   const conditionMenu = () =>
     addMenu(
-      Object.keys(CONDITIONS).filter((t) => t !== 'front'),
-      Object.keys(COMMON_CONDITIONS),
+      CONDITION_MENU,
       rule.when.map((c) => c.t).filter((t) => t !== 'run'),
-      (t) => COMMON_CONDITIONS[t] ?? CONDITIONS[t].menuName ?? CONDITIONS[t].name,
+      (t) => ({ out: 'Output', input: 'Input' })[t] ?? CONDITIONS[t].menu ?? CONDITIONS[t].name,
       (t) => {
         rule.when.push({ t, op: 0, v: CONDITIONS[t].start() });
         refresh();
@@ -310,7 +317,7 @@ function edit(i) {
         .join('<div class="and">and</div>') +
       '<button class="btn" data-add aria-haspopup="menu">Add condition</button></section><section data-list="do"><h2>Do this</h2>' +
       rule.do.map((a, k) => part(setting(a.t).name, valueControl(a), wrong.d.has(k))).join('') +
-      (actionMenu().length ? '<button class="btn" data-add aria-haspopup="menu">Add action</button>' : '') +
+      '<button class="btn" data-add aria-haspopup="menu">Add action</button>' +
       `<label class="opt">Restore previous settings when the rule ends<input type="checkbox" class="sw" data-restore${rule.keep ? '' : ' checked'}></label></section></div>` +
       `<div class="foot row">${isNew ? '' : '<button class="btn" data-delete>Delete</button>'}<span class="push problem" role="status"></span>` +
       `<button class="btn main">Save</button><button class="btn" data-cancel>Cancel</button></div>`;

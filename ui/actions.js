@@ -9,7 +9,8 @@ export const numbered = (names) => names.map((name, i) => [i, name]);
 const quiet = (key) => () => Math.min(-30, S.v[key] ?? -30);
 
 /* kind: switch (1 or 0), list (one of options, as [value, name]) or db.
-   start: the value it begins with, if it isn't how the DAC is set. short: its value in few words. */
+   start: the value it begins with, if it isn't how the DAC is set. short: its value in few words.
+   menu: its name under its heading in the menu, where that says enough. */
 const SHARED = {
   eq: {
     name: 'EQ profile',
@@ -17,28 +18,29 @@ const SHARED = {
     options: () => [...S.eqs, NO_EQ].map((name) => [name, name]),
     start: () => (S.eq === NO_EQ && S.eqs[0]) || S.eq,
   },
-  eqOn: { name: 'EQ', kind: 'switch' },
+  eqOn: { name: 'EQ', menu: 'EQ on/off', kind: 'switch' },
   scene: {
     name: 'Scene',
+    menu: 'Recall scene',
     kind: 'list',
     options: () => Array.from({ length: S.dac.scenes }, (_, i) => [i + 1, 'C' + (i + 1)]),
     start: () => 1,
   },
-  outs: { name: 'Output', kind: 'list', options: () => outputs(), start: () => S.v[outputKey()] },
-  input: { name: 'Input', kind: 'list', options: () => numbered(inputs()) },
+  outs: { name: 'Output', menu: 'Play through', kind: 'list', options: () => outputs(), start: () => S.v[outputKey()] },
+  input: { name: 'Input', menu: 'Source', kind: 'list', options: () => numbered(inputs()) },
   gain: { name: 'Headphone gain', kind: 'list', options: () => numbered(['Low', 'High']) },
   filter: { name: 'PCM filter', kind: 'list', options: () => numbered(filters()), short: (v) => 'F-' + (v + 1) },
   bright: { name: 'Brightness', kind: 'list', options: () => numbered(['1', '2', '3']) },
-  vol: { name: 'Volume', kind: 'db', start: quiet('vol') },
-  optVol: { name: 'Optical volume', kind: 'db', start: quiet('optVol') },
+  vol: { name: 'Line out / headphones volume', menu: 'Line out / headphones', kind: 'db', start: quiet('vol') },
+  optVol: { name: 'Optical volume', menu: 'Optical', kind: 'db', start: quiet('optVol') },
   cap: { name: 'Volume limit', kind: 'db', start: () => -20 },
-  mute: { name: 'Mute', kind: 'switch' },
-  micMute: { name: 'Microphone mute', kind: 'switch' },
+  mute: { name: 'DAC mute', menu: 'DAC', kind: 'switch' },
+  micMute: { name: 'Microphone mute', menu: 'Microphone', kind: 'switch' },
   power: { name: 'DAC power', kind: 'switch' },
-  remote: { name: 'Remote', kind: 'switch' },
+  remote: { name: 'Remote', menu: 'Remote on/off', kind: 'switch' },
 };
 
-const dx1List = (name, key) => ({ name, kind: 'list', options: () => numbered(DX1_OPTIONS[key]) });
+const dx1List = (name, key, menu) => ({ name, menu, kind: 'list', options: () => numbered(DX1_OPTIONS[key]) });
 const DX1 = {
   link: { name: 'Link volumes', kind: 'switch' },
   optMode: dx1List('Optical compatibility', 'optMode'),
@@ -46,10 +48,10 @@ const DX1 = {
   show: dx1List('Screen shows', 'show'),
   off: dx1List('Turn screen off after', 'off'),
   standby: dx1List('Auto standby', 'standby'),
-  k1: dx1List('Knob single press', 'press'),
-  k2: dx1List('Knob double press', 'press'),
-  arrow: dx1List('Remote ◀ ▶ keys', 'arrow'),
-  rmute: dx1List('Remote mute key', 'rmute'),
+  k1: dx1List('Knob single press', 'press', 'Single press'),
+  k2: dx1List('Knob double press', 'press', 'Double press'),
+  arrow: dx1List('Remote ◀ ▶ keys', 'arrow', '◀ ▶ keys'),
+  rmute: dx1List('Remote mute key', 'rmute', 'Mute key'),
 };
 
 /** The DX5 II's own settings come from the app as a table. */
@@ -61,14 +63,42 @@ function dx5(key) {
 const UNKNOWN = { name: 'Not on this DAC', kind: 'list', options: () => [] };
 export const setting = (t) => SHARED[t] ?? (isDx1() ? DX1[t] : dx5(t)) ?? UNKNOWN;
 
-export const RULE_ACTIONS = ['eq', 'outs', 'vol', 'gain', 'input', 'cap', 'optVol', 'mute', 'filter', 'bright', 'power', 'micMute'];
+/* The menu for adding an action, column by column: the same headings as on DAC settings. Fixed 0 dB isn't here: set by
+   mistake it would play at full volume. */
+const MENU = [
+  [
+    ['EQ', ['eq', 'eqOn']],
+    ['Volume', ['vol', 'optVol', 'cap', 'link']],
+    ['Mute', ['mute', 'micMute']],
+  ],
+  [
+    ['Input', ['input', 'optMode']],
+    ['Output', ['outs', 'gain', 'filter']],
+    ['Scenes', ['scene']],
+  ],
+  [
+    ['Display', ['bright', 'show', 'off']],
+    ['Power', ['power', 'standby']],
+  ],
+  [
+    ['Knob', ['target', 'k1', 'k2']],
+    ['Remote', ['remote', 'arrow', 'rmute']],
+  ],
+];
+const IN_RULES = ['eq', 'vol', 'optVol', 'cap', 'mute', 'micMute', 'input', 'outs', 'gain', 'filter', 'bright', 'power'];
 
-/** Everything a hotkey can change. Fixed 0 dB isn't here: pressed by mistake it would play at full volume. */
-export function hotkeyActions() {
-  const all = ['mute', 'vol', 'outs', 'eq', 'micMute', 'eqOn', 'input', 'scene', 'gain', 'filter', 'power', 'bright', 'remote'];
-  if (isDx1()) return [...all, 'optVol', ...Object.keys(DX1)];
-  return [...all, ...S.dac.settings.map((s) => s.key).filter((key) => key !== 'out' && !(key in SHARED))];
+/** Where the DX5 II's own settings belong. */
+const headingOf = ({ key, card }) => (card !== 'Keys' ? card : key.startsWith('remote') ? 'Remote' : 'Knob');
+
+/** The menu's columns for addMenu, for rules or for hotkeys. */
+export function actionColumns(forRules) {
+  const own = isDx1() || forRules ? [] : S.dac.settings.filter(({ key }) => key !== 'out' && !(key in SHARED));
+  const offered = (t) => (forRules ? IN_RULES.includes(t) : t !== 'cap') && (isDx1() || (t in SHARED && t !== 'optVol'));
+  return MENU.map((column) =>
+    column.map(([heading, keys]) => [heading, [...keys.filter(offered), ...own.filter((s) => headingOf(s) === heading).map((s) => s.key)]]),
+  );
 }
+export const menuName = (t) => setting(t).menu ?? setting(t).name;
 
 export function startValue(t) {
   const { kind, start } = setting(t);
@@ -231,11 +261,15 @@ export function amongItems(action, changed) {
 
 export const readStep = (raw) => Math.max(0.5, Math.min(30, Math.round((+raw || 1) * 2) / 2));
 
-/** Menu entries for adding a condition or an action: the usual ones, a line, the others. What is used already isn't offered again. */
-export function addMenu(keys, usual, used, nameOf, add) {
-  const entry = (key) => ({ key, label: nameOf(key), act: () => add(key) });
-  const free = keys.filter((key) => !used.includes(key));
-  const first = free.filter((key) => usual.includes(key)).map(entry);
-  const rest = free.filter((key) => !usual.includes(key)).map(entry);
-  return first.length && rest.length ? [...first, null, ...rest] : [...first, ...rest];
-}
+/** The columns of a menu for adding a condition or an action. What is used already is greyed out. */
+export const addMenu = (columns, used, nameOf, add) =>
+  columns
+    .map((column) =>
+      column
+        .filter(([, keys]) => keys.length)
+        .map(([heading, keys]) => ({
+          heading,
+          items: keys.map((key) => ({ key, label: nameOf(key), disabled: used.includes(key), act: () => add(key) })),
+        })),
+    )
+    .filter((column) => column.length);

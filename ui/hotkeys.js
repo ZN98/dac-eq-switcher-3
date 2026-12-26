@@ -1,12 +1,13 @@
 /* Hotkeys: when a key is pressed, do these things. The app runs them; this is the list and the editor. */
 
 import {
+  actionColumns,
   addMenu,
   amongItems,
   amongLabel,
   describe,
-  hotkeyActions,
   hotkeyControls,
+  menuName,
   newHotkeyAction,
   part,
   readStep,
@@ -18,7 +19,6 @@ import { $, $$, confirm, esc, fill, menu, pointer } from './dom.js';
 import { call, send } from './host.js';
 import { S } from './state.js';
 
-const USUAL = ['mute', 'vol', 'outs', 'eq'];
 const NONE = { key: 0, mods: 0, names: [] };
 const change = (hotkeys) => send('hotkeys', { hotkeys });
 const caps = (names) => names.map((name) => `<kbd>${esc(name)}</kbd>`).join('');
@@ -135,10 +135,9 @@ function edit(i) {
 
   const actions = () =>
     addMenu(
-      hotkeyActions(),
-      USUAL,
+      actionColumns(false),
       hotkey.do.map((a) => a.t),
-      (t) => setting(t).name,
+      menuName,
       (t) => {
         hotkey.do.push(newHotkeyAction(t));
         refresh();
@@ -150,7 +149,7 @@ function edit(i) {
     dialog.innerHTML =
       `<h2 class="title">${isNew ? 'New hotkey' : 'Hotkey'}</h2><div class="sides"><section><h2>When pressed</h2><button id="keys"></button></section>` +
       `<section data-list="do"><h2>Do this</h2>${hotkey.do.map((a) => part(setting(a.t).name, hotkeyControls(a))).join('')}` +
-      (actions().length ? '<button class="btn" data-add aria-haspopup="menu">Add action</button>' : '') +
+      '<button class="btn" data-add aria-haspopup="menu">Add action</button>' +
       `</section></div><div class="foot row">${isNew ? '' : '<button class="btn" data-delete>Delete</button>'}<span class="push"></span>` +
       '<button class="btn main">Save</button><button class="btn" data-cancel>Cancel</button></div>';
     $('[data-list=do]', dialog).scrollTop = scrolled;

@@ -416,6 +416,8 @@ def rules(app, shots):
     app.do(lambda p: p.click('#menu [data-key=cap]'))
     check(page.input_value('[data-list=do] [type=number]') == '-20', 'a volume limit starts at -20 dB')
     app.do(lambda p: p.click('[data-list=do] [data-add]'))
+    check(page.is_disabled('#menu [data-key=cap]') and page.is_enabled('#menu [data-key=mute]'), 'what is used already is greyed out')
+    snap(app, shots, 'actions')
     app.do(lambda p: p.click('#menu [data-key=vol]'))
     app.do(lambda p: (p.fill('[data-list=do] .part:nth-of-type(2) input', '-15'), p.keyboard.press('Tab')))
     check(page.inner_text('.problem') == 'Rule conflict' and page.locator('.part.bad').count() == 2, 'a volume above the limit is a conflict')
@@ -522,7 +524,7 @@ def hotkeys(app, shots):
     app.do(lambda p: p.click(part(5) + '.group button:nth-child(3)'))
     snap(app, shots, 'hotkey')
     app.do(lambda p: p.click(dialog + '.main'))
-    wanted = ['Mute: toggle', 'Volume: increase by 2.5 dB', 'EQ profile: next of Headphones, Speakers', 'Output: Headphones', 'Brightness: 3 while held']
+    wanted = ['DAC mute: toggle', 'Line out / headphones volume: increase by 2.5 dB', 'EQ profile: next of Headphones, Speakers', 'Output: Headphones', 'Brightness: 3 while held']
     check(said() == wanted, f'in words: {said()}')
     app.tell('!press 3 77')
     app.wait(600)
@@ -532,7 +534,7 @@ def hotkeys(app, shots):
     how(1, 'Off while held')
     app.do(lambda p: p.click(part(2) + '.ic'))
     app.do(lambda p: p.click(dialog + '.main'))
-    check(said()[:2] == ['Mute off while held', wanted[2]], f'changed: {said()}')
+    check(said()[:2] == ['DAC mute off while held', wanted[2]], f'changed: {said()}')
     app.do(lambda p: p.click('#newHotkey'))
     app.do(lambda p: p.keyboard.press('Control+Alt+m'))
     check(problem() == 'Already used by another hotkey', 'keys can only be used once')
