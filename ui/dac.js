@@ -28,9 +28,9 @@ function buildDx1() {
     card(
       'Volume',
       toggle('fixed', 'Fixed 0 dB') +
+        toggle('link', 'Link volumes') +
         slider('vol', 'Line out / headphones', -99, 0, ' dB') +
-        slider('optVol', 'Optical output', -99, 0, ' dB') +
-        toggle('link', 'Link volumes'),
+        slider('optVol', 'Optical output', -99, 0, ' dB'),
     ) +
     '</section><div class="col">' +
     card(
