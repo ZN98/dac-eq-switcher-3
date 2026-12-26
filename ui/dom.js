@@ -79,9 +79,9 @@ const entry = (item, current) => {
 /**
  * A menu at a button or pointer. list: items { label, act, key?, picture?, disabled? }, or columns of { heading, items }.
  * current: the one that is chosen, for a menu that is a choice. Items with checked are ticks: the menu stays open,
- * and act returns whether it is ticked now.
+ * and act returns whether it is ticked now. advanced: more columns, which open below when they are asked for.
  */
-export function menu(opener, list, current) {
+export function menu(opener, list, current, advanced = []) {
   const element = $('#menu');
   // a window that is open covers everything outside it
   (opener.closest?.('dialog') ?? document.body).append(element);
@@ -90,12 +90,15 @@ export function menu(opener, list, current) {
     (heading ? `<div role="group" aria-label="${heading}"><h3>${heading}</h3>` : '<div>') +
     items.map((item) => entry(item, current)).join('') +
     '</div>';
-  element.innerHTML = columns.map((column) => `<div>${column.map(groupHtml).join('')}</div>`).join('');
+  const columnsHtml = (all) => `<div class="columns">${all.map((column) => `<div>${column.map(groupHtml).join('')}</div>`).join('')}</div>`;
+  element.innerHTML =
+    columnsHtml(columns) +
+    (advanced.length ? `<details><summary>${icon('chevron')}Advanced</summary>${columnsHtml(advanced)}</details>` : '');
   element.hidden = false;
   place(element, opener.getBoundingClientRect());
   const close = closeOutside(element, opener, () => document.body.append(element)); // out of the window again
 
-  const items = columns.flatMap((column) => column.flatMap((group) => group.items)).filter((item) => !item.disabled);
+  const items = [...columns, ...advanced].flatMap((column) => column.flatMap((group) => group.items)).filter((item) => !item.disabled);
   const buttons = $$('button:enabled', element);
   buttons.forEach(
     (button, i) =>
@@ -106,11 +109,19 @@ export function menu(opener, list, current) {
         items[i].act();
       }),
   );
+  if (advanced.length) {
+    // it opens downwards, and only moves up as far as it has to
+    $('details', element).ontoggle = () => {
+      const { top, bottom } = element.getBoundingClientRect();
+      if (bottom > innerHeight - 8) element.style.top = Math.max(8, top - (bottom - innerHeight + 8)) + 'px';
+    };
+  }
   element.onkeydown = (e) => {
     const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (!move) return;
     e.preventDefault();
-    buttons[(buttons.indexOf(document.activeElement) + move + buttons.length) % buttons.length].focus();
+    const shown = $$('button:enabled, summary', element).filter((control) => control.checkVisibility());
+    shown[(shown.indexOf(document.activeElement) + move + shown.length) % shown.length].focus();
   };
   buttons[Math.max(0, items.indexOf(current))]?.focus();
 }

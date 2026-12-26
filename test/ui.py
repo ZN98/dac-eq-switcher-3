@@ -504,6 +504,12 @@ def hotkeys(app, shots):
 
     app.do(lambda p: p.click(dialog + '[data-add]'))
     snap(app, shots, 'hotkeymenu')
+    check(page.is_hidden('#menu [data-key=standby]') and page.is_visible('#menu [data-key=target]'), 'what is set once is under Advanced')
+    app.do(lambda p: p.click('#menu summary'))
+    check(page.is_visible('#menu [data-key=standby]'), 'which opens')
+    snap(app, shots, 'advanced')
+    app.do(lambda p: p.click('#menu summary'))
+    check(page.is_hidden('#menu [data-key=standby]'), 'and closes')
     app.do(lambda p: p.click('#menu [data-key=mute]'))
     add('vol')
     app.do(lambda p: (p.fill(part(2) + 'input', '2.4'), p.keyboard.press('Tab')))

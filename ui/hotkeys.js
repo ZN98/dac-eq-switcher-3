@@ -3,6 +3,7 @@
 import {
   actionColumns,
   addMenu,
+  advancedColumns,
   amongItems,
   amongLabel,
   describe,
@@ -133,9 +134,9 @@ function edit(i) {
     showState();
   }
 
-  const actions = () =>
+  const addAction = (columns) =>
     addMenu(
-      actionColumns(false),
+      columns,
       hotkey.do.map((a) => a.t),
       menuName,
       (t) => {
@@ -165,7 +166,7 @@ function edit(i) {
     if (button.matches('[data-cancel]')) return dialog.close();
     if (button.matches('.main')) return save(isNew ? [...S.hotkeys, hotkey] : S.hotkeys.with(i, hotkey));
     if (button.matches('[data-delete]')) return (await remove(i)) && dialog.close();
-    if (button.matches('[data-add]')) return menu(button, actions());
+    if (button.matches('[data-add]')) return menu(button, addAction(actionColumns(false)), undefined, addAction(advancedColumns()));
     const at = placeOf(button);
     const action = hotkey.do[at];
     if (button.matches('.among')) {

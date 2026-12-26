@@ -32,7 +32,6 @@ const SHARED = {
   filter: { name: 'PCM filter', kind: 'list', options: () => numbered(filters()), short: (v) => 'F-' + (v + 1) },
   bright: { name: 'Brightness', kind: 'list', options: () => numbered(['1', '2', '3']) },
   vol: { name: 'Line out / headphones volume', menu: 'Line out / headphones', kind: 'db', start: quiet('vol') },
-  optVol: { name: 'Optical volume', menu: 'Optical', kind: 'db', start: quiet('optVol') },
   cap: { name: 'Volume limit', kind: 'db', start: () => -20 },
   mute: { name: 'DAC mute', menu: 'DAC', kind: 'switch' },
   micMute: { name: 'Microphone mute', menu: 'Microphone', kind: 'switch' },
@@ -42,6 +41,7 @@ const SHARED = {
 
 const dx1List = (name, key, menu) => ({ name, menu, kind: 'list', options: () => numbered(DX1_OPTIONS[key]) });
 const DX1 = {
+  optVol: { name: 'Optical volume', menu: 'Optical', kind: 'db', start: quiet('optVol') },
   link: { name: 'Link volumes', kind: 'switch' },
   optMode: dx1List('Optical compatibility', 'optMode'),
   target: dx1List('Knob controls', 'target'),
@@ -63,7 +63,7 @@ function dx5(key) {
 const UNKNOWN = { name: 'Not on this DAC', kind: 'list', options: () => [] };
 export const setting = (t) => SHARED[t] ?? (isDx1() ? DX1[t] : dx5(t)) ?? UNKNOWN;
 
-/* The menu for adding an action, column by column: the same headings as on DAC settings. Fixed 0 dB isn't here: set by
+/* The menu for adding an action, column by column, with the same headings as on DAC settings. Fixed 0 dB isn't here: set by
    mistake it would play at full volume. */
 const MENU = [
   [
@@ -72,31 +72,48 @@ const MENU = [
     ['Mute', ['mute', 'micMute']],
   ],
   [
-    ['Input', ['input', 'optMode']],
-    ['Output', ['outs', 'gain', 'filter']],
+    ['Input', ['input']],
+    ['Output', ['outs', 'gain', 'filter', 'crossfeed']],
     ['Scenes', ['scene']],
   ],
   [
-    ['Display', ['bright', 'show', 'off']],
-    ['Power', ['power', 'standby']],
+    ['Display', ['bright', 'show', 'home']],
+    ['Power', ['power']],
+    ['Knob', ['target']],
+  ],
+];
+/* What is usually set once and left alone, for hotkeys only. */
+const ADVANCED = [
+  [
+    ['Input', ['optMode']],
+    ['Output', []],
+    ['Power', ['standby']],
   ],
   [
-    ['Knob', ['target', 'k1', 'k2']],
+    ['Display', ['off']],
+    ['Knob', ['k1', 'k2']],
+  ],
+  [
+    ['Volume', []],
     ['Remote', ['remote', 'arrow', 'rmute']],
   ],
 ];
-const IN_RULES = ['eq', 'vol', 'optVol', 'cap', 'mute', 'micMute', 'input', 'outs', 'gain', 'filter', 'bright', 'power'];
+const ONLY_RULES = ['cap'];
+const ONLY_HOTKEYS = ['eqOn', 'link', 'crossfeed', 'scene', 'show', 'home', 'target'];
 
-/** Where the DX5 II's own settings belong. */
-const headingOf = ({ key, card }) => (card !== 'Keys' ? card : key.startsWith('remote') ? 'Remote' : 'Knob');
+const offered = (columns, others) =>
+  columns.map((column) => column.map(([heading, keys]) => [heading, keys.filter((t) => !others.includes(t) && setting(t) !== UNKNOWN)]));
 
 /** The menu's columns for addMenu, for rules or for hotkeys. */
-export function actionColumns(forRules) {
-  const own = isDx1() || forRules ? [] : S.dac.settings.filter(({ key }) => key !== 'out' && !(key in SHARED));
-  const offered = (t) => (forRules ? IN_RULES.includes(t) : t !== 'cap') && (isDx1() || (t in SHARED && t !== 'optVol'));
-  return MENU.map((column) =>
-    column.map(([heading, keys]) => [heading, [...keys.filter(offered), ...own.filter((s) => headingOf(s) === heading).map((s) => s.key)]]),
-  );
+export const actionColumns = (forRules) => offered(MENU, forRules ? ONLY_HOTKEYS : ONLY_RULES);
+
+export function advancedColumns() {
+  if (isDx1()) return offered(ADVANCED, []);
+  // the DX5 II's own settings, under the headings of its cards
+  const usual = MENU.flat().flatMap(([, keys]) => keys);
+  const own = S.dac.settings.filter(({ key }) => key !== 'out' && !usual.includes(key));
+  const headingOf = ({ key, card }) => (card !== 'Keys' ? card : key.startsWith('remote') ? 'Remote' : 'Knob');
+  return ADVANCED.map((column) => column.map(([heading]) => [heading, own.filter((s) => headingOf(s) === heading).map((s) => s.key)]));
 }
 export const menuName = (t) => setting(t).menu ?? setting(t).name;
 
