@@ -91,14 +91,9 @@
       <div id="p-eq" hidden>
         <section class="card" id="editor">
           <div class="row tools">
-            <div class="row" id="profile">
-              <select id="eqs" aria-label="EQ profile"></select>
-              <button class="btn" id="eqMenu" aria-label="More" aria-haspopup="menu"><svg class="i"><use href="#i-more"/></svg></button>
-              <button class="btn" id="newEq">New</button>
-            </div>
-            <div class="preamp" id="preamp"><label><span>Preamp</span><input id="preampValue" inputmode="decimal">dB</label><button id="auto">Auto</button></div>
-            <label class="row" id="swapLabel">Swap L/R <input type="checkbox" class="sw" id="swap"></label>
-            <button class="btn" id="import">Import</button>
+            <select id="eqs" aria-label="EQ profile"></select>
+            <button class="btn" id="eqMenu" aria-label="More" aria-haspopup="menu"><svg class="i"><use href="#i-more"/></svg></button>
+            <button class="btn" id="newEq">New</button>
             <span class="push" id="parts"></span>
           </div>
           <div id="channels" role="group" aria-label="Channels"></div>
@@ -106,11 +101,16 @@
             <div class="row">
               <div id="tabList" role="group" aria-label="Tabs"></div>
               <button id="addTab" aria-label="Add tab">+</button>
-              <div class="preamp push" id="side"><label><span>Channel preamp</span><input id="sideValue" inputmode="decimal">dB</label></div>
+              <div class="row push" id="tools">
+                <div class="preamp" id="preamp"><label><span>Preamp</span><input id="preampValue" inputmode="decimal">dB</label><button id="auto">Auto</button></div>
+                <div class="preamp" id="side"><label><span>Channel preamp</span><input id="sideValue" inputmode="decimal">dB</label></div>
+                <label class="row" id="swapLabel">Swap L/R <input type="checkbox" class="sw" id="swap"></label>
+                <button class="btn" id="import">Import</button>
+              </div>
             </div>
+            <p id="locked" class="muted"></p>
             <div id="bands"></div>
           </div>
-          <p id="locked" class="muted" hidden></p>
         </section>
       </div>
 

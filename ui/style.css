@@ -759,13 +759,9 @@ button.opt .i {
 
 .tools {
   flex: none;
-  gap: 20px;
+  gap: 8px;
   height: 34px;
   margin-bottom: 12px;
-}
-
-#profile {
-  gap: 8px;
 }
 
 #eqMenu {
@@ -1014,8 +1010,13 @@ button.opt .i {
   line-height: 1;
 }
 
-#side {
+#tools {
   flex: none;
+  gap: 16px;
+  padding-left: 12px;
+}
+
+#tools :is(.preamp, .btn) {
   height: 30px;
 }
 
@@ -1024,7 +1025,7 @@ button.opt .i {
 }
 
 #locked {
-  margin: 12px 0;
+  margin: 6px 0;
 }
 
 /* Filters */

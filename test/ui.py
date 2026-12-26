@@ -339,7 +339,7 @@ def eq_profiles(app, shots):
         check("mix can't be combined" in page.inner_text('#note'), 'what became of the other file')
         snap(app, shots, 'import')
         app.do(lambda p: p.select_option('#eqs', 'mix'))
-        check('uses Copy' in page.inner_text('#locked') and page.is_hidden('#tabs'), 'an EQ that can only be played')
+        check('uses Copy' in page.inner_text('#locked') and page.is_hidden('#bands') and page.is_visible('#swap'), 'an EQ that can only be played')
         export = pathlib.Path(folder, 'out.txt')
         app.tell(f'!files {export}')
         app.do(lambda p: (p.select_option('#eqs', 'HD 600'), p.click('#eqMenu')))

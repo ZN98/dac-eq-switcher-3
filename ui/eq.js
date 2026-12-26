@@ -184,11 +184,11 @@ async function checkFiles() {
 }
 
 function renderEditor() {
-  for (const part of ['#eqMenu', '#preamp', '#swapLabel', '#import', '#parts', '#channels', '#tabs', '#locked']) $(part).hidden = !E;
+  for (const part of ['#eqMenu', '#parts', '#channels', '#tabs']) $(part).hidden = !E;
   if (!E) return;
   const { eq } = E;
   $('#swap').checked = eq.swap;
-  $('#preamp').hidden = $('#import').hidden = $('#channels').hidden = $('#tabs').hidden = !!eq.locked;
+  for (const part of ['#channels', '#tabList', '#addTab', '#preamp', '#side', '#import', '#bands']) $(part).hidden = !!eq.locked;
   $('#locked').hidden = !eq.locked;
   showParts(null);
   checkFiles();
@@ -230,7 +230,9 @@ const preampOf = { '#preampValue': () => E.eq, '#sideValue': () => E.eq.side[tab
 
 function showPreamps() {
   const { eq } = E;
-  $('#side').hidden = tab().ch === 'all';
+  const all = tab().ch === 'all';
+  $('#preamp').hidden = !all;
+  $('#side').hidden = all;
   $('#sideValue').value = (eq.side[tab().ch]?.pre ?? 0).toFixed(1);
   $('#preampValue').value = eq.pre.toFixed(1);
   $('#preampValue').readOnly = eq.auto;
