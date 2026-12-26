@@ -73,6 +73,7 @@ namespace DacEqSwitcher.Tests
             FactoryReset(loop);
             TrayMenu(loop);
             Notifications(loop);
+            Closing(loop);
             AtOnce(loop);
             BigFiles(loop);
             Eqs(loop);
@@ -433,6 +434,18 @@ namespace DacEqSwitcher.Tests
                 Check.That(t.App.Dac.State["bal"] == -7 && t.Audio.Volume == 100, "a key moves both, as far as they go");
                 t.App.SetHotkeys(new List<Hotkey>());
             }
+        }
+
+        /// What the DAC still says while the app closes comes after everything is taken down.
+        static void Closing(Loop loop)
+        {
+            var later = new Later(() => Check.That(false, "nothing happens after closing"));
+            later.Dispose();
+            later.Start(1);
+            later.Stop();
+            later.Start(1);
+            loop.For(50);
+            Check.That(true, "closing");
         }
 
         static void Notifications(Loop loop)
