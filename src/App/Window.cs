@@ -51,6 +51,9 @@ namespace DacEqSwitcher
                 DwmSetWindowAttribute(Handle, DarkTitle, ref dark, sizeof(int));
                 DwmSetWindowAttribute(Handle, TitleColor, ref color, sizeof(int));   // Windows 11
             }
+            // the side bar has the icon; the taskbar and Alt+Tab still show both
+            var hidden = new CaptionOptions { Which = NoCaption | NoIcon, Mask = NoCaption | NoIcon };
+            SetWindowThemeAttribute(Handle, 1, ref hidden, Marshal.SizeOf(hidden));
             dpi = GetDpiForWindow(Handle);
             var settings = app.Settings;
             Point? last = settings.Left == null ? (Point?)null : new Point(settings.Left.Value, settings.Top.Value);
@@ -155,7 +158,12 @@ namespace DacEqSwitcher
             bool visible = WindowState != FormWindowState.Minimized;
             view.IsVisible = visible;
             app.Dac.WindowOpen = bridge.Awake = visible;
-            if (visible) { FillWithView(); OnRefresh(); } else refresh.Stop();
+            if (visible) { FillWithView(); OnRefresh(); }
+            else
+            {
+                refresh.Stop();
+                Hide();   // only the icon in the notification area is left; the page stays as it is
+            }
         }
 
         protected override void OnActivated(EventArgs e)
@@ -212,6 +220,9 @@ namespace DacEqSwitcher
             using (var d = new SaveFileDialog { Filter = filter, FileName = name }) return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null;
         }
 
+        const int NoCaption = 1, NoIcon = 2;
+        [StructLayout(LayoutKind.Sequential)] struct CaptionOptions { public int Which, Mask; }
+        [DllImport("uxtheme.dll")] static extern int SetWindowThemeAttribute(IntPtr window, int kind, ref CaptionOptions options, int size);
         [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
         [DllImport("user32.dll")] static extern int GetDpiForWindow(IntPtr window);

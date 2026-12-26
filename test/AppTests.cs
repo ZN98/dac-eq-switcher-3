@@ -64,6 +64,7 @@ namespace DacEqSwitcher.Tests
         {
             Settings(loop);
             VolumeAndOutputs(loop);
+            Dragging(loop);
             Scenes(loop);
             Rules(loop);
             VolumeLimit(loop);
@@ -152,6 +153,25 @@ namespace DacEqSwitcher.Tests
                 Check.Same("7 1", s["mask"] + " " + s["link"], "and brings them back");
                 t.App.SetDac("mask", 2);
                 Check.Same(0.0, s["link"], "nothing to link with one output");
+            }
+        }
+
+        /// A volume that is dragged goes to where it is let go, also if the DAC is still busy with where it was before.
+        static void Dragging(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                t.Sim.SlowMs = 50;
+                for (int db = -60; db <= -21; db++) { t.App.SetDac("vol", db); loop.For(16); }
+                var shown = new List<double>();
+                t.App.Changed += () => { if (shown.LastOrDefault() != t.App.Dac.State["vol"]) shown.Add(t.App.Dac.State["vol"]); };
+                loop.For(3000);
+                Check.Same("", string.Join(" ", shown.Where(v => v != -21)), "the volume stays where it was let go");
+                Check.Near(-21, t.Sim.Decibels(4), 0.01, "and the DAC gets there");
+                t.Sim.SlowMs = 0;
+                t.Sim.TurnedOutputTo(4, 500);
+                t.Settle();
+                Check.Near(-49, t.App.Dac.State["vol"], 0.01, "its knob still counts afterwards");
             }
         }
 

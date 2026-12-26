@@ -8,6 +8,7 @@ Add-Type -Namespace Native -Name Window -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr window, out Box box);
 [DllImport("user32.dll")] public static extern int MapWindowPoints(IntPtr from, IntPtr to, ref Box box, int points);
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Box box);
 [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, int flags);
 '@
@@ -83,6 +84,15 @@ Check ((Web).Count -gt 0) 'the window opens again'
 $box = New-Object Native.Window+Box
 [void][Native.Window]::GetWindowRect($app.MainWindowHandle, [ref]$box)
 Check ($box.Top -eq 3) "where it was: $($box.Top)"
+[void][Native.Window]::ShowWindow($app.MainWindowHandle, 6)
+Start-Sleep 2
+$app.Refresh()
+Check ($app.MainWindowHandle -eq 0) 'minimising it leaves only the icon in the notification area'
+[void]$show.Set()
+Start-Sleep 3
+$app.Refresh()
+Check ($app.MainWindowHandle -ne 0) 'from where it comes back'
+Shot 'restored'
 [void]$app.CloseMainWindow()
 Start-Sleep 3
 Stop-Process $app

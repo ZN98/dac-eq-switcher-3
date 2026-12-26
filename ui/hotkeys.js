@@ -1,7 +1,7 @@
 /* Hotkeys: when a key is pressed, do these things. The app runs them; this is the list and the editor. */
 
 import { actionEditor, sayHtml, splitNotify, withNotify } from './actions.js';
-import { $, confirm, deleteButton, esc, fill, menu, pointer } from './dom.js';
+import { $, confirm, deleteButton, emptyHtml, esc, fill, menu, pointer } from './dom.js';
 import { call, send } from './host.js';
 import { S } from './state.js';
 
@@ -20,7 +20,7 @@ const rowHtml = (hotkey, i) => `<div class="rule hotkey${hotkey.on ? '' : ' no'}
   <input type="checkbox" class="sw" aria-label="Hotkey on"${hotkey.on ? ' checked' : ''}></div>`;
 
 export function render() {
-  fill(list, S.hotkeys.map(rowHtml).join(''));
+  fill(list, S.hotkeys.map(rowHtml).join('') || emptyHtml('No hotkeys', 'Create one to control the DAC and the EQ from the keyboard.', 'New hotkey'));
 }
 
 async function remove(i) {
@@ -32,6 +32,7 @@ async function remove(i) {
 export function setUp() {
   const which = (e) => +e.target.closest('.hotkey')?.dataset.i;
   list.onclick = (e) => {
+    if (e.target.closest('[data-new]')) return edit(0);
     if (e.target.closest('.open')) edit(which(e));
     else if (e.target.closest('.sw')) change(S.hotkeys.with(which(e), { ...S.hotkeys[which(e)], on: e.target.checked }));
   };

@@ -151,9 +151,14 @@ header {
   color: #fff;
 }
 
-.btn.main {
+.btn.main,
+.btn.main:hover:not(:disabled) {
   background: var(--chosen);
   color: var(--chosen-text);
+}
+
+.btn.main:hover:not(:disabled) {
+  background: #4a2318;
 }
 
 /* Something to click with an icon, without a background */
@@ -454,7 +459,7 @@ nav {
   transition: width 0.18s ease;
 }
 
-nav > b,
+.logo,
 nav span {
   opacity: 0;
   transition: opacity 0.15s;
@@ -467,16 +472,26 @@ nav:is(:hover, :has(:focus-visible)) {
     20px 0 50px rgb(0 0 0 / 50%);
 }
 
-nav:is(:hover, :has(:focus-visible)) :is(b, span) {
+nav:is(:hover, :has(:focus-visible)) :is(.logo, span) {
   opacity: 1;
 }
 
-nav > b {
-  height: 44px;
-  padding: 0 22px 4px;
-  color: var(--bright);
-  font-weight: 600;
-  line-height: 40px;
+.logo {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 6px 20px 14px;
+  fill: #fff;
+}
+
+.logo rect {
+  fill: var(--accent);
+}
+
+.logo path {
+  stroke: rgb(255 255 255 / 43%);
+  stroke-width: 19;
+  stroke-linecap: round;
 }
 
 [data-page] {
@@ -1584,6 +1599,36 @@ input[type='range']:focus-visible + .fader::after {
 
 .rule.no > :is(.who, .say, .grip) {
   opacity: 0.42;
+}
+
+/* A page with nothing on it yet */
+.empty {
+  position: absolute;
+  top: 72px;
+  right: 0;
+  bottom: 0;
+  left: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 40px;
+  color: var(--faint);
+}
+
+.list .empty {
+  position: static;
+  height: 650px;
+  padding: 0 0 64px;
+}
+
+.empty h2 {
+  line-height: 24px;
+}
+
+.empty p {
+  margin: 4px 0 20px;
+  font-weight: 400;
 }
 
 /* A key, as on a keyboard */

@@ -10,6 +10,7 @@ import * as rules from './rules.js';
 import * as hotkeys from './hotkeys.js';
 import * as settings from './settings.js';
 import { hear } from './spectrum.js';
+import { keepVolumes, onCaughtUp } from './volume.js';
 import './tips.js';
 
 const pages = { home, dac, eq, rules, hotkeys, set: settings };
@@ -48,11 +49,13 @@ addEventListener('unhandledrejection', (e) => note(e.reason.message));
 listen(
   (state) => {
     Object.assign(S, state);
+    keepVolumes();
     renderFoot();
     pages[current].render();
     document.body.hidden = false;
   },
   { levels: home.showLevels, spectrum: ({ v }) => hear(v) },
 );
+onCaughtUp(() => pages[current].render());
 send('ready');
 pages[current].enter?.();

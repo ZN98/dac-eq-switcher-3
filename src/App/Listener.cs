@@ -18,6 +18,8 @@ namespace DacEqSwitcher
         readonly Spectrum spectrum = new Spectrum();
         volatile string model;
         volatile bool closing;
+        string failed;                 // what went wrong last, which is only logged once
+        bool heardAny;
         Thread thread;
 
         /// Raised on the main thread, about 30 times a second while there is sound.
@@ -47,13 +49,28 @@ namespace DacEqSwitcher
                 if (name == null) { wake.WaitOne(); continue; }
                 int wait = LookMs;
                 try { if (Plays(name)) Listen(name, spectrum); }
-                catch (Exception ex) when (ex is COMException || ex is InvalidCastException) { Log.Write("Spectrum: " + ex.Message); wait = RetryMs; }
+                catch (Exception ex) when (ex is COMException || ex is InvalidCastException) { Failed(ex.Message); wait = RetryMs; }
                 if (Wanted(name)) wake.WaitOne(wait);
             }
         }
 
+        void Failed(string what)
+        {
+            if (what != failed) Log.Write("Spectrum: " + what);
+            failed = what;
+        }
+
+        /// Whether Windows did it.
+        bool Did(string what, int result)
+        {
+            if (result != 0) Failed(what + " 0x" + result.ToString("X8"));
+            return result == 0;
+        }
+
         protected void Tell()
         {
+            failed = null;
+            heardAny = true;
             var heights = spectrum.Read();
             main.Post(_ => { if (model != null) Heard?.Invoke(heights); }, null);
         }
@@ -62,8 +79,13 @@ namespace DacEqSwitcher
         protected virtual bool Plays(string name)
         {
             var meter = AudioDevices.Open<IAudioMeterInformation>(name);
-            if (meter == null) return false;
-            try { return meter.GetPeakValue(out float peak) == 0 && peak > 0; }
+            if (meter == null) { Failed("no device"); return false; }
+            try
+            {
+                if (!Did("meter", meter.GetPeakValue(out float peak))) return false;
+                if (peak == 0 && !heardAny) Failed("Windows plays nothing on it");
+                return peak > 0;
+            }
             finally { Marshal.ReleaseComObject(meter); }
         }
 
@@ -71,19 +93,19 @@ namespace DacEqSwitcher
         protected virtual void Listen(string name, Spectrum into)
         {
             var client = AudioDevices.Open<IAudioClient>(name);
-            if (client == null) return;
+            if (client == null) { Failed("no device"); return; }
             IAudioCaptureClient capture = null;
             IntPtr format = IntPtr.Zero;
             try
             {
-                if (client.GetMixFormat(out format) != 0) return;
+                if (!Did("format", client.GetMixFormat(out format))) return;
                 int channels = Marshal.ReadInt16(format, 2), rate = Marshal.ReadInt32(format, 4), bits = Marshal.ReadInt16(format, 14);
-                if (bits != 32 || channels < 1) return;   // what Windows mixes is always 32 bit floating point
-                if (client.Initialize(Shared, Loopback, BufferTime, 0, format, IntPtr.Zero) != 0) return;
+                if (bits != 32 || channels < 1) { Failed("sound of " + bits + " bits"); return; }   // what Windows mixes is always 32 bit floating point
+                if (!Did("start", client.Initialize(Shared, Loopback, BufferTime, 0, format, IntPtr.Zero))) return;
                 var id = typeof(IAudioCaptureClient).GUID;
-                if (client.GetService(ref id, out var service) != 0) return;
+                if (!Did("service", client.GetService(ref id, out var service))) return;
                 capture = (IAudioCaptureClient)service;
-                if (client.Start() != 0) return;
+                if (!Did("play", client.Start())) return;
                 into.Start(rate);
                 int heard = Environment.TickCount;
                 var samples = new float[0];

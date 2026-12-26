@@ -16,9 +16,37 @@ export function setOutputs(mask) {
   else note('One output has to stay on');
 }
 
+/* What the app says while a volume is being changed can be from a moment before, so until it has caught up the volume that
+   was set is shown. */
+const CATCH_UP_MS = 300;
+const set = {}; // by setting: { value, said: what the app said meanwhile, timer }
+
 /** Sets a volume, or as much as a rule's limit allows. Returns what it is now. */
 export function setVolume(key, db) {
   const value = Math.min(snap(db), key === 'vol' ? (S.cap ?? 0) : 0);
   send('set', { key, value });
+  const said = set[key]?.said ?? S.v[key];
+  clearTimeout(set[key]?.timer);
+  set[key] = { value, said, timer: setTimeout(caughtUp, CATCH_UP_MS, key) };
+  S.v[key] = value;
   return value;
+}
+
+/** Keeps the volumes that were just set in a new state. */
+export function keepVolumes() {
+  for (const key in set) {
+    set[key].said = S.v[key];
+    S.v[key] = set[key].value;
+  }
+}
+
+let again = () => {};
+/** show: shows the state again. */
+export const onCaughtUp = (show) => (again = show);
+
+function caughtUp(key) {
+  const { value, said } = set[key];
+  delete set[key];
+  S.v[key] = said;
+  if (said !== value) again();
 }

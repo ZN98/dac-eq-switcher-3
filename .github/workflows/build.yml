@@ -1,7 +1,7 @@
 name: Build
 
 # Every push is built and tested on Windows. Run by hand (Run workflow), it also publishes that as a release with the
-# version in Directory.Build.props. Installed copies update to a release once it isn't marked as a pre-release.
+# version in Directory.Build.props. Installed copies then offer to update to it.
 on:
   push:
   pull_request:
@@ -64,4 +64,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = ([version]([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version).ToString() -replace '\.0$', ''
-          gh release create "v$version" out/DacEqSwitcher.exe --target ${{ github.sha }} --title "DAC Control $version" --notes-file RELEASE.md --prerelease
+          gh release create "v$version" out/DacEqSwitcher.exe --target ${{ github.sha }} --title "DAC Control $version" --notes-file RELEASE.md

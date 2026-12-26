@@ -17,7 +17,7 @@ import {
   valueName,
   withNotify,
 } from './actions.js';
-import { $, $$, askName, confirm, deleteButton, esc, fill, icon, menu, pointer, sortable, unused } from './dom.js';
+import { $, $$, askName, confirm, deleteButton, emptyHtml, esc, fill, icon, menu, pointer, sortable, unused } from './dom.js';
 import { call, send } from './host.js';
 import { NO_EQ, S, numbered, outputKey } from './state.js';
 
@@ -135,7 +135,7 @@ export function render() {
   if (list.querySelector('.drag')) return;
   const focused = list.contains(document.activeElement) && document.activeElement;
   const at = focused && [focused.closest('.rule').dataset.i, focused.className];
-  if (fill(list, S.rules.map(ruleHtml).join('')) && at) list.children[at[0]]?.getElementsByClassName(at[1])[0]?.focus();
+  if (fill(list, S.rules.map(ruleHtml).join('') || emptyHtml('No rules', 'Create one to change the DAC or the EQ by itself, for example when a program is open.', 'New rule')) && at) list.children[at[0]]?.getElementsByClassName(at[1])[0]?.focus();
   fill($('#default'), [NO_EQ, ...S.eqs].map((name) => `<option>${esc(name)}</option>`).join(''));
   $('#default').value = S.def;
   $('#defaultLive').textContent = S.heldEq ? '' : 'Active';
@@ -144,6 +144,7 @@ export function render() {
 export function setUp() {
   const which = (e) => +e.target.closest('.rule')?.dataset.i;
   list.onclick = (e) => {
+    if (e.target.closest('[data-new]')) return edit(0);
     if (e.target.closest('.open')) edit(which(e));
     else if (e.target.closest('.sw')) change(S.rules.map((rule, k) => (k === which(e) ? { ...rule, on: e.target.checked } : rule)));
   };

@@ -33,8 +33,8 @@ export function hear(heights) {
 }
 
 function move(now) {
-  const passed = Math.min(100, now - last);
-  last = now;
+  const passed = Math.max(0, Math.min(100, now - last)); // a frame's time can be from before the sound came
+  last = Math.max(now, last);
   const silent = now - told > NEWS_MS;
   const rise = 1 - Math.exp(-passed / RISE_MS);
   const fall = 1 - Math.exp(-passed / FALL_MS);
@@ -43,7 +43,7 @@ function move(now) {
     return height + (to - height) * (to > height ? rise : fall);
   });
   draw();
-  running = shown.some((height) => height > 0.3);
+  running = !silent || shown.some((height) => height > 0.3);
   if (running) requestAnimationFrame(move);
   else canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
 }

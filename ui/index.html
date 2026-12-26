@@ -42,7 +42,7 @@
     </svg>
 
     <nav aria-label="Pages">
-      <b>DAC Control</b>
+      <svg class="logo" viewBox="0 0 256 256" role="img" aria-label="DAC Control"><rect x="8" y="8" width="240" height="240" rx="54"/><path d="M72 60v136M128 60v136M184 60v136" fill="none"/><circle cx="72" cy="150" r="26"/><circle cx="128" cy="93" r="26"/><circle cx="184" cy="128" r="26"/></svg>
       <button data-page="home" aria-current="page"><svg class="i"><use href="#i-home"/></svg><span>Home</span></button>
       <button data-page="dac"><svg class="i"><use href="#i-dac"/></svg><span>DAC settings</span></button>
       <button data-page="rules"><svg class="i"><use href="#i-branches"/></svg><span>Rules</span></button>
@@ -99,6 +99,7 @@
           <button class="ic push" id="eqMenu" aria-label="More" aria-haspopup="menu"><svg class="i"><use href="#i-more"/></svg></button>
           <button class="btn" id="newEq">New</button>
         </header>
+        <div id="noEq" hidden></div>
         <div id="editor">
           <div id="tools">
             <div id="channels" role="group" aria-label="Channels"></div>

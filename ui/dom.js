@@ -154,6 +154,10 @@ export function menu(opener, list, current, advanced = []) {
   buttons[Math.max(0, items.indexOf(current))]?.focus();
 }
 
+/** For a page with nothing on it yet. The button does the same as New at the top. */
+export const emptyHtml = (title, text, button) =>
+  `<div class="empty"><h2>${title}</h2><p>${text}</p><button class="btn main" data-new>${button}</button></div>`;
+
 /** On the bottom line of an editor. */
 export const deleteButton = `<button class="quiet" data-delete>${icon('bin')}Delete</button>`;
 

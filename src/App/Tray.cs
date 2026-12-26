@@ -12,7 +12,7 @@ namespace DacEqSwitcher
     sealed class Tray : ApplicationContext
     {
         const int MaxTip = 63, NoticeMs = 8000, FirstTrimMs = 10000;
-        static readonly Color blue = Color.FromArgb(44, 100, 190), grey = Color.FromArgb(120, 124, 130), amber = Color.FromArgb(190, 125, 40);
+        static readonly Color orange = Color.FromArgb(255, 90, 42), grey = Color.FromArgb(120, 124, 130);
 
         readonly App app;
         readonly NotifyIcon icon;
@@ -101,9 +101,9 @@ namespace DacEqSwitcher
             icon.Text = tip.Length > MaxTip ? tip.Substring(0, MaxTip - 1) + "…" : tip;
 
             if (!on) Draw(null, grey);
-            else if (app.Dac.Paused) Draw("II", amber);
+            else if (app.Dac.Paused) Draw("II", grey);
             else if (!app.Dac.Connected || none) Draw("–", grey);
-            else Draw(app.UsesPeq ? app.Settings.LastPeq.ToString() : app.Eq.Substring(0, 1).ToUpper(), blue);
+            else Draw(app.UsesPeq ? app.Settings.LastPeq.ToString() : app.Eq.Substring(0, 1).ToUpper(), orange);
         }
 
         /// A disc with the first letter of the EQ, or a ring if there is no text.
@@ -149,6 +149,7 @@ namespace DacEqSwitcher
                 };
                 window.Show();
             }
+            else if (!window.Visible) window.Show();
             if (window.WindowState == FormWindowState.Minimized) window.WindowState = FormWindowState.Normal;
             window.Activate();
         }

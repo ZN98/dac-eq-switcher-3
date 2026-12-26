@@ -78,6 +78,7 @@ namespace DacEqSwitcher.Tests
                 case "modern": test.Sim.Modern = true; test.App.Dac.WindowOpen = true; break;
                 case "press": var n4 = rest.Split(' '); test.Keyboard.Press(int.Parse(n4[0]), int.Parse(n4[1])); break;
                 case "music": test.Audio.Music.Playing = rest == "on"; break;
+                case "slow": test.Sim.SlowMs = int.Parse(rest); break;
                 case "clip": test.Sim.Play(true); break;
                 case "plug": test.Sim.Unplugged = rest == "out"; test.App.Dac.Look(); break;
                 case "running": test.Around.True.Clear(); if (rest != "") test.Around.True.Add(rest); test.App.RunRules(); break;

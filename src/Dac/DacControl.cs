@@ -8,10 +8,11 @@ namespace DacEqSwitcher
     /// The DAC as the rest of the app sees it: its settings, and changing them.
     ///
     /// A change shows at once. The DAC repeats every change it accepts a moment later, so while a setting is being changed
-    /// what it says about that one is only noted; when the changes stop, whatever the DAC says is what counts.
+    /// what it says about that one is only noted; when the changes stop, whatever the DAC says is what counts. After many
+    /// changes of a volume in a row, as when it is dragged, that can take a while: what comes until then is old.
     sealed class DacControl : IDisposable
     {
-        const int SettleMs = 500;
+        const int SettleMs = 500, BehindMs = 100, MostBehindMs = 4000;
         const int FadeMs = 800, FadeStepMs = 40;
         const int SceneMs = 700;       // for the DAC to report a scene it was told to recall
         const int SceneQuietMs = 150;  // once it has started to, the scene is in when nothing came for this long
@@ -23,6 +24,7 @@ namespace DacEqSwitcher
         readonly DacConnection connection;
         readonly DacState said = new DacState();
         readonly Later settle, fadeStep, resetStep;
+        int sentAt;
         double? fadeTo;
         double fadeFrom;
         int fadeStart;
@@ -128,10 +130,15 @@ namespace DacEqSwitcher
 
         void Settle()
         {
+            if (!sceneComing && Connected && Behind) { settle.Start(BehindMs); return; }
             own.Clear();
             sceneComing = false;
             if (Connected) Accept();
         }
+
+        /// The DAC hasn't come to the volume that was set last yet.
+        bool Behind => Environment.TickCount - sentAt < MostBehindMs
+            && (own.Contains("vol") && said["vol"] != State["vol"] || own.Contains("optVol") && said["optVol"] != State["optVol"]);
 
         /// Takes over what the DAC says.
         void Accept()
@@ -165,6 +172,7 @@ namespace DacEqSwitcher
         void Send(string key)
         {
             own.Add(key);
+            sentAt = Environment.TickCount;
             if (volumes.Contains(key) || outputs.Contains(key)) own.UnionWith(volumes);
             if (outputs.Contains(key)) own.UnionWith(outputs);
             if (!sceneComing) settle.Start(SettleMs);

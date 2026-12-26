@@ -32,6 +32,10 @@ namespace DacEqSwitcher.Tests
         /// Sends an empty report every millisecond when there is nothing to say, as a real one does. Windows keeps the last 512.
         public bool Chatty;
 
+        /// How long it takes for each volume, one after the other. What it reports then comes late.
+        public int SlowMs;
+        int busyUntil = Environment.TickCount;
+
         /// Has firmware that mutes the microphone itself and reports how loud the sound is.
         public bool Modern;
         public uint MicMuted, MicVolume = 70, MetersOn;
@@ -214,6 +218,13 @@ namespace DacEqSwitcher.Tests
                         if (index >= 3 && index <= 6 && value > 990) Mistakes.Add("volume " + value);
                         if (index == 2 && (value & 7) == 0) Mistakes.Add("no output left");
                         if (index == 5 && (output[2] & 16) != 0) output[6] = (uint)Math.Max(0, Math.Min(990, output[6] + ((int)value - (int)output[5])));
+                        if (SlowMs > 0 && index >= 3 && index <= 6)
+                        {
+                            int now = Environment.TickCount;
+                            busyUntil = Math.Max(now, busyUntil) + SlowMs;
+                            new Timer(t => { ((Timer)t).Dispose(); TurnedOutputTo(index, value); }).Change(busyUntil - now, Timeout.Infinite);
+                            return;
+                        }
                         output[index] = value;
                         ReportOutput();
                         return;

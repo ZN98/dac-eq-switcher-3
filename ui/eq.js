@@ -1,6 +1,6 @@
 /* EAPO profiles: the picker and the editor. Every change is stored and heard right away. */
 
-import { $, $$, askName, confirm, esc, fill, icon, iconButton, menu, note, pointer, tell, unused } from './dom.js';
+import { $, $$, askName, confirm, emptyHtml, esc, fill, icon, iconButton, menu, note, pointer, tell, unused } from './dom.js';
 import { TYPES, filterInGap, flatFilters, hasGain, retype, shape, typeName } from './filters.js';
 import { call } from './host.js';
 import { NO_EQ, S, kiloHertz } from './state.js';
@@ -81,6 +81,7 @@ const list = $('#eqs');
 function renderList() {
   fill(list, S.eqs.map((name) => `<option>${esc(name)}</option>`).join('') || '<option>None</option>');
   list.disabled = !S.eqs.length;
+  $('#noEq').hidden = S.eqs.length > 0;
   if (E) list.value = E.name;
 }
 
@@ -152,6 +153,8 @@ function tellRefused(files, others) {
 function setUpList() {
   list.onchange = () => load(list.value);
   $('#newEq').onclick = create;
+  $('#noEq').innerHTML = emptyHtml('No EAPO profiles', 'Create one, then change it with sliders or import files into it.', 'New profile');
+  $('#noEq [data-new]').onclick = create;
   $('#eqMenu').onclick = () =>
     menu($('#eqMenu'), [
       { label: 'Rename', act: rename },
@@ -199,7 +202,8 @@ async function checkFiles() {
 }
 
 function renderEditor() {
-  for (const part of ['#eqMenu', '#parts', '#editor', '#import']) $(part).hidden = !E;
+  for (const part of ['#parts', '#editor', '#import']) $(part).hidden = !E;
+  $('#eqMenu').disabled = !E;
   if (!E) return;
   const { eq } = E;
   $('#swap').setAttribute('aria-pressed', !!eq.swap);
