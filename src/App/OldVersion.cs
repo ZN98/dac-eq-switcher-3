@@ -26,6 +26,7 @@ namespace DacEqSwitcher
                 settings.RepairApo = !old.Flag("NoAutoApoRepair");
                 settings.ApoSetup = old.Str("ApoInstall");
                 settings.Rules = old.Items("Rules").OfType<Obj>().Select(r => TakeRule(r, eqs)).Where(r => r != null).ToList();
+                Rule.GiveNames(settings.Rules);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is FormatException || ex is InvalidCastException)
             {

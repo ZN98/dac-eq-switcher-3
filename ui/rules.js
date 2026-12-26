@@ -13,20 +13,24 @@ import {
   setting,
   splitNotify,
   startValue,
+  unusable,
   valueControl,
   valueName,
   withNotify,
 } from './actions.js';
 import { $, $$, askName, confirm, deleteButton, emptyHtml, esc, fill, icon, menu, pointer, sortable, unused } from './dom.js';
 import { call, send } from './host.js';
-import { NO_EQ, S, numbered, outputKey } from './state.js';
+import { NO_EQ, S, isDx1, numbered, outputKey } from './state.js';
 
 const IS = ['is', 'is not'];
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const EVERY_DAY = 127;
 const WORKDAYS = 31;
 
-/* A condition reads as a sentence: its name, one of two verbs (op 0 or 1) and its value.
+/* The DX1 II's outputs can play together. "is": these and no others. */
+const AMONG = [...IS, 'includes', "doesn't include"];
+
+/* A condition reads as a sentence: its name, a verb (op; odd ones say no) and its value.
    kind says which control it gets; start is the value it begins with. */
 const CONDITIONS = {
   out: { ...setting('outs'), start: () => S.v[outputKey()] },
@@ -52,7 +56,10 @@ function condition(t) {
 }
 
 /** Whether a condition would hold if its setting were v. */
-const holdsWith = (c, v) => (condition(c.t).kind === 'level' ? v > c.v : v === c.v) !== !!c.op;
+function holdsWith({ t, op, v: wanted }, v) {
+  const same = condition(t).kind === 'level' ? v > wanted : op > 1 ? (v & wanted) === wanted : v === wanted;
+  return same !== !!(op & 1);
+}
 
 /* ---- in words ---- */
 const program = (file) => file.replace(/\.exe$/i, '');
@@ -67,7 +74,7 @@ function describeCondition({ t, op, v }) {
   const { name, said, kind, options, verbs } = condition(t);
   switch (kind) {
     case 'list':
-      return `${name} ${IS[op]} ${options().find(([value]) => value === v)?.[1] ?? ''}`;
+      return `${name} ${AMONG[op]} ${options().find(([value]) => value === v)?.[1] ?? ''}`;
     case 'program':
       return `${program(v)} ${IS[op]} ${t === 'front' ? 'in front' : 'open'}`;
     case 'verb':
@@ -83,10 +90,7 @@ function describeCondition({ t, op, v }) {
   }
 }
 
-/** Rules from version 2 have no name; they are called by what they wait for. */
-export const ruleName = (rule) => rule.name || rule.when.map(describeCondition).join(' and ');
-
-const names = () => S.rules.map(ruleName);
+const names = () => S.rules.map(({ name }) => name);
 const askRuleName = (title, value, ok, own) => askName({ title, value, ok, own, taken: names(), max: 40 });
 
 /* ---- the list ---- */
@@ -100,13 +104,13 @@ function move(from, to) {
 }
 
 async function rename(i) {
-  const own = ruleName(S.rules[i]);
+  const own = S.rules[i].name;
   const name = await askRuleName('Rename rule', own, 'Rename', own);
   if (name) change(S.rules.map((rule, k) => (k === i ? { ...rule, name } : rule)));
 }
 
 async function duplicate(i) {
-  const name = await askRuleName('Duplicate rule', unused(ruleName(S.rules[i]), names()), 'Duplicate');
+  const name = await askRuleName('Duplicate rule', unused(S.rules[i].name, names()), 'Duplicate');
   if (name) change(S.rules.toSpliced(i + 1, 0, { ...S.rules[i], name }));
 }
 
@@ -119,14 +123,15 @@ async function remove(i) {
 const lowerFirst = (text) => (/^[A-Z][a-z -]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text);
 
 function ruleHtml(rule, i) {
-  const live = S.live.includes(i);
+  // a rule that only sets the EQ that isn't used does nothing
+  const live = S.live.includes(i) && withNotify(rule).some(({ t }) => t !== unusable());
   const when = rule.when
     .map((c) => (condition(c.t).kind === 'program' || c.t === 'lock' ? describeCondition(c) : lowerFirst(describeCondition(c))))
     .join(' and ');
   return `<div class="rule${rule.on ? '' : ' no'}" data-i="${i}">
-    <button class="open" aria-label="Edit rule: ${esc(ruleName(rule))}"></button>
+    <button class="open" aria-label="Edit rule: ${esc(rule.name)}"></button>
     <button class="grip" aria-label="Move rule, position ${i + 1}"><span>${i + 1}</span>${icon('grip')}</button>
-    <div class="who"><b>${esc(ruleName(rule))}</b>${rule.name ? `<span>When ${esc(when)}</span>` : ''}</div>
+    <div class="who"><b>${esc(rule.name)}</b><span>When ${esc(when)}</span></div>
     <div class="say">${sayHtml(withNotify(rule), S.lost[i])}</div>
     <b class="live">${live ? 'Active' : ''}</b><input type="checkbox" class="sw" aria-label="Rule on"${rule.on ? ' checked' : ''}></div>`;
 }
@@ -135,10 +140,19 @@ export function render() {
   if (list.querySelector('.drag')) return;
   const focused = list.contains(document.activeElement) && document.activeElement;
   const at = focused && [focused.closest('.rule').dataset.i, focused.className];
-  if (fill(list, S.rules.map(ruleHtml).join('') || emptyHtml('No rules', 'Create one to change the DAC or the EQ by itself, for example when a program is open.', 'New rule')) && at) list.children[at[0]]?.getElementsByClassName(at[1])[0]?.focus();
+  if (
+    fill(
+      list,
+      S.rules.map(ruleHtml).join('') ||
+        emptyHtml('No rules', 'Create one to change the DAC or the EQ by itself, for example when a program is open.', 'New rule'),
+    ) &&
+    at
+  )
+    list.children[at[0]]?.getElementsByClassName(at[1])[0]?.focus();
   fill($('#default'), [NO_EQ, ...S.eqs].map((name) => `<option>${esc(name)}</option>`).join(''));
   $('#default').value = S.def;
-  $('#defaultLive').textContent = S.heldEq ? '' : 'Active';
+  $('#default').disabled = S.localPeq;
+  $('#defaultLive').textContent = S.heldEq || S.localPeq ? '' : 'Active';
 }
 
 export function setUp() {
@@ -146,7 +160,10 @@ export function setUp() {
   list.onclick = (e) => {
     if (e.target.closest('[data-new]')) return edit(0);
     if (e.target.closest('.open')) edit(which(e));
-    else if (e.target.closest('.sw')) change(S.rules.map((rule, k) => (k === which(e) ? { ...rule, on: e.target.checked } : rule)));
+    else if (e.target.closest('.sw') && e.target.checked && incomplete(S.rules[which(e)])) {
+      e.target.checked = false;
+      edit(which(e));
+    } else if (e.target.closest('.sw')) change(S.rules.map((rule, k) => (k === which(e) ? { ...rule, on: e.target.checked } : rule)));
   };
   sortable(list, '.rule', (order) => change(order.map((k) => S.rules[k])));
   list.oncontextmenu = (e) => {
@@ -181,15 +198,20 @@ function conflicts({ when, do: does }) {
   );
   when.forEach((c, i) => {
     // an action that ends its own rule
-    const k = does.findIndex((a) => (a.t === 'outs' ? 'out' : a.t) === c.t || (a.t === 'cap' && c.t === 'vol' && !c.op && a.v <= c.v));
-    if (k < 0 || (does[k].t !== 'cap' && holdsWith(c, does[k].v))) return;
+    const k = does.findIndex((a) => (a.t === 'outs' ? 'out' : a.t) === c.t);
+    if (k < 0 || holdsWith(c, does[k].v)) return;
     w.add(i);
     d.add(k);
   });
-  const volume = does.findIndex((a) => a.t === 'vol');
-  const limit = does.findIndex((a) => a.t === 'cap');
-  if (volume >= 0 && limit >= 0 && does[volume].v > does[limit].v) d.add(volume).add(limit);
   return { w, d };
+}
+
+/** What still has to be chosen. A profile that was deleted leaves an empty place. */
+function incomplete({ when, do: does }) {
+  if ([...when, ...does].some(({ t, v }) => t === 'eq' && !v)) return 'Choose a profile';
+  if (when.some(({ v }) => v === '')) return 'Choose a program';
+  if (when.some(({ t, v }) => t === 'day' && !v)) return 'Choose a day';
+  return when.some(({ t, v }) => t === 'time' && v[0] === v[1]) ? 'Choose two different times' : '';
 }
 
 /** What keeps a rule from being saved. A space: something is still missing, which is plain to see. others: the other rules' names. */
@@ -197,8 +219,8 @@ function problem(rule, others) {
   if (others.some((name) => name.toLowerCase() === rule.name.trim().toLowerCase())) return 'That name is already used';
   if (!rule.name.trim()) return ' ';
   if (!rule.when.length || !rule.do.length) return ' ';
-  if (rule.when.some((c) => c.v === '')) return 'Choose a program';
-  if (rule.when.some((c) => c.t === 'day' && !c.v)) return 'Choose a day';
+  const why = incomplete(rule);
+  if (why) return why;
   const { w, d } = conflicts(rule);
   return w.size || d.size ? 'Rule conflict' : '';
 }
@@ -209,7 +231,7 @@ const dayHtml = (bits) => (name, i) => {
 };
 
 function conditionControls({ t, op, v }) {
-  const { name, kind, options, verbs = IS } = condition(t);
+  const { name, kind, options, verbs = t === 'out' && isDx1() ? AMONG : IS } = condition(t);
   const verb = select('op', 'Match', numbered(verbs), op);
   switch (kind) {
     case 'list':
@@ -227,8 +249,7 @@ function conditionControls({ t, op, v }) {
           'State',
           numbered(['is open', 'is not open', 'is in front', 'is not in front'].slice(0, t === 'front' && op ? 4 : 3)),
           (t === 'front' ? 2 : 0) + op,
-        ) +
-        '<button type="button" class="text" data-browse>Browse…</button>'
+        ) + '<button type="button" class="text" data-browse>Browse…</button>'
       );
     case 'time':
       return (
@@ -251,7 +272,6 @@ function edit(i) {
   const isNew = !S.rules[i];
   const rule = isNew ? { name: freeRuleName(), on: true, keep: false, when: [], do: [] } : structuredClone(S.rules[i]);
   rule.do = withNotify(rule);
-  rule.name = ruleName(rule);
   const others = names().toSpliced(i, 1);
   const dialog = $('#ruleDialog');
   const save = (rules) => {
@@ -260,17 +280,13 @@ function edit(i) {
   };
 
   function addAction(button) {
-    const own = (type) => rule.do.find((a) => a.t === type)?.v;
     addMenu(
       button,
       'rules',
       rule.do.map((a) => a.t),
       menuName,
       (t) => {
-        let v = startValue(t);
-        if (t === 'vol') v = Math.min(v, own('cap') ?? 0);
-        if (t === 'cap') v = Math.max(v, own('vol') ?? -99);
-        rule.do.push({ t, v });
+        rule.do.push({ t, v: startValue(t) });
         refresh();
       },
     );
@@ -329,7 +345,6 @@ function edit(i) {
     const button = target.closest('button');
     if (!button) return;
     if (button.matches('[data-cancel]')) return dialog.close();
-    if (button.matches('.main') && !isNew && !S.rules[i].name && rule.name === names()[i]) rule.name = ''; // still without one
     if (button.matches('.main')) {
       const ready = { ...rule, ...splitNotify(rule.do) };
       return save(isNew ? [...S.rules, ready] : S.rules.with(i, ready));

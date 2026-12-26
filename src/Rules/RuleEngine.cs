@@ -6,7 +6,8 @@ namespace DacEqSwitcher
     /// What rules look at and change.
     interface IRuleTarget
     {
-        bool Holds(Condition condition);
+        /// with: every condition of the same rule.
+        bool Holds(Condition condition, IList<Condition> with);
         object Get(string type);
         void Set(string type, object value);
     }
@@ -30,19 +31,12 @@ namespace DacEqSwitcher
 
         readonly IRuleTarget target;
         readonly List<Held> held = new List<Held>();
-        double? limit;             // volume limit now
-        double? limitedFrom;       // the volume before the limit brought it down
-        double limitedTo;          // what it became, on which output
-        object limitedOn;
         bool running;
 
         public RuleEngine(IRuleTarget target) => this.target = target;
 
         /// The rules that match now, highest first.
         public List<Rule> Live { get; private set; } = new List<Rule>();
-
-        /// The most line out and headphones may be set to.
-        public double? VolumeLimit => limit;
 
         /// True while a rule sets the EQ.
         public bool HoldsEq => held.Any(h => h.Type == "eq");
@@ -64,8 +58,8 @@ namespace DacEqSwitcher
             }
         }
 
-        /// The volume was changed by hand, so it stays where it is when the limit ends.
-        public void VolumeChanged() => limitedFrom = null;
+        /// What a rule sets is set anew with the next check, because it could not be done before.
+        public void Again(string type) { foreach (var h in held.Where(h => h.Type == type)) h.Asked = null; }
 
         /// Checks all rules. Returns the names of the ones that started.
         public List<string> Run(IList<Rule> rules)
@@ -77,14 +71,13 @@ namespace DacEqSwitcher
             {
                 for (int round = 0; round < MaxRounds; round++)
                 {
-                    var now = rules.Where(r => r.On && r.When.Count > 0 && r.When.All(target.Holds)).ToList();
+                    var now = rules.Where(r => r.On && r.When.Count > 0 && r.When.All(c => target.Holds(c, r.When))).ToList();
                     bool changed = !now.SequenceEqual(Live);
                     started.AddRange(now.Except(Live).Select(r => r.Name));
                     Live = now;
                     changed |= Apply(now);
                     if (!changed) break;
                 }
-                KeepWithinLimit();
             }
             finally { running = false; }
             return started;
@@ -110,66 +103,26 @@ namespace DacEqSwitcher
                 var h = held.FirstOrDefault(x => x.Type == type);
                 if (h != null && h.By == want.Key && Equals(h.Asked, want.Value)) continue;
                 changed = true;
-                object before = Get(type);
+                object before = target.Get(type);
                 bool byHand = h == null || type != "eq" && !Unchanged(h) || h.By.Keep && !now.Contains(h.By);
                 if (h == null) held.Add(h = new Held { Type = type });
                 if (byHand) h.Was = before;
-                Set(type, want.Value);
+                target.Set(type, want.Value);
                 h.By = want.Key;
                 h.Asked = want.Value;
-                h.Became = Get(type);
+                h.Became = target.Get(type);
                 h.Output = target.Get("outs");
             }
             return changed;
         }
 
         /// Still as the rule left it. Each output has a volume of its own, so on another output it isn't.
-        bool Unchanged(Held h) => Equals(Get(h.Type), h.Became) && (h.Type != "vol" || Equals(target.Get("outs"), h.Output));
-
-        object Get(string type) => type == "cap" ? limit : target.Get(type);
-
-        void Set(string type, object value)
-        {
-            if (type == "cap") limit = (double)value;
-            else target.Set(type, value);
-        }
+        bool Unchanged(Held h) => Equals(target.Get(h.Type), h.Became) && (h.Type != "vol" || Equals(target.Get("outs"), h.Output));
 
         void Release(Held h)
         {
-            if (h.Type == "cap")   // a limit always ends with its rule
-            {
-                limit = null;
-                if (h.By.Keep) limitedFrom = null;
-            }
-            else if (h.By.Keep) { if (h.Type == "eq") target.Set("eqDefault", target.Get("eq")); }
+            if (h.By.Keep) { if (h.Type == "eq") target.Set("eqDefault", target.Get("eq")); }
             else if (h.Type == "eq" || Unchanged(h)) target.Set(h.Type, h.Was);
-        }
-
-        void KeepWithinLimit()
-        {
-            if (limitedFrom != null && (limit == null || limit > limitedTo))
-            {
-                double from = limitedFrom.Value;
-                limitedFrom = null;
-                if (Equals(target.Get("vol"), limitedTo) && Equals(target.Get("outs"), limitedOn)) SetVolume(from);
-            }
-            if (limit == null) return;
-            target.Set("fixed", 0.0);   // fixed 0 dB would ignore the limit
-            double now = (double)target.Get("vol");
-            if (now <= limit) return;
-            SetVolume(limit.Value);
-            if (limitedFrom == null || !Equals(target.Get("outs"), limitedOn)) limitedFrom = now;   // each output has a volume of its own
-            limitedTo = limit.Value;
-            limitedOn = target.Get("outs");
-        }
-
-        /// A volume a rule set stays that rule's when the limit moves it.
-        void SetVolume(double to)
-        {
-            var h = held.FirstOrDefault(x => x.Type == "vol");
-            bool ours = h != null && Unchanged(h);
-            target.Set("vol", to);
-            if (ours) h.Became = target.Get("vol");
         }
     }
 }

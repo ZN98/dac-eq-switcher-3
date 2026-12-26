@@ -24,7 +24,9 @@ namespace DacEqSwitcher
         public void RenameEq(string from, string to)
         {
             foreach (var a in Do) a.RenameEq(from, to);
-            if (to != null && Name.EndsWith(": " + from)) Name = Name.Substring(0, Name.Length - from.Length) + to;
+            // the names the app gives by itself; the second one is from before 3.0.3
+            foreach (var start in new[] { "EAPO profile ", "EQ profile: " })
+                if (to != null && (Name + ",").Contains(start + from + ",")) Name = (Name + ",").Replace(start + from + ",", start + to + ",").TrimEnd(',');
         }
     }
 
@@ -100,10 +102,10 @@ namespace DacEqSwitcher
             return all.Select(c => new KeyValuePair<object, string>(c.Key, c.Value));
         }
 
-        static bool Works(App app, string type)
+        public static bool Works(App app, string type)
         {
             if (type == "eq") return !app.UsesPeq;
-            if (type == "eqOn" && !app.UsesPeq) return true;
+            if (type == "eqOn" && !app.UsesPeq) return app.Eq != Settings.NoEq;
             if (!app.Dac.Known || type == "peq" && !app.UsesPeq) return false;
             if (type == "micMute") { app.Get(type); return app.MicMuted != null; }   // Get looks first
             if (app.Get(type) == null) return false;

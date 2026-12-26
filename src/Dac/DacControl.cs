@@ -14,6 +14,7 @@ namespace DacEqSwitcher
     {
         const int SettleMs = 500, BehindMs = 100, MostBehindMs = 4000;
         const int FadeMs = 800, FadeStepMs = 40;
+        const int SceneBackMs = 5000;  // after connecting, for the DAC to say that its settings are still those of the last scene
         const int SceneMs = 700;       // for the DAC to report a scene it was told to recall
         const int SceneQuietMs = 150;  // once it has started to, the scene is in when nothing came for this long
         const int ResetStartMs = 1800, ResetLookMs = 300, ResetMostMs = 12000;   // for the DAC to begin with a reset, and to be done
@@ -31,6 +32,7 @@ namespace DacEqSwitcher
         readonly HashSet<string> own = new HashSet<string>();   // settings this app is changing
         bool sceneComing, sceneSaid;
         string sceneMark;              // the settings right after a recall; null until they are in
+        int connectedAt;
 
         /// The settings now. Empty while there is no DAC.
         public DacState State { get; } = new DacState();
@@ -43,9 +45,8 @@ namespace DacEqSwitcher
         /// The scene in use: the one last recalled or saved, until one of its settings other than a volume changes. 0: none.
         public int Scene { get; private set; }
 
-        /// The most line out and headphones may be set to. The DAC has no such limit itself, so when its knob or remote
-        /// goes past it, it is set back right away.
-        public double? Ceiling { get; set; }
+        /// The scene last in use and its settings, to know it again after a restart: the DAC doesn't tell which one it is in.
+        public string LastScene { get; set; }
 
         /// Something changed. True if it was the DAC (its knob, remote or menu) and not this app.
         public event Action<bool> Changed;
@@ -95,6 +96,8 @@ namespace DacEqSwitcher
             own.Clear();
             sceneComing = false;
             Scene = 0;
+            sceneMark = null;
+            connectedAt = Environment.TickCount;
             Changed?.Invoke(true);
         }
 
@@ -120,11 +123,6 @@ namespace DacEqSwitcher
             if (!any) return;
             if (recalled != 0) ShowScene(recalled, SceneQuietMs);
             else if (sceneComing && sceneSaid) settle.Start(SceneQuietMs);
-            if (Ceiling != null && said["vol"] > Ceiling && Known)
-            {
-                State["vol"] = Ceiling.Value;
-                Send("vol");
-            }
             if (!sceneComing) Accept();
         }
 
@@ -155,8 +153,9 @@ namespace DacEqSwitcher
         }
 
         // -------------------------------------------------------------- changing --
-        /// Changes a setting. Does nothing if it already has that value.
-        public void Set(string key, double value)
+        /// Changes a setting. Does nothing if it already has that value. byRule: it stays the same scene; otherwise a rule that
+        /// waits for a scene would end itself by changing one of its settings.
+        public void Set(string key, double value, bool byRule = false)
         {
             if (!Known) return;
             if (key == "vol" || key == "mask" || key == "fixed" || key == "power") StopFade();
@@ -165,6 +164,7 @@ namespace DacEqSwitcher
             if (key == "vol" && State["link"] == 1) State["optVol"] = Step(State["optVol"] + move);   // the DAC does the same
             if (Model.Kind == "dx1") KeepSense();
             Send(key);
+            if (byRule && sceneMark != null) sceneMark = Mark;
             CheckScene();
             Changed?.Invoke(false);
         }
@@ -257,12 +257,23 @@ namespace DacEqSwitcher
             Changed?.Invoke(false);
         }
 
+        string Mark => string.Join(",", sceneSettings.Select(k => State[k]));
+
         void CheckScene()
         {
-            if (Scene == 0) return;
-            string mark = string.Join(",", sceneSettings.Select(k => State[k]));
-            if (sceneMark == null) sceneMark = sceneComing ? null : mark;
+            string mark = Mark;
+            if (Scene == 0)
+            {
+                if (LastScene == null || !Known || Environment.TickCount - connectedAt > SceneBackMs) return;
+                int scene = LastScene[0] - '0';
+                if (LastScene != scene + ":" + mark || scene > Model.Scenes) return;
+                Scene = scene;
+                sceneMark = mark;
+            }
+            else if (sceneMark == null) sceneMark = sceneComing ? null : mark;
             else if (mark != sceneMark) Scene = 0;
+            if (Scene == 0) LastScene = null;
+            else if (sceneMark != null) LastScene = Scene + ":" + sceneMark;
         }
 
         /// Stores the settings as they are now. The sound isn't touched.

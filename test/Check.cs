@@ -101,7 +101,7 @@ namespace DacEqSwitcher.Tests
         public override void Watch(IList<Rule> rules) { }
         public override void Look() { }
         public override int NextLook() => 0;
-        public override bool Holds(Condition c) => True.Contains(c.Value as string ?? c.Type) != c.Not;
+        public override bool Holds(Condition c, IList<Condition> with) => True.Contains(c.Value as string ?? c.Type) != c.Not;
         public override void Dispose() { }
     }
 
@@ -110,6 +110,7 @@ namespace DacEqSwitcher.Tests
         public int Rate = 48000, SlowMs, Volume = 80;
         public readonly FakeListener Music = new FakeListener();
         public override Listener Listen() => Music;
+        public override bool Plays(string model) => Music.Playing;
         public bool Muted;
         public override int SampleRate(string model) { System.Threading.Thread.Sleep(SlowMs); return Rate; }
         public override bool? MicMuted(string model) => Muted;

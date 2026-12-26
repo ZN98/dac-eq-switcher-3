@@ -13,6 +13,7 @@ namespace DacEqSwitcher
     {
         const int ProgramsMs = 3000;    // Windows doesn't tell ordinary programs when another one starts or ends
         const int AwayMs = 1000;        // while waiting for the user to come back
+        const int BusyMs = 30000;       // while nobody uses the keyboard or mouse, but something plays
 
         HashSet<string> open = new HashSet<string>();
         string front = "";
@@ -24,6 +25,10 @@ namespace DacEqSwitcher
 
         /// Another program came to the front.
         public event Action Changed;
+
+        /// Whether the DAC plays something now.
+        public Func<bool> Playing = () => false;
+        int playedAt = Environment.TickCount;
 
         public Surroundings() => onFront = (a, b, c, d, e, f, g) => Changed?.Invoke();
 
@@ -52,6 +57,7 @@ namespace DacEqSwitcher
         {
             if (usesOpen) open = OpenPrograms();
             if (usesFront || usesFull) LookAtFront();
+            if (usesIdle && idleMinutes.Min() * 60000.0 - UntouchedMs() < BusyMs && (Playing() || ShowsVideo())) playedAt = Environment.TickCount;
         }
 
         /// How long until something could change without Windows saying so, in milliseconds. 0: never.
@@ -62,13 +68,13 @@ namespace DacEqSwitcher
             if (usesTime) waits.Add(60000 - DateTime.Now.TimeOfDay.TotalMilliseconds % 60000 + 20);   // rules use whole minutes
             if (usesIdle)
             {
-                double idle = IdleMs();
-                waits.AddRange(idleMinutes.Select(m => idle > m * 60000.0 ? AwayMs : m * 60000.0 - idle + 20));
+                double idle = IdleMs(), untouched = UntouchedMs();
+                waits.AddRange(idleMinutes.Select(m => idle > m * 60000.0 ? AwayMs : Math.Min(untouched > m * 60000.0 ? BusyMs : double.MaxValue, m * 60000.0 - idle + 20)));
             }
             return waits.Count == 0 ? 0 : (int)Math.Max(1, waits.Min());
         }
 
-        public virtual bool Holds(Condition c)
+        public virtual bool Holds(Condition c, IList<Condition> with)
         {
             switch (c.Type)
             {
@@ -77,16 +83,29 @@ namespace DacEqSwitcher
                 case "full": return fullScreen != c.Not;
                 case "lock": return locked != c.Not;
                 case "idle": return IdleMs() > c.Number * 60000.0 != c.Not;
-                case "day": return (c.Number >> ((int)DateTime.Now.DayOfWeek + 6) % 7 & 1) == 1 != c.Not;
+                case "day": return OnDay(c.Number, with.FirstOrDefault(o => o.Type == "time" && !o.Not)?.Value as List<object>, DateTime.Now) != c.Not;
                 case "time": return During(c.Value as List<object>, DateTime.Now.TimeOfDay) != c.Not;
                 default: return false;
             }
         }
 
+        /// days: one bit each from Monday. After midnight a time over midnight still belongs to the day it began on.
+        public static bool OnDay(int days, List<object> span, DateTime now)
+        {
+            if (Span(span, out var from, out var to) && from > to && now.TimeOfDay < to) now = now.AddDays(-1);
+            return (days >> ((int)now.DayOfWeek + 6) % 7 & 1) == 1;
+        }
+
+        static bool Span(List<object> span, out TimeSpan from, out TimeSpan to)
+        {
+            from = to = TimeSpan.Zero;
+            return span != null && span.Count == 2 && TimeSpan.TryParse(span[0] as string, out from) && TimeSpan.TryParse(span[1] as string, out to);
+        }
+
         /// From the first time up to the second, over midnight if the second is earlier.
         public static bool During(List<object> span, TimeSpan now)
         {
-            if (span == null || span.Count != 2 || !TimeSpan.TryParse(span[0] as string, out var from) || !TimeSpan.TryParse(span[1] as string, out var to)) return false;
+            if (!Span(span, out var from, out var to)) return false;
             return from <= to ? now >= from && now < to : now >= from || now < to;
         }
 
@@ -132,7 +151,13 @@ namespace DacEqSwitcher
             return names;
         }
 
-        static double IdleMs()
+        /// How long the PC wasn't used. Someone who watches a film or listens to music doesn't touch it, but does use it.
+        double IdleMs() => Math.Min(UntouchedMs(), unchecked((uint)(Environment.TickCount - playedAt)));
+
+        /// Whether a program keeps the screen on, as players do.
+        static bool ShowsVideo() => CallNtPowerInformation(ExecutionState, IntPtr.Zero, 0, out int state, 4) == 0 && (state & DisplayRequired) != 0;
+
+        static double UntouchedMs()
         {
             var info = new LastInput { Size = Marshal.SizeOf(typeof(LastInput)) };
             return GetLastInputInfo(ref info) ? unchecked((uint)Environment.TickCount - info.Time) : 0;
@@ -146,7 +171,7 @@ namespace DacEqSwitcher
 
         // -------------------------------------------------------------- Windows --
         const uint EventForeground = 3, OutOfContext = 0, SnapProcess = 2, NearestMonitor = 2;
-        const int QueryLimited = 0x1000;
+        const int QueryLimited = 0x1000, ExecutionState = 16, DisplayRequired = 2;
 
         delegate void WinEventProc(IntPtr hook, uint e, IntPtr window, int obj, int child, uint thread, uint time);
 
@@ -173,6 +198,7 @@ namespace DacEqSwitcher
         [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
         [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput info);
+        [DllImport("powrprof.dll")] static extern int CallNtPowerInformation(int what, IntPtr input, int inputSize, out int output, int outputSize);
         [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int access, bool inherit, int process);
         [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int length);

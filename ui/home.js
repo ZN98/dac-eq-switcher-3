@@ -3,7 +3,7 @@
 import { $, $$, esc, fill, press } from './dom.js';
 import { FREQUENCIES, plot } from './graph.js';
 import { call, send } from './host.js';
-import { NO_EQ, LINE, OPTICAL, PHONES, S, hasMic, idle, inputs, isDx1, outputKey, outputs, singleOutputs } from './state.js';
+import { NO_EQ, LINE, OPTICAL, PHONES, S, eqWorks, hasMic, idle, inputs, isDx1, outputKey, outputs, singleOutputs } from './state.js';
 import { showSpectrum } from './spectrum.js';
 import { setOutputs, setVolume, step } from './volume.js';
 
@@ -11,14 +11,14 @@ import { setOutputs, setVolume, step } from './volume.js';
 let drawn;
 
 async function drawGraph() {
-  const wanted = JSON.stringify([S.eq, S.eqOn, S.eqVersion, S.localPeq]);
+  const wanted = JSON.stringify([S.eq, S.eqOn, S.eqVersion, S.localPeq, eqWorks()]);
   if (wanted === drawn) return;
   drawn = wanted;
   const uses = !S.localPeq && S.eq !== NO_EQ;
   const curves = uses ? await call('eq.curves', { at: FREQUENCIES }) : null;
   if (wanted !== drawn) return; // it changed again meanwhile
   $('#cant').hidden = !uses || !!curves;
-  plot($('#graph'), curves, { off: !S.eqOn || !uses, bare: S.localPeq || (uses && !curves) });
+  plot($('#graph'), curves, { off: !S.eqOn || !eqWorks(), bare: S.localPeq || (uses && !curves) });
 }
 
 /* ---- volume dial: a tick for every dB ---- */
@@ -34,7 +34,8 @@ function buildTicks() {
   $('svg', dial).innerHTML = Array.from({ length: TICKS }, (_, i) => {
     const angle = ((-SWEEP / 2 + (SWEEP * i) / (TICKS - 1)) * Math.PI) / 180;
     const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
-    const line = (inner, extra) => `<line x1="${130 + 126 * sin}" y1="${130 - 126 * cos}" x2="${130 + inner * sin}" y2="${130 - inner * cos}"${extra}/>`;
+    const line = (inner, extra) =>
+      `<line x1="${130 + 126 * sin}" y1="${130 - 126 * cos}" x2="${130 + inner * sin}" y2="${130 - inner * cos}"${extra}/>`;
     return line(114, '') + line(105, ' class="at" visibility="hidden"');
   }).join('');
 }
@@ -135,7 +136,8 @@ const choices = (list, chosen) =>
   list.map(([value, name]) => `<option value="${esc(value)}"${value === chosen ? ' selected' : ''}>${esc(name)}</option>`).join('');
 
 /** Round buttons side by side: [value, short name, name]. */
-const rounds = (list) => list.map(([value, short, name]) => `<button class="round" data-v="${value}" aria-label="${name}">${short}</button>`).join('');
+const rounds = (list) =>
+  list.map(([value, short, name]) => `<button class="round" data-v="${value}" aria-label="${name}">${short}</button>`).join('');
 const pressOne = (group, value) => $$('button', group).forEach((button) => press(button, +button.dataset.v === value));
 
 const INPUTS = { USB: 'USB', Optical: 'OPT', Coaxial: 'COAX', Bluetooth: 'BT' };
@@ -177,7 +179,7 @@ export function render() {
   );
   $('#eqPick').value = S.eq;
   $('#eqPick').disabled = S.localPeq;
-  $('#eqNow').classList.toggle('off', !S.eqOn);
+  $('#eqNow').classList.toggle('off', !S.eqOn || !eqWorks());
   $('#meter').classList.toggle('dim', !v.meters);
   drawGraph();
 
@@ -185,7 +187,8 @@ export function render() {
   controls.inert = !dac.on;
   controls.classList.toggle('dim', !dac.on);
   press($('#power'), !!v.power);
-  press($('#eqOn'), S.eqOn);
+  press($('#eqOn'), S.eqOn && eqWorks());
+  $('#eqOn').disabled = !eqWorks();
   showMuted($('#mute'), !!v.mute, 'speaker', 'muted');
   showMuted($('#mic'), !!S.micMute, 'microphone', 'nomicrophone');
   $('#mic').disabled = !hasMic();

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -15,7 +14,8 @@ namespace DacEqSwitcher
         public static string DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DAC EQ Switcher 3");
         public static string ExePath => Assembly.GetEntryAssembly().Location;
 
-        const int DayMs = 24 * 60 * 60 * 1000, FirstUpdateCheckMs = 60000, LookMs = 1000;
+        const int DayMs = 24 * 60 * 60 * 1000, FirstUpdateCheckMs = 60000, LookMs = 1000,
+                  MicMs = 3000;   // Windows doesn't tell when its microphone is changed
         static readonly int[] apoCheckMs = { 2000, 8000 };   // after a device change Windows takes a moment to set up a playback device
 
         readonly RuleEngine engine;
@@ -31,7 +31,8 @@ namespace DacEqSwitcher
         double dacRate;
         int looked;
         bool dacChanging;          // the rules are checked because of the DAC, not the PC
-        double fixedMask = 1, fixedLink;   // to go back to after fixed 0 dB
+        double? fixedMask;         // to go back to after fixed 0 dB, if it was turned on here
+        double fixedLink;
 
         public Settings Settings { get; }
         public EqStore Eqs { get; }
@@ -59,11 +60,11 @@ namespace DacEqSwitcher
         public IList<Rule> LiveRules => engine.Live;
         public bool RuleHoldsEq => engine.HoldsEq;
         public bool Overridden(Rule rule, string type) => engine.Overridden(rule, type);
-        public double? VolumeLimit => engine.VolumeLimit;
 
-        /// The DAC seen last, also while it isn't connected.
         /// What plays on the DAC, for the graph.
         public Listener Listener { get; }
+
+        /// The DAC seen last, also while it isn't connected.
         public string ModelName => Dac.Model?.Name ?? Settings.Model;
 
         /// Anything that the window or the tray icon shows.
@@ -90,6 +91,7 @@ namespace DacEqSwitcher
             Apo = apo;
             this.around = around;
             this.audio = audio;
+            around.Playing = () => audio.Plays(ModelName);
             Listener = audio.Listen();
             engine = new RuleEngine(this);
             Eq = Settings.DefaultEq;
@@ -97,6 +99,7 @@ namespace DacEqSwitcher
             updateCheck = new Later(CheckForUpdate);
             apoCheck = new Later(OnApoCheck);
             Dac = new DacControl(open, SynchronizationContext.Current);
+            Dac.LastScene = Settings.LastScene;
             Dac.Changed += OnDacChanged;
             around.Changed += RunRules;
             around.Watch(Settings.Rules);
@@ -115,10 +118,12 @@ namespace DacEqSwitcher
         /// Whether the user wants to hear about this. forced: the rule or hotkey notifies whatever Settings say.
         bool Wants(string kind, bool forced = false) => forced || Settings.Notify && Settings.NotifyAbout.Contains(kind);
 
-        void NotifyRules(string what, List<Rule> rules)
+        /// True if there was something to tell.
+        bool NotifyRules(string what, List<Rule> rules)
         {
             var names = rules.Where(r => Wants(Notices.Rules, r.Notify)).Select(r => r.Name).ToList();
             if (names.Count > 0) Notice?.Invoke("Rule " + what + ": " + string.Join(", ", names), UsesPeq ? "Local PEQ: " + (EqOn ? "EQ" + Dac.State["peq"] : "off") : "EQ: " + (EqOn ? Eq : "off"));
+            return names.Count > 0;
         }
 
         void NotifyHotkey(Hotkey h)
@@ -129,7 +134,7 @@ namespace DacEqSwitcher
         /// Tells once that Equalizer APO doesn't work, until it did again or something else is wrong.
         void NotifyApo()
         {
-            if (apoTold == ApoState) return;
+            if (UsesPeq || apoTold == ApoState) return;
             apoTold = ApoState;
             if (ApoState != EqualizerApo.State.Ready && Wants(Notices.Apo)) Notice?.Invoke("Equalizer APO isn't working", Notices.Describe(ApoState));
         }
@@ -148,6 +153,8 @@ namespace DacEqSwitcher
                     Settings.Save();
                 }
             }
+            if (Dac.Known && Settings.LastScene != Dac.LastScene) { Settings.LastScene = Dac.LastScene; Settings.Save(); }
+            if (byDac && Dac.State["fixed"] == 0) fixedMask = null;
             FollowPeq();
             dacChanging = true;
             RunRules();
@@ -167,7 +174,7 @@ namespace DacEqSwitcher
             if (Dac.Known)
             {
                 // turning the knob gets here many times a second; the PC doesn't have to be looked at each time
-                if (Environment.TickCount - looked > LookMs || !dacChanging) 
+                if (Environment.TickCount - looked > LookMs || !dacChanging)
                 {
                     around.Look();
                     if (Waits("micMute", "micVol")) LookAtMic();
@@ -175,11 +182,12 @@ namespace DacEqSwitcher
                 }
                 var before = engine.Live;
                 var started = engine.Run(Settings.Rules);
-                Dac.Ceiling = engine.VolumeLimit;
                 if (started.Count > 0) Log.Write("Rule: " + string.Join(", ", started));
-                NotifyRules("ended", before.Where(r => !engine.Live.Contains(r) && Settings.Rules.Contains(r)).ToList());
-                NotifyRules("started", engine.Live.Where(r => !before.Contains(r)).ToList());
+                // when one takes over from another, only the new one is worth a notification
+                if (!NotifyRules("started", engine.Live.Where(r => !before.Contains(r)).ToList()))
+                    NotifyRules("ended", before.Where(r => !engine.Live.Contains(r) && Settings.Rules.Contains(r)).ToList());
                 int next = around.NextLook();
+                if (!DacHasMic && Waits("micMute", "micVol")) next = next > 0 ? Math.Min(next, MicMs) : MicMs;
                 if (next > 0) look.Start(next); else look.Stop();
                 ApplyEq();
             }
@@ -205,11 +213,12 @@ namespace DacEqSwitcher
             RunRules();
         }
 
-        public bool Holds(Condition c)
+        public bool Holds(Condition c, IList<Condition> with)
         {
-            if (Surroundings.Knows(c.Type)) return around.Holds(c);
+            if (Surroundings.Knows(c.Type)) return around.Holds(c, with);
             object now = c.Type == "micMute" ? (MicMuted == null ? null : (object)(MicMuted == true ? 1.0 : 0.0)) : c.Type == "micVol" ? (double?)MicVolume : Get(c.Type == "out" ? "outs" : c.Type);
             if (now == null) return false;
+            if (c.Includes) return Dac.Model.Kind == "dx1" && ((int)(double)now & c.Number) == c.Number != c.Not;
             bool level = c.Type == "vol" || c.Type == "optVol" || c.Type == "micVol";
             return (level ? (double)now > (double)c.Value : now.Equals(c.Value)) != c.Not;
         }
@@ -225,7 +234,7 @@ namespace DacEqSwitcher
                 case "vol": return Dac.Volume;
                 case "micMute": LookAtMic(); return MicMuted == true ? 1.0 : 0.0;
                 case "micVol": LookAtMic(); return (double?)MicVolume;
-                case "eqOn": return EqOn ? 1.0 : 0.0;
+                case "eqOn": return EqOn && (UsesPeq || Eq != Settings.NoEq) ? 1.0 : 0.0;
                 case "scene": return (double)Dac.Scene;
                 default: return Dac.State.Has(type) ? (object)Dac.State[type] : null;
             }
@@ -238,13 +247,25 @@ namespace DacEqSwitcher
             {
                 case "eq": solo = null; Eq = Eqs.Exists((string)value) ? (string)value : Settings.NoEq; break;
                 case "eqDefault": Settings.DefaultEq = (string)value; Settings.Save(); break;
-                case "outs": Dac.Set(OutputKey, (double)value); break;
-                case "peq": if (UsesPeq) Dac.Set("peq", (double)value); break;
+                case "outs": if (CanPlay((double)value)) Dac.Set(OutputKey, (double)value, true); break;
+                case "peq": if (UsesPeq) Dac.Set("peq", (double)value, true); break;
+                case "optVol": if (Dac.State.Has(type)) Dac.Set(Linked(ref value), (double)value, true); break;
                 case "vol": Dac.FadeVolume(DacControl.Step((double)value)); break;
                 case "micMute": MuteMic((double)value == 1); break;
                 case "micVol": SetMicVolume((double)value); break;
-                default: if (Dac.State.Has(type)) Dac.Set(type, (double)value); break;   // not every model has everything
+                default: if (Dac.State.Has(type)) Dac.Set(type, (double)value, true); break;   // not every model has everything
             }
+        }
+
+        /// Fixed 0 dB leaves out headphones. The DAC would turn line out on instead, at full volume.
+        bool CanPlay(double outputs) => Dac.State["fixed"] == 0 || ((int)outputs & 2) == 0;
+
+        /// Linked volumes move together, and the DAC takes the one of line out and headphones. Returns which one to set, and to what.
+        string Linked(ref object optical)
+        {
+            if (Dac.State["link"] == 0) return "optVol";
+            optical = DacControl.Step((double)optical + Dac.State["vol"] - Dac.State["optVol"]);
+            return "vol";
         }
 
         // ----------------------------------------------------------- microphone --
@@ -295,12 +316,12 @@ namespace DacEqSwitcher
         {
             switch (type)
             {
-                case "eq": PickEq((string)value); break;
+                case "eq": if (!UsesPeq) PickEq((string)value); break;
                 case "eqOn": SetEqOn((double)value == 1); break;
                 case "micMute": MuteMic((double)value == 1); break;
                 case "micVol": SetMicVolume((double)value); break;
                 case "scene": Dac.RecallScene((int)(double)value); break;
-                case "outs": if (Dac.Known) SetDac(OutputKey, (double)value); break;
+                case "outs": if (Dac.Known && CanPlay((double)value)) SetDac(OutputKey, (double)value); break;
                 case "peq": if (UsesPeq) SetDac("peq", (double)value); break;
                 case "vol":
                 case "optVol": if (Dac.State["fixed"] == 0) SetDac(type, (double)value); break;
@@ -339,22 +360,31 @@ namespace DacEqSwitcher
         /// Changes a DAC setting from the window.
         public void SetDac(string key, double value)
         {
-            if (key == "optVol" && Dac.State["link"] == 1)   // the two move together, and the DAC takes the other one
+            if (key == "optVol")
             {
-                key = "vol";
-                value += Dac.State["vol"] - Dac.State["optVol"];
+                object optical = value;
+                key = Linked(ref optical);
+                value = (double)optical;
             }
-            if (key == "vol")
-            {
-                engine.VolumeChanged();
-                value = DacControl.Step(Math.Min(value, engine.VolumeLimit ?? 0));
-            }
-            if (key == "fixed" && engine.VolumeLimit != null) return;
+            if (key == "vol") value = DacControl.Step(value);
             if (key == "fixed" && value == 1) { fixedMask = Dac.State["mask"]; fixedLink = Dac.State["link"]; }
             Dac.Set(key, value);
-            if (key != "fixed" || value == 1) return;
-            Dac.Set("mask", fixedMask);
+            if (key != "fixed" || value == 1 || fixedMask == null) return;
+            Dac.Set("mask", fixedMask.Value);
             Dac.Set("link", fixedLink);
+            fixedMask = null;
+        }
+
+        /// Rests: no rules, no hotkeys and no connection to the DAC. The sound stays as it is.
+        public bool Paused
+        {
+            get => Dac.Paused;
+            set
+            {
+                Dac.Paused = value;
+                Hotkeys.Paused = value;
+                Changed?.Invoke();
+            }
         }
 
         /// Picks an EQ. It stays the one to use when no rule sets another; while a rule does, it lasts until that rule ends.
@@ -403,15 +433,25 @@ namespace DacEqSwitcher
             Settings.LocalPeq = local;
             Settings.Save();
             if (UsesPeq) { solo = null; ApplyEq(); }   // first the one off, then the other on
+            peqWaits = UsesPeq && !Dac.Known;
             if (HasPeq) Dac.Set("peq", local ? Settings.LastPeq : 0);
             appliedOnce = true;
             ApplyEq();
+            engine.Again("peq");
             RunRules();
+            CheckApo();
         }
+
+        bool peqWaits;             // it was chosen while the DAC wasn't there
 
         /// Its own knob and scenes can turn it on too.
         void FollowPeq()
         {
+            if (peqWaits && Dac.Known && Dac.State.Has("peq"))
+            {
+                peqWaits = false;
+                if (UsesPeq) Dac.Set("peq", Settings.LastPeq);
+            }
             int peq = (int)Dac.State["peq"];
             if (!Dac.Known || peq == 0) return;
             if (!UsesPeq) Dac.Set("peq", 0);
@@ -527,7 +567,13 @@ namespace DacEqSwitcher
         public void DeleteEq(string name)
         {
             Eqs.Delete(name);
+            foreach (var rule in Settings.Rules.Where(r => r.UsesEq(name)))   // without it they would do something else
+            {
+                rule.RenameEq(name, "");
+                rule.On = false;
+            }
             Replace(name, Settings.NoEq);
+            around.Watch(Settings.Rules);
             RunRules();
             Apo.Forget(name);
         }
@@ -535,7 +581,6 @@ namespace DacEqSwitcher
         /// Rules and settings that use an EQ use another one from now on.
         void Replace(string from, string to)
         {
-            foreach (var a in Settings.Rules.SelectMany(r => r.Do).Where(a => a.Type == "eq" && from.Equals(a.Value))) a.Value = to;
             foreach (var rule in Settings.Rules) rule.RenameEq(from, to);
             engine.RenameEq(from, to);
             string now = Eqs.Exists(to) ? to : null;
@@ -620,7 +665,7 @@ namespace DacEqSwitcher
                 if (setup != null && setup != Settings.ApoSetup) { Settings.ApoSetup = setup; Settings.Save(); }
             }
             // only a DAC that had Equalizer APO before gets it back by itself
-            if (ApoState == EqualizerApo.State.NotOnDac && Settings.RepairApo && Settings.ApoSetup != null && !repairTried)
+            if (ApoState == EqualizerApo.State.NotOnDac && !UsesPeq && Settings.RepairApo && Settings.ApoSetup != null && !repairTried)
             {
                 repairTried = true;
                 RepairApo();
@@ -669,11 +714,11 @@ namespace DacEqSwitcher
             updateCheck.Start(DayMs);
             if (Updater.Available == null) return;
             string version = Updater.Name(Updater.Available);
-            if (Settings.ToldVersion != version)
+            if (Settings.ToldVersion != version && Wants(Notices.Update))
             {
                 Settings.ToldVersion = version;
                 Settings.Save();
-                if (Wants(Notices.Update)) Notice?.Invoke(Program.Name + " " + version, "An update is available in Settings");
+                Notice?.Invoke(Program.Name + " " + version, "An update is available in Settings");
             }
             Changed?.Invoke();
         }

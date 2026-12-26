@@ -78,14 +78,19 @@ namespace DacEqSwitcher
         /// Whether there is sound, without opening anything.
         protected virtual bool Plays(string name)
         {
+            float peak = Peak(name, out int result);
+            if (peak < 0) { if (result == 0) Failed("no device"); else Did("meter", result); }
+            else if (peak == 0 && !heardAny) Failed("Windows plays nothing on it");
+            return peak > 0;
+        }
+
+        /// How loud it is now, 0 to 1. Below 0 if Windows can't tell; result says why, or is 0 if the device isn't there.
+        public static float Peak(string name, out int result)
+        {
+            result = 0;
             var meter = AudioDevices.Open<IAudioMeterInformation>(name);
-            if (meter == null) { Failed("no device"); return false; }
-            try
-            {
-                if (!Did("meter", meter.GetPeakValue(out float peak))) return false;
-                if (peak == 0 && !heardAny) Failed("Windows plays nothing on it");
-                return peak > 0;
-            }
+            if (meter == null) return -1;
+            try { return (result = meter.GetPeakValue(out float peak)) == 0 ? peak : -1; }
             finally { Marshal.ReleaseComObject(meter); }
         }
 

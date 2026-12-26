@@ -88,7 +88,9 @@ namespace DacEqSwitcher
             var list = Among ?? target.Among(Type);
             if (list.Count == 0) return;
             int at = list.IndexOf(now);
-            target.Change(Type, list[at < 0 ? (by > 0 ? 0 : list.Count - 1) : (at + by + list.Count) % list.Count]);
+            if (at < 0) at = by > 0 ? -1 : list.Count;
+            // some can't be set now, such as headphones with fixed 0 dB
+            for (int i = 1; i <= list.Count && now.Equals(target.Get(Type)); i++) target.Change(Type, list[(at + i * by % list.Count + 2 * list.Count) % list.Count]);
         }
     }
 }

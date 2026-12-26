@@ -28,6 +28,9 @@ namespace DacEqSwitcher
 
         public virtual Listener Listen() => new Listener();
 
+        /// Whether there is sound on it now.
+        public virtual bool Plays(string model) => Listener.Peak(model, out _) > 0;
+
         /// Whether its microphone is muted, or null if the DAC has none in Windows.
         public virtual bool? MicMuted(string model) => WithMic<bool?>(model, null, v => v.GetMute(out bool muted) == 0 ? muted : (bool?)null);
 

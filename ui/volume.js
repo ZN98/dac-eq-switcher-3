@@ -21,9 +21,9 @@ export function setOutputs(mask) {
 const CATCH_UP_MS = 300;
 const set = {}; // by setting: { value, said: what the app said meanwhile, timer }
 
-/** Sets a volume, or as much as a rule's limit allows. Returns what it is now. */
+/** Sets a volume. Returns what it is now. */
 export function setVolume(key, db) {
-  const value = Math.min(snap(db), key === 'vol' ? (S.cap ?? 0) : 0);
+  const value = snap(db);
   send('set', { key, value });
   const said = set[key]?.said ?? S.v[key];
   clearTimeout(set[key]?.timer);

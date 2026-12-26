@@ -75,7 +75,7 @@ namespace DacEqSwitcher
                 menu.MenuItems.Add(line);
             }
             if (quick.Count > 0) Add("-", null);
-            Add("Pause", () => { app.Dac.Paused = !app.Dac.Paused; Refresh(); }, app.Dac.Paused);
+            Add("Pause rules, hotkeys and DAC control", () => app.Paused = !app.Paused, app.Paused);
             Add("Exit", ExitThread);
         }
 
@@ -86,7 +86,10 @@ namespace DacEqSwitcher
 
         string Status => (app.Dac.Paused ? "Paused" : app.Dac.Connected ? app.ModelName : app.Dac.Problem ?? "DAC not connected") + ": " + (!app.EqOn ? "EQ off" : app.UsesPeq ? "Local PEQ, EQ" + app.Settings.LastPeq : app.Eq);
 
-        void ToggleEq() => app.SetEqOn(!app.EqOn);
+        void ToggleEq()
+        {
+            if (app.UsesPeq || app.Eq != Settings.NoEq) app.SetEqOn(!app.EqOn);   // otherwise nothing would show that it's off
+        }
 
         async void Update()
         {

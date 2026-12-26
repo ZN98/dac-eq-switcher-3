@@ -43,7 +43,10 @@ function place(element, opener) {
   if (section) {
     // in line with the column it adds to
     const column = section.getBoundingClientRect();
-    const [from, to] = [column.left + parseFloat(getComputedStyle(section).paddingLeft), column.right - parseFloat(getComputedStyle(section).paddingRight)];
+    const [from, to] = [
+      column.left + parseFloat(getComputedStyle(section).paddingLeft),
+      column.right - parseFloat(getComputedStyle(section).paddingRight),
+    ];
     x = section.matches('[data-list=do]') ? to - width : from;
     y = Math.min(y, lowest);
   } else {
@@ -109,8 +112,7 @@ export function menu(opener, list, current, advanced = []) {
     '</div>';
   const columnsHtml = (all) => `<div class="columns">${all.map((column) => `<div>${column.map(groupHtml).join('')}</div>`).join('')}</div>`;
   element.innerHTML =
-    columnsHtml(columns) +
-    (advanced.length ? `<details><summary>Advanced${icon('down')}</summary>${columnsHtml(advanced)}</details>` : '');
+    columnsHtml(columns) + (advanced.length ? `<details><summary>Advanced${icon('down')}</summary>${columnsHtml(advanced)}</details>` : '');
   element.classList.toggle('wide', advanced.length > 0);
   element.style.setProperty('--columns', Math.max(columns.length, advanced.length));
   element.hidden = false;
@@ -139,13 +141,15 @@ export function menu(opener, list, current, advanced = []) {
     const shown = $$('button:enabled, summary', element).filter((control) => control.checkVisibility());
     const at = shown.indexOf(document.activeElement);
     // as in every menu of Windows: arrows, Home and End, or the first letter
-    const starts = (control) => e.key.length === 1 && e.key !== ' ' && control.textContent.trim().toLowerCase().startsWith(e.key.toLowerCase());
-    const next = {
-      ArrowDown: () => shown[(at + 1) % shown.length],
-      ArrowUp: () => shown[(at - 1 + shown.length) % shown.length],
-      Home: () => shown[0],
-      End: () => shown.at(-1),
-    }[e.key] ?? (() => [...shown.slice(at + 1), ...shown.slice(0, at + 1)].find(starts));
+    const starts = (control) =>
+      e.key.length === 1 && e.key !== ' ' && control.textContent.trim().toLowerCase().startsWith(e.key.toLowerCase());
+    const next =
+      {
+        ArrowDown: () => shown[(at + 1) % shown.length],
+        ArrowUp: () => shown[(at - 1 + shown.length) % shown.length],
+        Home: () => shown[0],
+        End: () => shown.at(-1),
+      }[e.key] ?? (() => [...shown.slice(at + 1), ...shown.slice(0, at + 1)].find(starts));
     const chosen = next();
     if (!chosen) return;
     e.preventDefault();
@@ -163,16 +167,18 @@ export const deleteButton = `<button class="quiet" data-delete>${icon('bin')}Del
 
 /* A list (select) opens the app's own menu, so that every menu looks the same. */
 function openList(list) {
-  const items = [...list.options].map((option) => ({
+  const options = [...list.options].filter((option) => !option.hidden);
+  const items = options.map((option) => ({
     key: option.value,
     label: option.label,
+    disabled: option.disabled,
     act: () => {
       if (list.value === option.value) return;
       list.value = option.value;
       list.dispatchEvent(new Event('change', { bubbles: true }));
     },
   }));
-  menu(list, items, items[list.selectedIndex]);
+  menu(list, items, items[options.indexOf(list.selectedOptions[0])] ?? {});
 }
 
 const listOf = (e) => {

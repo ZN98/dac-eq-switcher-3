@@ -1,10 +1,24 @@
 /* DAC settings: everything the DAC stores, and its scenes. */
 
-import { balance, picker, row, segments, several, show, showNumber, slider, toggle, watch } from './controls.js';
+import { balance, picker, segments, several, show, showNumber, slider, toggle, watch } from './controls.js';
 import { $, $$, confirm, esc, icon, note } from './dom.js';
 import { send } from './host.js';
 import { INFO } from './info.js';
-import { DX1_OPTIONS, filters, KNOB_ACTIONS, PHONES, S, hasMic, idle, inputs, isDx1, outputs, peqs, singleOutputs } from './state.js';
+import {
+  DX1_OPTIONS,
+  filters,
+  KNOB_ACTIONS,
+  PHONES,
+  S,
+  hasMic,
+  idle,
+  idleKnob,
+  inputs,
+  isDx1,
+  outputs,
+  peqs,
+  singleOutputs,
+} from './state.js';
 import { setOutputs, setVolume } from './volume.js';
 
 const page = $('#p-dac');
@@ -139,10 +153,10 @@ export function render() {
   page.classList.toggle('dim', !dac.on);
   if (!isDx1()) return show(page, v);
   const off = Object.keys(idle).filter((key) => idle[key](v));
-  if (S.cap != null) off.push('fixed');
   if (!v.remote) off.push('arrow', 'rmute');
   if (!hasMic()) off.push('micVol');
   show(page, { ...v, micVol: S.micVol }, off);
+  for (const option of $$('[data-key=k1] option, [data-key=k2] option', page)) option.disabled = idleKnob(+option.value);
   // fixed 0 dB leaves out headphones
   $(`[data-key=mask] [data-v="${PHONES}"]`, page).disabled = !!v.fixed;
 }
@@ -163,7 +177,8 @@ function chooseCycle() {
     const ticks = names().map(
       (name, i) => `<label><input type="checkbox" value="${1 << i}"${S.v[key] & (1 << i) ? ' checked' : ''}>${esc(name)}</label>`,
     );
-    return `<fieldset class="ticks" data-cycle="${key}" aria-label="${title}"><b>${title}</b><div>${ticks.join('')}</div></fieldset>`;
+    const idles = !S.localPeq && ['cycEq', 'cycRoute'].includes(key);
+    return `<fieldset class="ticks" data-cycle="${key}" aria-label="${title}"${idles ? ' disabled' : ''}><b>${title}</b><div>${ticks.join('')}</div></fieldset>`;
   };
   dialog.innerHTML =
     `<form method="dialog" class="wide"><h2>Options to cycle through</h2>${CYCLES.map(group).join('')}` +

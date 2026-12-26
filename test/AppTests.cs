@@ -65,9 +65,9 @@ namespace DacEqSwitcher.Tests
             Settings(loop);
             VolumeAndOutputs(loop);
             Dragging(loop);
+            Leftovers(loop);
             Scenes(loop);
             Rules(loop);
-            VolumeLimit(loop);
             Hotkeys(loop);
             NewFirmware(loop);
             Balance(loop);
@@ -154,6 +154,130 @@ namespace DacEqSwitcher.Tests
                 t.App.SetDac("mask", 2);
                 Check.Same(0.0, s["link"], "nothing to link with one output");
             }
+        }
+
+        /// Things that used to go wrong or say something else than what was so.
+        static void Leftovers(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                t.Sim.TurnedOutputTo(2, 1 | 4 | 8);
+                t.Settle();
+                t.App.SetDac("fixed", 0);
+                Check.Same(5.0, t.App.Dac.State["mask"], "fixed 0 dB from before the start: off leaves the outputs as they are");
+                t.App.SetDac("mask", 7);
+                t.App.SetDac("fixed", 1);
+                t.App.SetDac("fixed", 0);
+                Check.Same(7.0, t.App.Dac.State["mask"], "turned on here: headphones come back");
+
+                var part = t.Rule("Any", "out", 2.0, "bright", 0);
+                part.When[0].Includes = true;
+                Func<bool> live = () => t.App.LiveRules.Count == 1;
+                t.App.SetRules(new List<Rule> { Rule.FromJson(part.ToJson()) });
+                Check.That(live(), "headphones are among the outputs");
+                t.App.SetDac("mask", 5);
+                Check.That(!live(), "and now they aren't");
+                t.App.SetRules(new List<Rule> { t.Rule("Only", "out", 1.0, "bright", 0) });
+                Check.That(!live(), "is: nothing else plays");
+
+                t.AddEq("Rock", 3);
+                t.AddEq("Pop", 2);
+                t.App.PickEq("Pop");
+                Check.Same(1.0, t.App.Get("eqOn"), "an EQ is on");
+                t.App.SetTrayMenu(new List<MenuEntry> { new MenuEntry { Name = "EAPO profile Rock", Do = { new QuickAction { Type = "eq", How = How.Set, Value = "Rock" } } }, new MenuEntry { Name = "Hard Rock", Do = { new QuickAction { Type = "eq", How = How.Set, Value = "Rock" } } } });
+                t.App.SetRules(new List<Rule> { t.Rule("Waits", "eq", "Rock", "bright", 0), t.Rule("Sets", "lock", 1.0, "eq", "Rock"), t.Rule("Other", "lock", 1.0, "eq", "Pop") });
+                t.App.RenameEq("Rock", "Metal");
+                Check.Same("EAPO profile Metal, Hard Rock", string.Join(", ", t.App.Settings.TrayMenu.Select(e => e.Name)), "only a name the app gave follows");
+                Check.Same("Metal Metal", t.App.Settings.Rules[0].When[0].Value + " " + t.App.Settings.Rules[1].Do[0].Value, "rules follow");
+                t.App.DeleteEq("Metal");
+                t.App.PickEq("No EQ");
+                Check.Same("False False True 0", string.Join(" ", t.App.Settings.Rules.Select(r => r.On)) + " " + t.App.LiveRules.Count, "deleted: rules with it are off");
+                Check.Same(0.0, t.App.Get("eqOn"), "no EQ isn't one that is on");
+
+                var told = new List<string>();
+                t.App.Notice += (title, text) => told.Add(title);
+                var unnamed = new List<Rule> { t.Rule(null, "lock", 1.0, "eq", "Pop"), t.Rule(null, "lock", 1.0, "eq", "Pop"), t.Rule(null, "lock", 1.0, "bright", 1) };
+                Rule.GiveNames(unnamed);
+                Check.Same("Pop, Pop (2), Rule 1", string.Join(", ", unnamed.Select(r => r.Name)), "rules from version 2 get names");
+
+                t.App.Dac.RecallScene(2);
+                t.Settle();
+                foreach (int expected in new[] { 2, 0 })
+                {
+                    t.Sim.Unplugged = true;
+                    t.App.Dac.Look();
+                    loop.Until(() => !t.App.Dac.Connected);
+                    t.Sim.Unplugged = false;
+                    if (expected == 0) t.Sim.TurnedTo(0x7300, 6);   // changed meanwhile
+                    t.App.Dac.Look();
+                    loop.Until(() => t.App.Dac.Known);
+                    t.Settle();
+                    Check.Same(expected, t.App.Dac.Scene, "the scene is known again if nothing changed");
+                }
+            }
+            using (var t = new TestApp(loop))
+            {
+                t.App.SetRules(new List<Rule> { t.Rule("Away", "lock", 1.0, "peq", 2) });
+                t.Around.True.Add("lock");
+                t.App.RunRules();
+                t.App.UsePeq(true);
+                t.Settle();
+                Check.Same(2u, t.Sim.Peq, "a rule that runs already sets its PEQ as soon as that is used");
+            }
+            using (var t = new TestApp(loop))
+            {
+                t.App.SetRules(new List<Rule> { t.Rule("Loud", "scene", 2.0, "gain", 1, "filter", 6) });
+                t.App.Dac.RecallScene(2);
+                t.Settle();
+                Check.Same("1 2 1 6", t.App.LiveRules.Count + " " + t.App.Dac.Scene + " " + t.App.Dac.State["gain"] + " " + t.App.Dac.State["filter"], "a rule that waits for a scene doesn't end itself");
+                t.App.SetDac("filter", 3);
+                Check.Same("0 0", t.App.LiveRules.Count + " " + t.App.Dac.Scene, "a change by hand still ends the scene");
+                t.App.SetRules(new List<Rule>());
+
+                t.App.SetDac("mask", 4);
+                t.App.SetDac("fixed", 1);
+                t.App.Change("outs", 2.0);
+                t.App.Set("outs", 6.0);
+                Check.Same(4.0, t.App.Dac.State["mask"], "with fixed 0 dB nothing turns on line out in place of headphones");
+                new QuickAction { Type = "outs", How = How.Next, Among = new List<object> { 4.0, 2.0, 5.0 } }.Run(t.App);
+                Check.Same(5.0, t.App.Dac.State["mask"], "stepping goes on to the next one that can be set");
+                t.App.SetDac("fixed", 0);
+                t.App.SetDac("mask", 5);
+                t.App.SetDac("link", 1);
+                double apart = t.App.Dac.State["vol"] - t.App.Dac.State["optVol"];
+                t.App.Set("optVol", -50.0);
+                t.Settle();
+                Check.Same("-50 " + apart, t.App.Dac.State["optVol"] + " " + (t.App.Dac.State["vol"] - t.App.Dac.State["optVol"]), "a rule moves linked volumes together");
+                Check.Near(-50, t.Sim.Decibels(6), 0.01, "on the DAC too");
+
+                t.App.PickEq("No EQ");
+                t.AddEq("Rock", 3);
+                t.Sim.Unplugged = true;
+                t.App.Dac.Look();
+                loop.Until(() => !t.App.Dac.Connected);
+                t.App.UsePeq(true);
+                t.App.Change("eq", "Rock");
+                Check.Same("No EQ", t.App.Settings.DefaultEq, "a hotkey doesn't change the profile while it isn't used");
+                t.Sim.Unplugged = false;
+                t.App.Dac.Look();
+                loop.Until(() => t.App.Dac.Known);
+                t.Settle();
+                Check.Same(1u, t.Sim.Peq, "Local PEQ chosen without the DAC turns on when it is there");
+            }
+            if (System.Environment.OSVersion.Platform == System.PlatformID.Win32NT)
+                using (var real = new Surroundings())
+                {
+                    var idle = new Condition { Type = "idle", Value = 1.0 };
+                    real.Playing = () => true;
+                    real.Watch(new List<Rule> { new Rule { Name = "Away", When = { idle } } });
+                    real.Look();
+                    Check.That(real.NextLook() > 0 && !real.Holds(idle, new[] { idle }), "being away can be asked for, and playing counts as using the PC");
+                }
+            var night = new List<object> { "22:00", "07:00" };
+            var saturday = new DateTime(2026, 12, 26);
+            const int Friday = 1 << 4;
+            Check.Same("True False True", string.Join(" ", Surroundings.OnDay(Friday, night, saturday.AddHours(3)), Surroundings.OnDay(Friday, night, saturday.AddHours(8)), Surroundings.OnDay(Friday, night, saturday.AddHours(-1))), "a night belongs to the day it began on");
+            Check.That(!Surroundings.OnDay(Friday, null, saturday.AddHours(3)), "without a time it is the day itself");
         }
 
         /// A volume that is dragged goes to where it is let go, also if the DAC is still busy with where it was before.
@@ -252,7 +376,7 @@ namespace DacEqSwitcher.Tests
                 t.App.RenameEq("Headphones", "HD 600");
                 Check.Same("HD 600 HD 600", t.App.Settings.Rules[0].Do[0].Value + " " + t.App.Eq, "rules follow a renamed EQ");
                 t.App.DeleteEq("HD 600");
-                Check.Same("No EQ No EQ", t.App.Settings.Rules[0].Do[0].Value + " " + t.App.Eq, "and a deleted one");
+                Check.Same(" No EQ False", t.App.Settings.Rules[0].Do[0].Value + " " + t.App.Eq + " " + t.App.Settings.Rules[0].On, "and are off without it");
 
                 t.App.SetRules(new List<Rule> { t.Rule("All sorts", "lock", 1.0, "k1", 3, "off", 0, "standby", 2, "target", 1, "link", 1, "outs", 5) });
                 string before = string.Join(" ", new[] { "k1", "off", "standby", "target", "link", "mask" }.Select(k => t.App.Dac.State[k]));
@@ -356,11 +480,14 @@ namespace DacEqSwitcher.Tests
                 loop.For(100);
                 Check.Same(before.Replace("-31", "-45"), dac.State["mute"] + " " + dac.State["vol"] + " " + t.App.Eq, "let go: back, except what was changed meanwhile");
 
-                t.App.SetRules(new List<Rule> { t.Rule("Limit", "out", 2.0, "cap", -40) });
-                assign(0, F13, new[] { Act("vol", How.Set, -20) });
-                t.Keyboard.Press(0, F13);
-                Check.Same(-40.0, dac.State["vol"], "a rule's volume limit holds");
-                t.App.SetRules(new List<Rule>());
+                t.App.Paused = true;
+                Check.Same(0, t.Keyboard.Count, "paused: no hotkeys");
+                t.App.Hotkeys.Recording = true;
+                t.App.Hotkeys.Recording = false;
+                Check.Same(0, t.Keyboard.Count, "also not after choosing keys");
+                t.App.Paused = false;
+                Check.That(t.Keyboard.Count > 0 && loop.Until(() => dac.Known), "and back");
+                t.Settle();
 
                 Check.Same(null, t.App.Hotkeys.Problem(new Hotkey { Key = F13 }, new Hotkey[0]), "its own key");
                 Check.Same("Add Ctrl, Alt or Win", t.App.Hotkeys.Problem(new Hotkey { Key = A, Modifiers = Keys.Shift }, new Hotkey[0]), "a letter is for typing");
@@ -538,7 +665,7 @@ namespace DacEqSwitcher.Tests
                 wait("scene", 2.0);
                 t.App.Dac.RecallScene(2);
                 Check.That(loop.Until(live), "a scene");
-                Check.That(Rule.FromJson((Obj)Json.Parse(Json.Write(t.Rule("A", "cap", -20.0, "bright", 0).ToJson()))) == null, "but not for a volume limit");
+                Check.That(Rule.FromJson((Obj)Json.Parse(Json.Write(t.Rule("A", "cap", -20.0, "bright", 0).ToJson()))) == null, "but not for the volume limit there was until 3.0.4");
             }
         }
 
@@ -574,6 +701,12 @@ namespace DacEqSwitcher.Tests
                 foreach (var a in Notices.All) t.App.NotifyAbout(a.Key, true);
                 lockPc(true);
                 Check.Same("Rule started: Away / EQ: No EQ", news(), "a rule starts");
+                t.App.SetRules(new List<Rule> { t.App.Settings.Rules[0], new Rule { Name = "Back", When = { new Condition { Type = "lock", Not = true, Value = 1.0 } }, Do = { new RuleAction { Type = "bright", Value = 2.0 } } } });
+                lockPc(false);
+                Check.Same("Rule started: Back / EQ: No EQ", news(), "one takes over from the other: one notification");
+                t.App.SetRules(new List<Rule> { t.App.Settings.Rules[0] });
+                lockPc(true);
+                news();
                 lockPc(false);
                 Check.Same("Rule ended: Away / EQ: No EQ", news(), "and ends");
                 t.App.SetDac("mute", 0);
@@ -720,53 +853,6 @@ namespace DacEqSwitcher.Tests
             }
         }
 
-        static void VolumeLimit(Loop loop)
-        {
-            using (var t = new TestApp(loop))
-            {
-                t.App.SetDac("vol", -15);
-                t.Settle();
-                t.App.SetRules(new List<Rule> { t.Rule("Night", "time", "night", "cap", -20) });
-                t.Around.True.Add("night");
-                t.App.RunRules();
-                Check.Same(-20.0, t.App.Dac.State["vol"], "comes down to the limit");
-                t.App.SetDac("vol", -5);
-                Check.Same(-20.0, t.App.Dac.State["vol"], "can't be set higher");
-                t.App.SetDac("fixed", 1);
-                Check.Same(0.0, t.App.Dac.State["fixed"], "fixed 0 dB would ignore it");
-                t.Settle();
-                t.Sim.TurnedOutputTo(4, 890);
-                loop.Until(() => t.Sim.Decibels(4) == -20);
-                Check.Near(-20, t.Sim.Decibels(4), 0.01, "turned past it on the DAC, it goes straight back");
-                t.Settle();
-                t.App.SetDac("vol", -30);
-                t.Settle();
-                t.Around.True.Clear();
-                t.App.RunRules();
-                Check.Same(-30.0, t.App.Dac.Volume, "a volume set by hand stays when the limit ends");
-                t.App.SetDac("vol", -15);
-                t.Around.True.Add("night");
-                t.App.RunRules();
-                t.Around.True.Clear();
-                t.App.RunRules();
-                Check.Same(-15.0, t.App.Dac.Volume, "otherwise it goes back up");
-
-                t.App.SetDac("mask", 2);
-                t.App.SetDac("vol", -18);
-                t.App.SetDac("mask", 1);
-                t.App.SetDac("vol", -10);
-                t.Around.True.Add("night");
-                t.App.RunRules();
-                t.App.SetDac("mask", 2);
-                t.Settle();
-                Check.Same(-20.0, t.App.Dac.Volume, "it also counts for another output");
-                t.Around.True.Clear();
-                t.App.RunRules();
-                Check.Same(-18.0, t.App.Dac.Volume, "which goes back to its own volume, not to that of the first one");
-            }
-        }
-
-        /// What is done on the DAC counts right away, also when it was quiet for long or a rule is still at work.
         static void AtOnce(Loop loop)
         {
             using (var t = new TestApp(loop))

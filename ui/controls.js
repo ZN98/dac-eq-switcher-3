@@ -7,17 +7,20 @@ import { MOST_BALANCE, balanceName, numbered } from './state.js';
 export const row = (label, control) => `<div class="opt"><span>${esc(label)}</span>${control}</div>`;
 
 const buttons = (names) => names.map((name, i) => `<button data-v="${i}">${esc(name)}</button>`).join('');
-const choices = (names) => numbered(names).map(([value, name]) => `<option value="${value}">${esc(name)}</option>`).join('');
+const choices = (names) =>
+  numbered(names)
+    .map(([value, name]) => `<option value="${value}">${esc(name)}</option>`)
+    .join('');
 
 /** A few choices side by side. */
 export const segments = (key, label, names) =>
   row(label, `<div class="group" role="group" aria-label="${esc(label)}" data-key="${key}">${buttons(names)}</div>`);
 
 /** Side by side too, but several can be on. The value is the sum of their bits. */
-export const several = (key, label, choices) =>
+export const several = (key, label, bits) =>
   row(
     label,
-    `<div class="group several" role="group" aria-label="${esc(label)}" data-key="${key}">${choices.map(([bit, name]) => `<button data-v="${bit}">${esc(name)}</button>`).join('')}</div>`,
+    `<div class="group several" role="group" aria-label="${esc(label)}" data-key="${key}">${bits.map(([bit, name]) => `<button data-v="${bit}">${esc(name)}</button>`).join('')}</div>`,
   );
 
 /** A longer list of choices. */

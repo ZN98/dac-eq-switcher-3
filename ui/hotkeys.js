@@ -20,7 +20,10 @@ const rowHtml = (hotkey, i) => `<div class="rule hotkey${hotkey.on ? '' : ' no'}
   <input type="checkbox" class="sw" aria-label="Hotkey on"${hotkey.on ? ' checked' : ''}></div>`;
 
 export function render() {
-  fill(list, S.hotkeys.map(rowHtml).join('') || emptyHtml('No hotkeys', 'Create one to control the DAC and the EQ from the keyboard.', 'New hotkey'));
+  fill(
+    list,
+    S.hotkeys.map(rowHtml).join('') || emptyHtml('No hotkeys', 'Create one to control the DAC and the EQ from the keyboard.', 'New hotkey'),
+  );
 }
 
 async function remove(i) {

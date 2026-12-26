@@ -112,9 +112,26 @@ async function duplicate() {
   await load(name);
 }
 
+/** What happens to the rules, hotkeys and menu items with a profile that is deleted. */
+function usedBy(name) {
+  const uses = (items) => items.some(({ t, v }) => t === 'eq' && v === name);
+  const rules = S.rules.filter((rule) => uses([...rule.when, ...rule.do])).map((rule) => rule.name);
+  const keys = [...S.hotkeys, ...S.tray].some((item) => uses(item.do));
+  return [
+    rules.length > 1
+      ? `The rules ${rules.join(', ')} use it and will be switched off.`
+      : rules.length
+        ? `The rule ${rules[0]} uses it and will be switched off.`
+        : '',
+    keys ? 'Hotkeys and menu items that set it will set No EQ.' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 async function remove() {
-  if (!(await confirm(`Delete ${E.name}?`, '', 'Delete'))) return;
   const { name } = E;
+  if (!(await confirm(`Delete ${name}?`, usedBy(name), 'Delete'))) return;
   const next = S.eqs[S.eqs.indexOf(name) + 1] ?? S.eqs[S.eqs.indexOf(name) - 1];
   await stored();
   await call('eq.delete', { name });
@@ -145,9 +162,17 @@ function tellRefused(files, others) {
   const at = `but the DAC is at ${kiloHertz(S.rate)}.`;
   const end = others ? 'The other files were imported.' : 'Nothing was imported.';
   if (files.length > 1)
-    return tell('Some files are invalid', ...files.map(({ file, needs, rate }) => `${file}${needs ? ` (${needs})` : ''}: ${kiloHertz(rate)}`), `They aren't at ${kiloHertz(S.rate)} like the DAC. ${end}`);
+    return tell(
+      'Some files are invalid',
+      ...files.map(({ file, needs, rate }) => `${file}${needs ? ` (${needs})` : ''}: ${kiloHertz(rate)}`),
+      `They aren't at ${kiloHertz(S.rate)} like the DAC. ${end}`,
+    );
   const [{ file, needs, rate }] = files;
-  return tell(`${file} is invalid`, needs ? `It uses ${needs}, which is ${kiloHertz(rate)}, ${at}` : `File is ${kiloHertz(rate)}, ${at}`, end);
+  return tell(
+    `${file} is invalid`,
+    needs ? `It uses ${needs}, which is ${kiloHertz(rate)}, ${at}` : `File is ${kiloHertz(rate)}, ${at}`,
+    end,
+  );
 }
 
 function setUpList() {
@@ -176,17 +201,20 @@ const PARTS = [
 ];
 
 /** invalid: the files that don't work at the DAC's sample rate. */
-function partHtml(tab, { l }, invalid) {
+function partHtml({ name: title, ch }, { l }, invalid) {
   const known = PARTS.find(([pattern]) => pattern.test(l));
   if (!known) return '';
   const [, picture, kind, read] = known;
-  const name = (read(l.slice(l.indexOf(':') + 1).trim()) ?? (tab.name || kind)) + (tab.ch === 'all' ? '' : ` [${tab.ch}]`);
-  const wrong = kind === 'Convolution' && invalid.includes(read(l.slice(l.indexOf(':') + 1).trim()));
+  const own = read(l.slice(l.indexOf(':') + 1).trim());
+  const name = (own ?? (title || kind)) + (ch === 'all' ? '' : ` [${ch}]`);
+  const wrong = kind === 'Convolution' && invalid.includes(own);
   return `<span${wrong ? ' class="wrong"' : ''} aria-label="${kind}: ${esc(name)}">${icon(picture)}<i>:</i>${esc(name)}</span>`;
 }
 
 function showParts(invalid = []) {
-  const parts = E.eq.locked ? [] : E.eq.tabs.filter((t) => !t.off).flatMap((t) => t.other.filter(({ on }) => on).map((part) => partHtml(t, part, invalid)));
+  const parts = E.eq.locked
+    ? []
+    : E.eq.tabs.filter((t) => !t.off).flatMap((t) => t.other.filter(({ on }) => on).map((part) => partHtml(t, part, invalid)));
   fill($('#parts'), [...new Set(parts)].join(''));
 }
 
@@ -247,7 +275,7 @@ function renderTabs() {
   $('#tabList').innerHTML = tabs
     .map((t, i) => {
       const close = t === open && canClose ? iconButton('x', `Remove ${tabName(t)}`) : '';
-      return `<div class="tab${t === open ? ' current' : ''}${t.off ? ' off' : ''}"><button data-tab="${i}" aria-pressed="${t === open}">${esc(tabName(t))}</button>${close}</div>`;
+      return `<div class="tab${t === open ? ' current' : ''}${t.off ? ' off' : ''}"><button class="choice" data-tab="${i}" aria-pressed="${t === open}">${esc(tabName(t))}</button>${close}</div>`;
     })
     .join('');
   bands.classList.toggle('off', open.off);
@@ -528,7 +556,11 @@ function showMarks() {
   });
   const tabs = tabsOf(tab().ch);
   $$('#tabList .tab').forEach((element, i) => element.classList.toggle('solo', tabs[i].f.includes(solo)));
-  for (const button of $$('#channels button')) button.classList.toggle('solo', tabsOf(button.dataset.channel).some((t) => t.f.includes(solo)));
+  for (const button of $$('#channels button'))
+    button.classList.toggle(
+      'solo',
+      tabsOf(button.dataset.channel).some((t) => t.f.includes(solo)),
+    );
 }
 
 /** For the tooltips. */

@@ -23,7 +23,7 @@ namespace DacEqSwitcher
         List<Hotkey> hotkeys = new List<Hotkey>();
         readonly HashSet<Hotkey> refused = new HashSet<Hotkey>();
         Hotkey down;                // only known for keys that repeat or hold something
-        bool recording;
+        bool recording, paused;
 
         public HotkeyRunner(IActionTarget target, IKeyboard keyboard)
         {
@@ -52,8 +52,21 @@ namespace DacEqSwitcher
             set
             {
                 if (recording == value) return;
+                Unregister();
                 recording = value;
-                if (value) Unregister(); else Register();
+                Register();
+            }
+        }
+
+        /// The user paused the app.
+        public bool Paused
+        {
+            set
+            {
+                if (paused == value) return;
+                Unregister();
+                paused = value;
+                Register();
             }
         }
 
@@ -62,7 +75,7 @@ namespace DacEqSwitcher
         {
             if (Keys.NeedsModifier(keys.Key, keys.Modifiers)) return "Add Ctrl, Alt or Win";
             if (others.Any(keys.SameKeys)) return "Already used by another hotkey";
-            if (hotkeys.Any(h => h.On && !recording && !refused.Contains(h) && h.SameKeys(keys))) return null;   // it is this one's own
+            if (hotkeys.Any(h => h.On && !recording && !paused && !refused.Contains(h) && h.SameKeys(keys))) return null;   // it is this one's own
             const int Trial = 0xBFFF;
             if (!keyboard.Register(Trial, keys.Modifiers, keys.Key, false)) return "Used by Windows or another program";
             keyboard.Unregister(Trial);
@@ -72,7 +85,7 @@ namespace DacEqSwitcher
         void Register()
         {
             refused.Clear();
-            if (recording) return;
+            if (recording || paused) return;
             for (int i = 0; i < hotkeys.Count; i++)
                 if (hotkeys[i].On && !keyboard.Register(i + 1, hotkeys[i].Modifiers, hotkeys[i].Key, hotkeys[i].Repeats)) refused.Add(hotkeys[i]);
         }
@@ -80,6 +93,7 @@ namespace DacEqSwitcher
         void Unregister()
         {
             Release();
+            if (recording || paused) return;
             for (int i = 0; i < hotkeys.Count; i++) if (hotkeys[i].On && !refused.Contains(hotkeys[i])) keyboard.Unregister(i + 1);
         }
 

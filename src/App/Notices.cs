@@ -32,6 +32,7 @@ namespace DacEqSwitcher
         /// What a hotkey did, in words.
         public static string Describe(App app, Hotkey hotkey)
         {
+            if (hotkey.Do.All(a => !QuickMenu.Works(app, a.Type))) return "Nothing was changed";
             var words = hotkey.Do.Select(a => Describe(app, a.Type)).Where(w => w != null).ToList();
             return words.Count > 0 ? string.Join("\n", words) : "A setting was changed";
         }

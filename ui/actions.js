@@ -2,7 +2,23 @@
    how it is chosen and put in words. An action is { t: setting, v: value }; a hotkey's also has how, and among which values. */
 
 import { $$, esc, icon, iconButton, menu } from './dom.js';
-import { DX1_OPTIONS, MOST_BALANCE, NO_EQ, S, balanceName, filters, inputs, isDx1, kiloHertz, numbered, outputKey, outputs, peqs } from './state.js';
+import {
+  DX1_OPTIONS,
+  KNOB_ACTIONS,
+  MOST_BALANCE,
+  NO_EQ,
+  S,
+  balanceName,
+  filters,
+  idleKnob,
+  inputs,
+  isDx1,
+  kiloHertz,
+  numbered,
+  outputKey,
+  outputs,
+  peqs,
+} from './state.js';
 import { snap } from './volume.js';
 
 const quiet = (key) => () => Math.min(-30, S.v[key] ?? -30);
@@ -31,7 +47,6 @@ const SHARED = {
   filter: { name: 'PCM filter', kind: 'list', options: () => numbered(filters()), short: (v) => 'F-' + (v + 1) },
   bright: { name: 'Brightness', kind: 'list', options: () => numbered(['1', '2', '3']) },
   vol: { name: 'Line out / headphones volume', menu: 'Line out / headphones', kind: 'db', start: quiet('vol') },
-  cap: { name: 'Volume limit', kind: 'db', start: () => -20 },
   mute: { name: 'DAC mute', kind: 'switch' },
   micMute: { name: 'Microphone mute', kind: 'switch' },
   micVol: { name: 'Microphone volume', kind: 'percent', start: () => S.micVol ?? 50 },
@@ -131,7 +146,7 @@ const MENUS = {
         ['Output', ['outs', 'gain']],
       ],
       [
-        ['Volume', ['vol', 'optVol', 'cap', 'mute']],
+        ['Volume', ['vol', 'optVol', 'mute']],
         ['Microphone', ['micVol', 'micMute']],
       ],
       [
@@ -172,7 +187,7 @@ function withRest(usual, advanced) {
 }
 
 /** The EQ that isn't used: Settings says whether it is Equalizer APO's or the DAC's own. */
-const unusable = () => (S.localPeq ? 'eq' : 'peq');
+export const unusable = () => (S.localPeq ? 'eq' : 'peq');
 
 /**
  * Opens the menu for adding to where: one of MENUS. used: what is there already, which is greyed out.
@@ -189,7 +204,12 @@ export function addMenu(button, where, used, nameOf, add, known = {}) {
           .filter(([, keys]) => keys.length)
           .map(([heading, keys]) => ({
             heading,
-            items: keys.map((key) => ({ key, label: nameOf(key), disabled: used.includes(key) || key === unusable(), act: () => add(key) })),
+            items: keys.map((key) => ({
+              key,
+              label: nameOf(key),
+              disabled: used.includes(key) || key === unusable(),
+              act: () => add(key),
+            })),
           })),
       )
       .filter((column) => column.length);
@@ -251,17 +271,28 @@ export const sayHtml = (actions, lost = []) =>
   actions
     .map((action) => {
       const [name, value] = say(action);
-      return `<span${lost.includes(action.t) ? ' class="lost"' : ''}>${name ? `<i>${esc(name)}</i>` : ''}${esc(value)}</span>`;
+      return `<span${lost.includes(action.t) || action.t === unusable() ? ' class="lost"' : ''}>${name ? `<i>${esc(name)}</i>` : ''}${esc(value)}</span>`;
     })
     .join('');
 
 /* A rule or hotkey notifies if Settings says so, or if "Force notify" is one of its actions. That is kept apart from them. */
 export const withNotify = ({ do: actions, notify }) => (notify ? [...actions, { t: 'notify', v: 1 }] : actions);
-export const splitNotify = (actions) => ({ do: actions.filter(({ t }) => t !== 'notify'), notify: actions.some(({ t }) => t === 'notify') });
+export const splitNotify = (actions) => ({
+  do: actions.filter(({ t }) => t !== 'notify'),
+  notify: actions.some(({ t }) => t === 'notify'),
+});
 
 /* ---- controls ---- */
+/** list: [value, name, whether it can't be chosen now]. chosen: -1 if what it was isn't there any more. */
 export const select = (part, label, list, chosen) =>
-  `<select data-part="${part}" aria-label="${label}">${list.map(([value, name]) => `<option value="${esc(value)}"${value === chosen ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select>`;
+  `<select data-part="${part}" aria-label="${label}">${chosen === -1 ? '<option value="" selected hidden>Choose</option>' : ''}` +
+  list
+    .map(
+      ([value, name, off]) =>
+        `<option value="${esc(value)}"${value === chosen ? ' selected' : ''}${off ? ' disabled' : ''}>${esc(name)}</option>`,
+    )
+    .join('') +
+  '</select>';
 /** unit is shown behind it. */
 export const number = (label, v, { min, max, step, unit }) =>
   `<label class="number"><input type="number" data-part="v" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${v}">${unit.trim()}</label>`;
@@ -273,7 +304,12 @@ export const addButton = (label) => `<button data-add aria-haspopup="menu">${ico
 
 /** Chooses one of a setting's options. The list numbers them. */
 export const optionControl = (label, options, v) =>
-  select('v', label, numbered(options.map(([, name]) => name)), options.findIndex(([value]) => value === v));
+  select(
+    'v',
+    label,
+    options.map((option, i) => [i, option[1], KNOB_ACTIONS.includes(option) && idleKnob(option[0])]),
+    options.findIndex(([value]) => value === v),
+  );
 
 /** Chooses the value an action sets. */
 export function valueControl({ t, v }) {
@@ -465,9 +501,7 @@ export function actionEditor(where, actions, dialog, refresh) {
   }
 
   return {
-    html: () =>
-      actions.map((a) => part(setting(a.t).name, howControls(a, waysOf(a)))).join('') +
-      addButton('Add action'),
+    html: () => actions.map((a) => part(setting(a.t).name, howControls(a, waysOf(a)))).join('') + addButton('Add action'),
     click(button) {
       if (button.matches('[data-add]')) return add(button);
       const place = at(button);

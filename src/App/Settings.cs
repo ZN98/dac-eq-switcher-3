@@ -28,6 +28,7 @@ namespace DacEqSwitcher
         public string Model;                  // the DAC seen last
         public string Firmware;
         public int? Left, Top;                // where the window was last
+        public string LastScene;              // see DacControl
         public string ToldVersion;            // the update that was already announced
 
         Settings(string file) => this.file = file;
@@ -40,6 +41,7 @@ namespace DacEqSwitcher
             {
                 var o = (Obj)Json.Parse(File.ReadAllText(file));
                 s.Rules = o.Items("rules").OfType<Obj>().Select(Rule.FromJson).Where(r => r != null).ToList();
+                Rule.GiveNames(s.Rules);
                 s.Hotkeys = o.Items("hotkeys").OfType<Obj>().Select(Hotkey.FromJson).Where(h => h != null).ToList();
                 s.DefaultEq = o.Str("defaultEq", NoEq);
                 s.EqOn = o.Flag("eqOn", true);
@@ -53,6 +55,7 @@ namespace DacEqSwitcher
                 s.ApoSetup = o.Str("apoSetup");
                 s.Model = o.Str("model");
                 s.Firmware = o.Str("firmware");
+                s.LastScene = o.Str("lastScene");
                 s.ToldVersion = o.Str("toldVersion");
                 if (o.ContainsKey("left") && o.ContainsKey("top")) { s.Left = o.Int("left"); s.Top = o.Int("top"); }
             }
@@ -73,7 +76,7 @@ namespace DacEqSwitcher
                     ["rules"] = Rules.Select(r => (object)r.ToJson()).ToList(),
                     ["hotkeys"] = Hotkeys.Select(h => (object)h.ToJson()).ToList(),
                     ["defaultEq"] = DefaultEq, ["eqOn"] = EqOn, ["localPeq"] = LocalPeq, ["lastPeq"] = LastPeq, ["checkUpdates"] = CheckUpdates, ["notifications"] = Notify, ["notifyAbout"] = NotifyAbout.Cast<object>().ToList(), ["repairApo"] = RepairApo,
-                    ["trayMenu"] = TrayMenu.Select(e => (object)e.ToJson()).ToList(), ["apoSetup"] = ApoSetup, ["model"] = Model, ["firmware"] = Firmware, ["toldVersion"] = ToldVersion,
+                    ["trayMenu"] = TrayMenu.Select(e => (object)e.ToJson()).ToList(), ["apoSetup"] = ApoSetup, ["model"] = Model, ["firmware"] = Firmware, ["lastScene"] = LastScene, ["toldVersion"] = ToldVersion,
                 };
                 if (Left != null) { all["left"] = Left; all["top"] = Top; }
                 SafeFile.Write(file, Json.Write(all));

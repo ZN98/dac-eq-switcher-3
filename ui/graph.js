@@ -38,9 +38,9 @@ const SCALES =
  */
 export function plot(svg, curves, { off = false, bare = false } = {}) {
   const flat = FREQUENCIES.map(() => 0);
-  let [both, left, right] = curves ?? [flat, flat, flat];
+  const [common, left, right] = curves ?? [flat, flat, flat];
   const same = left.every((db, i) => near(db, right[i]));
-  if (!both && same) both = left;
+  const both = common ?? (same ? left : null);
 
   // 12 dB each way, or more if the EQ needs it; cuts below 36 dB run off the edge
   const all = [...(both ?? []), ...left, ...right];
@@ -52,7 +52,9 @@ export function plot(svg, curves, { off = false, bare = false } = {}) {
   let picture = SCALES;
   for (let db = top; db >= -top; db -= grid) {
     const sign = db > 0 ? '+' : db < 0 ? '−' : '';
-    picture += line(`M${x0} ${Math.round(y(db)) + 0.5}H${x1}`, db ? 5 : 16) + text(x0 - 12, y(db) + 4, 'end', sign + Math.abs(db) + (db === top ? ' dB' : ''));
+    picture +=
+      line(`M${x0} ${Math.round(y(db)) + 0.5}H${x1}`, db ? 5 : 16) +
+      text(x0 - 12, y(db) + 4, 'end', sign + Math.abs(db) + (db === top ? ' dB' : ''));
   }
 
   /** A line through the points where wanted(i) is true. */

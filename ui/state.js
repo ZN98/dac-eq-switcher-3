@@ -24,6 +24,12 @@ export const KNOB_ACTIONS = [
 ].map((name, i) => [i, name]);
 KNOB_ACTIONS.push([15, 'Local PEQ'], [16, 'PEQ output routing'], [14, 'Nothing']);
 
+/** The two for the DAC's own PEQ do nothing while Equalizer APO is used: the DAC's is then turned off again right away. */
+export const idleKnob = (value) => value > 14 && !S.localPeq;
+
+/** Whether an EQ changes what is heard. Equalizer APO only gets the sound that comes from the PC, which is the first input. */
+export const eqWorks = () => S.localPeq || (S.eq !== NO_EQ && !S.v.input);
+
 /** Names as [value, name], numbered unless they have their values already. */
 export const numbered = (names) => names.map((name, i) => (Array.isArray(name) ? name : [i, name]));
 

@@ -217,7 +217,7 @@ namespace DacEqSwitcher.Tests
                         if (count != 12) Mistakes.Add("output frame with count " + count);
                         if (index >= 3 && index <= 6 && value > 990) Mistakes.Add("volume " + value);
                         if (index == 2 && (value & 7) == 0) Mistakes.Add("no output left");
-                        if (index == 5 && (output[2] & 16) != 0) output[6] = (uint)Math.Max(0, Math.Min(990, output[6] + ((int)value - (int)output[5])));
+                        if (index == ((output[2] & 3) == 3 ? 5 : (output[2] & 3) == 2 ? 3 : 4) && (output[2] & 16) != 0) output[6] = (uint)Math.Max(0, Math.Min(990, output[6] + ((int)value - (int)output[index])));
                         if (SlowMs > 0 && index >= 3 && index <= 6)
                         {
                             int now = Environment.TickCount;
