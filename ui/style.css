@@ -1792,8 +1792,11 @@ dialog:has(.wide) {
   color: var(--muted);
 }
 
-#keys:hover {
+/* no blue ring: blue means that it waits for keys */
+#keys:hover,
+#keys:focus-visible {
   border-color: var(--muted);
+  outline: 0;
 }
 
 /* While it waits for keys, everything else steps back */
