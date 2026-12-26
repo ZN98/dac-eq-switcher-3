@@ -1,7 +1,7 @@
 /* What each setting on DAC settings does, for the (i) beside it, and nothing beyond that. By the setting's name. */
 
 export const INFO = {
-  scenes: 'Stores the current input, output, volume, gain and filter as C1, C2 or C3, to recall later.',
+  scenes: 'Stores the current input, output, volume, balance, gain and filter as C1, C2 or C3, to recall later.',
   input: 'Where the DAC gets its sound from.',
   optMode: 'How the DAC reads the optical input. Use the mode that works with your device.',
   mask: 'Which outputs play.',
@@ -10,6 +10,9 @@ export const INFO = {
   fixed: 'Plays line out and optical at full volume and turns headphones off.',
   vol: 'The volume of line out and headphones.',
   optVol: 'The volume of the optical output.',
+  bal: 'Shifts line out and headphones to the left or right.',
+  optBal: 'Shifts the optical output to the left or right.',
+  micVol: 'How loud the microphone is.',
   link: 'Moves both volumes together, keeping the difference between them.',
   bright: "How bright the DAC's screen is.",
   show: "What the DAC's screen shows: the volume or the sample rate.",

@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace DacEqSwitcher
 {
-    /// How a key changes a setting. Which ones make sense depends on the setting: on/off, one of a list, or a volume.
+    /// How a key changes a setting. Which ones make sense depends on the setting: on/off, one of a list, or a number.
     enum How { Set, Toggle, Next, Previous, Up, Down, Hold }
 
     /// One thing a hotkey does.
@@ -12,7 +12,7 @@ namespace DacEqSwitcher
     {
         public string Type;          // the setting, named as in rules or as the DAC's settings are
         public How How;
-        public object Value;         // Set and Hold: what to; Up and Down: by how many dB
+        public object Value;         // Set and Hold: what to; Up and Down: by how much
         public List<object> Among;   // Next and Previous: the values to go through; null: every EQ there is, or for others what the DAC's own knob steps through
 
         public bool Repeats => How == How.Up || How == How.Down;

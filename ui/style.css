@@ -264,7 +264,7 @@ input[type='range'] {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  height: 49px;
+  height: var(--row, 49px);
   border-bottom: 1px solid var(--line);
 }
 
@@ -694,7 +694,7 @@ main > div {
 .col {
   display: flex;
   flex-direction: column;
-  gap: 17px;
+  gap: var(--between, 17px);
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: none;
@@ -709,6 +709,14 @@ main > div {
   flex: 1;
 }
 
+/* DAC settings of the DX1 II has the most rows. With these heights both columns end level at the bottom. */
+#p-dac:has(.scene) {
+  --row: 42px;
+  --title: 35px;
+  --between: 14px;
+  --scenes: 89px;
+}
+
 /* What a scene holds: its cards in a frame, with the buttons that store it on top */
 
 .scene {
@@ -720,13 +728,13 @@ main > div {
 
 .scene > .save {
   flex: none;
-  height: 86px;
-  margin-bottom: -17px;
-  padding: 3px 21px 0;
+  height: var(--scenes);
+  margin-bottom: calc(-1 * var(--between));
+  padding: 4px 21px 0;
 }
 
 .scene h2 {
-  line-height: 41px;
+  line-height: var(--title);
 }
 
 .scenes {
@@ -739,7 +747,7 @@ main > div {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 41px;
+  height: var(--title, 41px);
 }
 
 .sheet :is(select, .opt .group, .slide) {
@@ -753,6 +761,10 @@ main > div {
 
 .sheet .group.uneven {
   grid-template-columns: auto 1fr;
+}
+
+.sheet .several {
+  grid-auto-columns: auto;
 }
 
 .sheet .uneven button {
@@ -782,6 +794,36 @@ main > div {
 .slide input {
   width: 204px;
   margin: 0;
+}
+
+/* Filled from the middle to where it is. --at: -1 left to 1 right */
+.balance {
+  --end: calc(50% + var(--at, 0) * (50% - 8px));
+  height: 16px;
+  appearance: none;
+  background: none;
+}
+
+.balance::-webkit-slider-runnable-track {
+  height: 8px;
+  border: 1px solid #85858580;
+  border-radius: 4px;
+  background: linear-gradient(
+      to right,
+      transparent min(50%, var(--end)),
+      var(--accent) min(50%, var(--end)) max(50%, var(--end)),
+      transparent max(50%, var(--end))
+    )
+    #3b3b3b;
+}
+
+.balance::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border-radius: 50%;
+  appearance: none;
+  background: var(--accent);
 }
 
 .slide .db {

@@ -3,10 +3,11 @@ using System;
 namespace DacEqSwitcher
 {
     /// The order in which rules and hotkeys set things, however they are listed. A scene and the output come before the volume,
-    /// because they change it: the DAC remembers a volume for each output. The EQ comes last.
+    /// because they change it: the DAC remembers a volume for each output. The microphone's volume comes before muting it, because
+    /// the DAC unmutes it when its volume changes. The EQ comes last.
     static class ChangeOrder
     {
-        static readonly string[] first = { "power", "scene", "input", "outs", "link", "gain", "filter", "cap", "vol", "optVol", "mute" }, last = { "eqOn", "eq" };
+        static readonly string[] first = { "power", "scene", "input", "outs", "link", "gain", "filter", "cap", "vol", "optVol", "mute", "micVol" }, last = { "eqOn", "eq" };
 
         /// What isn't listed comes in between.
         public static int Of(string type)

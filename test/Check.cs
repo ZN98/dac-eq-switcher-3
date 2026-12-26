@@ -107,11 +107,13 @@ namespace DacEqSwitcher.Tests
 
     sealed class FakeAudio : AudioDevices
     {
-        public int Rate = 48000, SlowMs;
+        public int Rate = 48000, SlowMs, Volume = 80;
         public bool Muted;
         public override int SampleRate(string model) { System.Threading.Thread.Sleep(SlowMs); return Rate; }
         public override bool? MicMuted(string model) => Muted;
         public override void SetMicMuted(string model, bool muted) => Muted = muted;
+        public override int? MicVolume(string model) => Volume;
+        public override void SetMicVolume(string model, int percent) => Volume = percent;
     }
 
     /// Presses the keys a test wants. Taken: keys another program has.

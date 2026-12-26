@@ -69,6 +69,8 @@ namespace DacEqSwitcher.Tests
             VolumeLimit(loop);
             Hotkeys(loop);
             NewFirmware(loop);
+            Balance(loop);
+            FactoryReset(loop);
             AtOnce(loop);
             BigFiles(loop);
             Eqs(loop);
@@ -371,13 +373,16 @@ namespace DacEqSwitcher.Tests
                 t.App.MuteMic(false);
                 t.Settle();
                 Check.That(t.Sim.MicMuted == 0 && t.App.MicMuted == false && !t.Audio.Muted, "unmuted in both");
-                t.App.SetRules(new List<Rule> { t.Rule("Mute", "lock", 1.0, "micMute", 1) });
+                t.App.SetMicVolume(40);
+                t.Settle();
+                Check.That(t.Sim.MicVolume == 40 && t.App.MicVolume == 40 && t.Audio.Volume == 80, "its volume is the DAC's too");
+                t.App.SetRules(new List<Rule> { t.Rule("Mute", "lock", 1.0, "micMute", 1, "micVol", 55) });
                 t.Around.True.Add("lock");
                 t.App.RunRules();
-                Check.That(loop.Until(() => t.Sim.MicMuted == 1), "a rule mutes it");
+                Check.That(loop.Until(() => t.Sim.MicMuted == 1 && t.Sim.MicVolume == 55), "a rule sets its volume and mutes it");
                 t.Around.True.Clear();
                 t.App.RunRules();
-                Check.That(loop.Until(() => t.Sim.MicMuted == 0), "until it ends");
+                Check.That(loop.Until(() => t.Sim.MicMuted == 0 && t.Sim.MicVolume == 40), "until it ends");
 
                 Check.Same(false, t.App.Dac.Clipping, "clipping is known");
                 Check.Same(0u, t.Sim.MetersOn, "but not asked for in the background");
@@ -402,6 +407,47 @@ namespace DacEqSwitcher.Tests
                 Check.That(t.App.Dac.Clipping == null && t.App.MicMuted == false, "older firmware has neither");
                 t.App.MuteMic(true);
                 Check.That(t.Audio.Muted && t.App.MicMuted == true, "there Windows mutes the microphone");
+                t.App.SetMicVolume(35);
+                Check.That(t.Audio.Volume == 35 && t.App.MicVolume == 35, "and has its volume");
+            }
+        }
+
+        static void Balance(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                Check.Same(0.0, t.App.Dac.State["bal"], "in the middle");
+                foreach (var (db, raw) in new[] { (-0.5, 1u), (-9.5, 19u), (0.5, 20u), (9.5, 38u), (0.0, 0u), (2.0, 23u) })
+                {
+                    t.App.SetDac("bal", db);
+                    loop.Until(() => t.Sim[0x810B] == raw);
+                    Check.Same(raw, t.Sim[0x810B], db + " dB as the DAC counts it");
+                }
+                t.Settle();
+                Check.Same(2.0, t.App.Dac.State["bal"], "and back");
+                t.Sim.TurnedTo(0x810C, 3);
+                Check.That(loop.Until(() => t.App.Dac.State["optBal"] == -1.5), "optical has its own");
+                t.App.SetHotkeys(new List<Hotkey> { new Hotkey { Key = 0x7C, Do = { Act("bal", How.Down, 9.0), Act("micVol", How.Up, 30.0) } } });
+                t.Keyboard.Press(0, 0x7C);
+                Check.That(t.App.Dac.State["bal"] == -7 && t.Audio.Volume == 100, "a key moves both, as far as they go");
+                t.App.SetHotkeys(new List<Hotkey>());
+            }
+        }
+
+        static void FactoryReset(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                t.App.SetDac("gain", 1);
+                t.App.SetDac("bal", 3);
+                t.Settle();
+                t.App.Dac.FactoryReset(false);
+                Check.That(loop.Until(() => t.App.Dac.State["gain"] == 0 && t.App.Dac.State["bal"] == 0, 6000), "the settings are as they came");
+                Check.Same("settings ", t.Sim.Resets, "and only those");
+                loop.Until(() => t.App.Dac.State["busy"] == 0);
+                t.App.Dac.FactoryReset(true);
+                Check.That(loop.Until(() => t.Sim.Resets == "settings eq settings ", 6000), "with its own EQs: those first");
+                loop.For(3000);
             }
         }
 

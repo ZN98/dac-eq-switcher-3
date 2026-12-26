@@ -2,6 +2,7 @@
    and watch() reports what the user changes. The rows themselves never change. */
 
 import { $$, esc, press } from './dom.js';
+import { MOST_BALANCE, balanceName } from './state.js';
 
 export const row = (label, control) => `<div class="opt"><span>${esc(label)}</span>${control}</div>`;
 
@@ -11,6 +12,13 @@ const choices = (names) => names.map((name, i) => `<option value="${i}">${esc(na
 /** A few choices side by side. */
 export const segments = (key, label, names, wide = '') =>
   row(label, `<div class="group ${wide}" role="group" aria-label="${esc(label)}" data-key="${key}">${buttons(names)}</div>`);
+
+/** Side by side too, but several can be on. The value is the sum of their bits. */
+export const several = (key, label, choices) =>
+  row(
+    label,
+    `<div class="group several" role="group" aria-label="${esc(label)}" data-key="${key}">${choices.map(([bit, name]) => `<button data-v="${bit}">${esc(name)}</button>`).join('')}</div>`,
+  );
 
 /** A longer list of choices. */
 export const picker = (key, label, names) => row(label, `<select aria-label="${esc(label)}" data-key="${key}">${choices(names)}</select>`);
@@ -23,6 +31,13 @@ export const slider = (key, label, min, max, unit) =>
     `<span class="slide"><input type="range" min="${min}" max="${max}" aria-label="${esc(label)}" data-key="${key}" data-unit="${unit}"><span class="db"></span></span>`,
   );
 
+/** A slider with its middle at 0. */
+export const balance = (key, label) =>
+  row(
+    label,
+    `<span class="slide"><input type="range" class="balance" min="${-MOST_BALANCE}" max="${MOST_BALANCE}" step="0.5" aria-label="${esc(label)}" data-key="${key}"><span class="db"></span></span>`,
+  );
+
 /** Shows values in the controls under root. off: the names of the ones that do nothing now, which are greyed out. */
 export function show(root, values, off = []) {
   for (const control of $$('[data-key]', root)) {
@@ -31,8 +46,9 @@ export function show(root, values, off = []) {
     const idle = off.includes(key) || value == null;
     control.closest('.opt')?.classList.toggle('dim', idle);
     if (control.matches('.group')) {
+      const isOn = control.matches('.several') ? (v) => !!(v & value) : (v) => v === value;
       for (const button of control.children) {
-        press(button, +button.dataset.v === value);
+        press(button, isOn(+button.dataset.v));
         button.disabled = idle;
       }
       continue;
@@ -48,13 +64,20 @@ export function show(root, values, off = []) {
 }
 
 /** The number beside a slider. */
-export const showNumber = (range, value) => (range.nextSibling.textContent = value == null ? '' : value + range.dataset.unit);
+export function showNumber(range, value) {
+  const words = range.matches('.balance') ? balanceName : (v) => v + range.dataset.unit;
+  range.nextSibling.textContent = value == null ? '' : words(value);
+  if (range.matches('.balance')) range.style.setProperty('--at', (value ?? 0) / MOST_BALANCE);
+}
 
 /** Calls change(name, value) for every change under root, and slide(name, value, range) while a slider is moved. */
 export function watch(root, change, slide) {
   root.addEventListener('click', (e) => {
     const button = e.target.closest('.group[data-key] button');
-    if (button) change(button.parentNode.dataset.key, +button.dataset.v);
+    if (!button) return;
+    const group = button.parentNode;
+    const lit = $$('.on', group).reduce((sum, other) => sum + +other.dataset.v, 0);
+    change(group.dataset.key, group.matches('.several') ? lit ^ +button.dataset.v : +button.dataset.v);
   });
   root.addEventListener('input', ({ target }) => {
     if (target.type !== 'range' || !target.dataset.key) return;

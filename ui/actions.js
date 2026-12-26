@@ -2,13 +2,13 @@
    how it is chosen and put in words. An action is { t: setting, v: value }; a hotkey's also has how, and among which values. */
 
 import { esc, icon, iconButton } from './dom.js';
-import { DX1_OPTIONS, NO_EQ, S, filters, inputs, isDx1, outputKey, outputs } from './state.js';
+import { DX1_OPTIONS, MOST_BALANCE, NO_EQ, S, balanceName, filters, inputs, isDx1, outputKey, outputs } from './state.js';
 import { snap } from './volume.js';
 
 export const numbered = (names) => names.map((name, i) => [i, name]);
 const quiet = (key) => () => Math.min(-30, S.v[key] ?? -30);
 
-/* kind: switch (1 or 0), list (one of options, as [value, name]) or db.
+/* kind: switch (1 or 0), list (one of options, as [value, name]), balance (the same, from left to right), db or percent.
    start: the value it begins with, if it isn't how the DAC is set. short: its value in few words.
    menu: its name under its heading in the menu, where that says enough. */
 const SHARED = {
@@ -35,12 +35,16 @@ const SHARED = {
   cap: { name: 'Volume limit', kind: 'db', start: () => -20 },
   mute: { name: 'DAC mute', menu: 'DAC', kind: 'switch' },
   micMute: { name: 'Microphone mute', menu: 'Microphone', kind: 'switch' },
+  micVol: { name: 'Microphone volume', menu: 'Microphone', kind: 'percent', start: () => S.micVol ?? 50 },
   power: { name: 'DAC power', kind: 'switch' },
   remote: { name: 'Remote', menu: 'Remote on/off', kind: 'switch' },
 };
 
 const dx1List = (name, key, menu) => ({ name, menu, kind: 'list', options: () => numbered(DX1_OPTIONS[key]) });
+const balances = Array.from({ length: 4 * MOST_BALANCE + 1 }, (_, i) => i / 2 - MOST_BALANCE).map((db) => [db, balanceName(db)]);
 const DX1 = {
+  bal: { name: 'Analog balance', menu: 'Analog', kind: 'balance', options: () => balances },
+  optBal: { name: 'Optical balance', menu: 'Optical', kind: 'balance', options: () => balances },
   optVol: { name: 'Optical volume', menu: 'Optical output', kind: 'db', start: quiet('optVol') },
   link: { name: 'Link volumes', kind: 'switch' },
   optMode: dx1List('Optical input mode', 'optMode'),
@@ -68,7 +72,8 @@ export const setting = (t) => SHARED[t] ?? (isDx1() ? DX1[t] : dx5(t)) ?? UNKNOW
 const MENU = [
   [
     ['EQ', ['eq', 'eqOn']],
-    ['Volume', ['link', 'vol', 'optVol', 'cap']],
+    ['Volume', ['link', 'vol', 'optVol', 'cap', 'micVol']],
+    ['Balance', ['bal', 'optBal']],
     ['Mute', ['mute', 'micMute']],
   ],
   [
@@ -83,7 +88,7 @@ const MENU = [
     ['Power', ['power', 'standby']],
   ],
 ];
-const SET_ONCE = ['optMode', 'standby', 'k1', 'k2', 'remote', 'arrow', 'rmute'];
+const SET_ONCE = ['bal', 'optBal', 'optMode', 'standby', 'k1', 'k2', 'remote', 'arrow', 'rmute'];
 /* without: what one of the two can't do, or has another way for (No EQ is one of the EQ profiles).
    advanced: what is usually set once and left alone. */
 const FOR = {
@@ -130,10 +135,22 @@ export function startValue(t) {
   return start ? start() : kind === 'switch' ? 1 : (S.v[t] ?? 0);
 }
 
+/* ---- numbers ---- */
+/* The values that are typed in, and how far a key can move one at a time. */
+const NUMBERS = {
+  db: { min: -99, max: 0, step: 0.5, unit: ' dB', fit: snap },
+  percent: { min: 0, max: 100, step: 1, unit: '%', fit: (v) => Math.max(0, Math.min(100, Math.round(v))) },
+};
+const STEPS = {
+  db: { min: 0.5, max: 30, step: 0.5, unit: ' dB' },
+  percent: { min: 1, max: 100, step: 1, unit: '%' },
+  balance: { min: 0.5, max: MOST_BALANCE, step: 0.5, unit: ' dB' },
+};
+
 /* ---- in words ---- */
 function valueName(t, v) {
   const { kind, options, short } = setting(t);
-  if (kind === 'db') return v + ' dB';
+  if (NUMBERS[kind]) return v + NUMBERS[kind].unit;
   if (kind === 'switch') return v ? 'on' : 'off';
   return short ? short(v) : (options().find(([value]) => value === v)?.[1] ?? '');
 }
@@ -153,9 +170,10 @@ export function describe(action) {
       return `${name}: ${how} of ` + (among.length > 3 ? among.length : among.map((a) => valueName(t, a)).join(', '));
     }
     case 'up':
-      return `${name}: increase by ${value()}`;
-    case 'down':
-      return `${name}: decrease by ${value()}`;
+    case 'down': {
+      const [, , words] = HOWS[kind].find(([h]) => h === how);
+      return `${name}: ${words.toLowerCase()} ${v}${STEPS[kind].unit}`;
+    }
     default: {
       const words = kind === 'switch' ? `${name} ${value()}` : t === 'eq' && v === NO_EQ ? v : `${name}: ${value()}`;
       return words + (how === 'hold' ? ' while held' : '');
@@ -168,8 +186,9 @@ export const select = (part, label, list, chosen) =>
   `<select data-part="${part}" aria-label="${label}">${list.map(([value, name]) => `<option value="${esc(value)}"${value === chosen ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select>`;
 export const group = (label, names, isOn, extra = '') =>
   `<div class="group ${extra}" role="group" aria-label="${label}">${names.map((name, i) => `<button type="button" data-v="${i}" aria-pressed="${isOn(i)}" class="${isOn(i) ? 'on' : ''}">${name}</button>`).join('')}</div>`;
-export const number = (label, v, min, max, step) =>
-  `<input type="number" data-part="v" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${v}">`;
+/** unit is shown behind it. */
+export const number = (label, v, { min, max, step, unit }) =>
+  `<input type="number" data-part="v" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${v}">${unit.trim()}`;
 
 /** One condition or action in an editor. */
 export const part = (label, controls, bad) =>
@@ -187,7 +206,7 @@ export function optionControl(label, options, v) {
 /** Chooses the value an action sets. */
 export function valueControl({ t, v }) {
   const { name, kind, options } = setting(t);
-  if (kind === 'db') return `${number(name, v, -99, 0, 0.5)}dB`;
+  if (NUMBERS[kind]) return number(name, v, NUMBERS[kind]);
   if (kind === 'switch') return group(name, ['On', 'Off'], (i) => i !== v);
   return optionControl(name, options(), v);
 }
@@ -195,7 +214,7 @@ export function valueControl({ t, v }) {
 /** The value that was chosen in it. raw: what the control says. */
 export function readValue({ t }, raw) {
   const { kind, options } = setting(t);
-  if (kind === 'db') return snap(+raw || 0);
+  if (NUMBERS[kind]) return NUMBERS[kind].fit(+raw || 0);
   return kind === 'switch' ? 1 - raw : options()[raw][0];
 }
 
@@ -214,6 +233,13 @@ function cycled(t) {
   return list.filter((_, i) => (S.v[key] >> i) & 1).map(([value]) => value);
 }
 
+const numberHows = (by, up = 'Increase by', down = 'Decrease by') => [
+  ['up', by, up],
+  ['down', by, down],
+  ['set', null, 'Set to'],
+  ['hold', null, 'While held'],
+];
+
 /* How a key can change each kind of setting: [how, value if that is fixed, words]. */
 const HOWS = {
   switch: [
@@ -229,12 +255,9 @@ const HOWS = {
     ['previous', null, 'Previous'],
     ['hold', null, 'While held'],
   ],
-  db: [
-    ['up', 1, 'Increase by'],
-    ['down', 1, 'Decrease by'],
-    ['set', null, 'Set to'],
-    ['hold', null, 'While held'],
-  ],
+  db: numberHows(1),
+  percent: numberHows(5),
+  balance: numberHows(1, 'Move right by', 'Move left by'),
 };
 // no scene to go back to when the key is let go
 const hows = (t) => HOWS[setting(t).kind].filter(([how]) => !(t === 'scene' && how === 'hold'));
@@ -270,7 +293,7 @@ export function hotkeyControls(action) {
   const chosen = list.findIndex(([h, fixed]) => h === how && (kind !== 'switch' || how === 'toggle' || fixed === v));
   const way = select('how', `How ${name} changes`, numbered(list.map(([, , words]) => words)), chosen);
   if (kind === 'switch') return way;
-  if (isStep(how)) return `${way}${number('Step', v, 0.5, 30, 0.5)}dB`;
+  if (isStep(how)) return way + number('Step', v, STEPS[kind]);
   if (!isMove(how)) return way + valueControl(action);
   return `${way}<button type="button" class="btn among" aria-haspopup="menu">${amongLabel(action)}${icon('down')}</button>`;
 }
@@ -320,7 +343,10 @@ export function amongMenu(action, changed, again) {
   return [[{ items: [follow] }, { items: ticks }]];
 }
 
-export const readStep = (raw) => Math.max(0.5, Math.min(30, Math.round((+raw || 1) * 2) / 2));
+export function readStep({ t }, raw) {
+  const { min, max, step } = STEPS[setting(t).kind];
+  return Math.max(min, Math.min(max, Math.round((+raw || 1) / step) * step));
+}
 
 /** The columns of a menu for adding a condition or an action. What is used already is greyed out. */
 export const addMenu = (columns, used, nameOf, add) =>

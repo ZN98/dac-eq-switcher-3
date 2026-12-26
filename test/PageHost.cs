@@ -87,6 +87,7 @@ namespace DacEqSwitcher.Tests
                         {
                             ["active"] = test.Active, ["mistakes"] = string.Join(", ", test.Sim.Mistakes), ["names"] = test.App.Eqs.Names(),
                             ["rules"] = test.App.Settings.Rules.Select(r => r.ToJson()).ToList(), ["mic"] = test.Audio.Muted || test.Sim.MicMuted == 1, ["live"] = test.App.LiveRules.Count,
+                            ["micVol"] = test.Audio.Volume, ["resets"] = test.Sim.Resets,
                             ["volume"] = test.Sim.Decibels(4), ["output"] = (int)test.Sim.OutputFrame(2),
                         },
                     }));

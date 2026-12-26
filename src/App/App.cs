@@ -39,9 +39,12 @@ namespace DacEqSwitcher
         public DacControl Dac { get; }
         public HotkeyRunner Hotkeys { get; }
 
-        /// Null if there is no microphone. The DAC mutes it, or with older firmware Windows does.
-        public bool? MicMuted => !Dac.State.Has("micMute") ? windowsMic : Dac.State["micReady"] == 1 ? Dac.State["micMute"] == 1 : (bool?)null;
+        /// Null if there is no microphone. The DAC mutes it and has its volume (in percent), or with older firmware Windows does.
+        public bool? MicMuted => !DacHasMic ? windowsMic : Dac.State["micReady"] == 1 ? Dac.State["micMute"] == 1 : (bool?)null;
+        public int? MicVolume => !DacHasMic ? windowsMicVolume : Dac.State["micReady"] == 1 ? (int)Dac.State["micVol"] : (int?)null;
+        bool DacHasMic => Dac.State.Has("micMute");
         bool? windowsMic;
+        int? windowsMicVolume;
         public Updater Updater { get; } = new Updater();
         public EqualizerApo.State ApoState { get; private set; }
 
@@ -178,7 +181,8 @@ namespace DacEqSwitcher
                 case "eq": return Eq;
                 case "outs": return Dac.Known ? (object)Dac.State[OutputKey] : null;
                 case "vol": return Dac.Volume;
-                case "micMute": windowsMic = audio.MicMuted(ModelName); return MicMuted == true ? 1.0 : 0.0;
+                case "micMute": LookAtMic(); return MicMuted == true ? 1.0 : 0.0;
+                case "micVol": LookAtMic(); return (double?)MicVolume;
                 case "eqOn": return Settings.EqOn ? 1.0 : 0.0;
                 case "scene": return (double)Dac.Scene;
                 default: return Dac.State.Has(type) ? (object)Dac.State[type] : null;
@@ -195,6 +199,7 @@ namespace DacEqSwitcher
                 case "outs": Dac.Set(OutputKey, (double)value); break;
                 case "vol": Dac.FadeVolume(DacControl.Step((double)value)); break;
                 case "micMute": MuteMic((double)value == 1); break;
+                case "micVol": SetMicVolume((double)value); break;
                 default: if (Dac.State.Has(type)) Dac.Set(type, (double)value); break;   // not every model has everything
             }
         }
@@ -202,9 +207,8 @@ namespace DacEqSwitcher
         // ----------------------------------------------------------- microphone --
         public void MuteMic(bool muted)
         {
-            bool own = Dac.State.Has("micMute");
-            if (own) Dac.Set("micMute", muted ? 1 : 0);
-            if (!own || !muted)   // Windows may still have it muted from before
+            if (DacHasMic) Dac.Set("micMute", muted ? 1 : 0);
+            if (!DacHasMic || !muted)   // Windows may still have it muted from before
             {
                 audio.SetMicMuted(ModelName, muted);
                 windowsMic = muted;
@@ -212,12 +216,31 @@ namespace DacEqSwitcher
             Changed?.Invoke();
         }
 
+        public void SetMicVolume(double percent)
+        {
+            int volume = (int)DacControl.Nearest("micVol", percent);
+            if (DacHasMic) Dac.Set("micVol", volume);
+            else
+            {
+                audio.SetMicVolume(ModelName, volume);
+                windowsMicVolume = volume;
+            }
+            Changed?.Invoke();
+        }
+
+        void LookAtMic()
+        {
+            if (DacHasMic) return;
+            windowsMic = audio.MicMuted(ModelName);
+            windowsMicVolume = audio.MicVolume(ModelName);
+        }
+
         /// Looks at what Windows doesn't report. Only while the window is open.
         public void Refresh()
         {
-            bool? muted = MicMuted;
-            if (!Dac.State.Has("micMute")) windowsMic = audio.MicMuted(ModelName);
-            bool changed = muted != MicMuted;
+            var before = Tuple.Create(MicMuted, MicVolume);
+            LookAtMic();
+            bool changed = !before.Equals(Tuple.Create(MicMuted, MicVolume));
             changed |= CheckRate();
             CheckApo();
             if (changed) Changed?.Invoke();
@@ -232,6 +255,7 @@ namespace DacEqSwitcher
                 case "eq": PickEq((string)value); break;
                 case "eqOn": SetEqOn((double)value == 1); break;
                 case "micMute": MuteMic((double)value == 1); break;
+                case "micVol": SetMicVolume((double)value); break;
                 case "scene": Dac.RecallScene((int)(double)value); break;
                 case "outs": if (Dac.Known) SetDac(OutputKey, (double)value); break;
                 case "vol":

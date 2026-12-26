@@ -126,8 +126,9 @@ export function menu(opener, list, current, advanced = []) {
   buttons[Math.max(0, items.indexOf(current))]?.focus();
 }
 
-const buttonsRow = (ok) =>
-  `<div class="row end"><button class="btn main">${esc(ok)}</button><button class="btn" type="button" data-cancel>Cancel</button></div>`;
+/* The buttons that confirm, numbered, and Cancel. */
+const buttonsRow = (...names) =>
+  `<div class="row end">${names.map((name, i) => `<button class="btn${i ? '' : ' main'}" value="${i}">${esc(name)}</button>`).join('')}<button class="btn" type="button" data-cancel>Cancel</button></div>`;
 
 /** Shows a window and waits for it. read gives the result if it was confirmed; otherwise the result is undefined. */
 function ask(html, read, start) {
@@ -135,23 +136,25 @@ function ask(html, read, start) {
   return new Promise((resolve) => {
     dialog.innerHTML = html;
     dialog.returnValue = '';
-    $('form', dialog).onsubmit = () => (dialog.returnValue = 'ok');
     $('[data-cancel]', dialog).onclick = () => dialog.close('');
-    dialog.onclose = () => resolve(dialog.returnValue === 'ok' ? read?.(dialog) : undefined);
+    dialog.onclose = () => resolve(dialog.returnValue ? read(dialog) : undefined);
     dialog.showModal();
     start(dialog);
   });
 }
 
-/** Asks before something that can't be taken back. True if confirmed. */
-export async function confirm(title, text, ok) {
-  const html = `<form method="dialog" class="warn"><h2>${esc(title)}</h2><p>${esc(text)}</p>${buttonsRow(ok)}</form>`;
-  return !!(await ask(
+/** Asks which of a few ways to do something that can't be taken back. The number of the button, or undefined if cancelled. */
+export function choose(title, text, ...names) {
+  const html = `<form method="dialog" class="warn"><h2>${esc(title)}</h2><p>${esc(text)}</p>${buttonsRow(...names)}</form>`;
+  return ask(
     html,
-    () => true,
+    (dialog) => +dialog.returnValue,
     (dialog) => $('[data-cancel]', dialog).focus(),
-  ));
+  );
 }
+
+/** Asks before something that can't be taken back. True if confirmed. */
+export const confirm = async (title, text, ok) => (await choose(title, text, ok)) === 0;
 
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 

@@ -50,10 +50,13 @@ export const DX1_OPTIONS = {
 export const LINE = 1;
 export const PHONES = 2;
 export const OPTICAL = 4;
-const OUTPUTS = [
+export const SINGLE_OUTPUTS = [
   [LINE, 'Line out'],
   [PHONES, 'Headphones'],
   [OPTICAL, 'Optical'],
+];
+const OUTPUTS = [
+  ...SINGLE_OUTPUTS,
   [LINE + PHONES, 'Line out + Headphones'],
   [LINE + OPTICAL, 'Line out + Optical'],
   [PHONES + OPTICAL, 'Headphones + Optical'],
@@ -83,5 +86,9 @@ export const idle = {
   link: (v) => !both(v) || v.fixed,
   target: (v) => !both(v) || v.fixed || v.link,
 };
+
+/* Balance in dB: to the left below 0, to the right above. */
+export const MOST_BALANCE = 9.5;
+export const balanceName = (db) => (db ? `${db < 0 ? 'L' : 'R'} ${Math.abs(db).toFixed(1)} dB` : 'Center');
 
 export const hasMic = () => S.micMute != null && !(isDx1() && S.v.input === 1);

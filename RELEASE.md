@@ -4,12 +4,15 @@
 - The EQ switches faster when you change the input: it no longer waits for Windows to report a new sample rate first.
 - DAC settings: "Save to C1", "C2" and "C3" save the current settings to that scene, with no delay or cut in the sound. It asks first. A frame shows which cards belong to a scene.
 - DAC settings: an (i) beside each setting explains it.
-- EQ profiles: the list is now a dropdown, so the sliders get the full width.
+- EQ profiles: the list is now a dropdown at the top right, so the sliders get the full width.
 - The EQ sliders go from -30 to +30 dB.
 - A new rule opens right away, called Rule 1, Rule 2 and so on. The name can be changed at the top.
 - The side bar shows only icons and opens when the mouse is on it.
 - Impulse responses at another sample rate than the DAC's are no longer converted. The app tells you they are invalid and leaves them out.
-- Microphone volume is removed. The microphone button on Home mutes it.
+- DAC settings: balance for line out and headphones, and for optical. On Home and DAC settings, three buttons choose which outputs play.
+- Microphone volume is on DAC settings now. The microphone button on Home mutes it.
+- Settings: factory reset of the DAC.
+- The settings are in the order of the sound: input, output, volume, then the knob, remote and display.
 - Works with DX1 II firmware 16.19 and later, where the DAC mutes the microphone itself instead of Windows. Home then also has a light that shows when the sound clips.
 - While the side bar is closed it shows the sample rate.
 

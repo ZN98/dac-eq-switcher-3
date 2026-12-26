@@ -110,8 +110,8 @@ namespace DacEqSwitcher
                 case How.Toggle: target.Change(a.Type, now.Equals(0.0) ? 1.0 : 0.0); break;
                 case How.Next: Move(a, now, 1); break;
                 case How.Previous: Move(a, now, -1); break;
-                case How.Up: target.Change(a.Type, Moved((double)now, (double)a.Value)); break;
-                case How.Down: target.Change(a.Type, Moved((double)now, -(double)a.Value)); break;
+                case How.Up: target.Change(a.Type, Moved(a.Type, (double)now, (double)a.Value)); break;
+                case How.Down: target.Change(a.Type, Moved(a.Type, (double)now, -(double)a.Value)); break;
                 case How.Hold:
                     target.Change(a.Type, a.Value);
                     held.Push(new Held { Type = a.Type, Was = now, Became = target.Get(a.Type), Output = target.Get("outs") });
@@ -120,10 +120,10 @@ namespace DacEqSwitcher
         }
 
         /// The DAC doesn't have every half dB, but a step always goes somewhere.
-        static double Moved(double from, double by)
+        static double Moved(string type, double from, double by)
         {
-            double to = DacControl.Step(from + by);
-            return to == from ? DacControl.Step(from + Math.Sign(by)) : to;
+            double to = DacControl.Nearest(type, from + by);
+            return to == from ? DacControl.Nearest(type, from + Math.Sign(by)) : to;
         }
 
         /// The next one in the list, and after the last the first again.

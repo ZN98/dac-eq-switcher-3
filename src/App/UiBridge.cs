@@ -81,7 +81,7 @@ namespace DacEqSwitcher
                 },
                 ["v"] = values,
                 ["cap"] = app.VolumeLimit,
-                ["micMute"] = app.MicMuted, ["clip"] = dac.Clipping,
+                ["micMute"] = app.MicMuted, ["micVol"] = app.MicVolume, ["clip"] = dac.Clipping,
                 ["eq"] = app.Eq, ["eqOn"] = settings.EqOn, ["def"] = settings.DefaultEq, ["heldEq"] = app.RuleHoldsEq, ["eqVersion"] = app.EqVersion, ["eqs"] = app.Eqs.Names(),
                 ["rules"] = settings.Rules.Select(r => r.ToJson()).ToList(),
                 ["live"] = app.LiveRules.Select(r => settings.Rules.IndexOf(r)).ToList(),
@@ -133,8 +133,10 @@ namespace DacEqSwitcher
                 // the DAC
                 case "set": app.SetDac(c.Str("key"), c.Num("value")); return null;
                 case "micMute": app.MuteMic(c.Flag("value")); return null;
+                case "micVol": app.SetMicVolume(c.Num("value")); return null;
                 case "scene": app.Dac.RecallScene(c.Int("scene")); return null;
                 case "scene.save": app.Dac.SaveScene(c.Int("scene")); return null;
+                case "dac.reset": app.Dac.FactoryReset(c.Flag("ownEq")); return null;
 
                 // EQs
                 case "eq.pick": app.PickEq(name); return null;

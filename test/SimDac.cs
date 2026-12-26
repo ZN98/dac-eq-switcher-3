@@ -20,11 +20,12 @@ namespace DacEqSwitcher.Tests
         {
             { 0x7300, 4 }, { 0x7500, 0 }, { 0x7900, 0 }, { 0x7A00, 1 }, { 0x7B00, 0 }, { 0x7C00, 0 }, { 0x7D00, 2 }, { 0x8102, 0 }, { 0x8105, 0x23071607 },
             { 0x8109, 0 }, { 0x810E, 0 }, { 0x810F, 0 }, { 0x8200, 1 << 16 }, { 0x8300, 4 << 16 }, { 0x7100, 1 }, { 0x1204, 0 }, { 0x1107, 48000 },
+            { 0x810B, 0 }, { 0x810C, 0 },
         };
         readonly uint[] output = { 0, 0, 1, 590, 650, 600, 700, 0, 0, 0, 0, 0, 0 };   // by frame: state, headphones, line out, both, optical, mute
         readonly uint[] cycle = { 0, 0, 127, 7, 7, 255, 15, 7 };
         readonly Dictionary<uint, uint[]> scenes = new Dictionary<uint, uint[]>();
-        static readonly int[] sceneRegisters = { 0x7300, 0x7500, 0x7B00, 0x7C00 };
+        static readonly int[] sceneRegisters = { 0x7300, 0x7500, 0x7B00, 0x7C00, 0x810B, 0x810C };
         bool connected;
         int filled = Environment.TickCount;
 
@@ -33,7 +34,11 @@ namespace DacEqSwitcher.Tests
 
         /// Has firmware that mutes the microphone itself and reports clipping.
         public bool Modern;
-        public uint MicMuted, MetersOn;
+        public uint MicMuted, MicVolume = 70, MetersOn;
+
+        /// Which resets were done, in order. While it is busy with one it reports that as its state.
+        public string Resets = "";
+        const int ResetMs = 2200;
         uint micChanges;
 
         public bool Unplugged;
@@ -85,9 +90,9 @@ namespace DacEqSwitcher.Tests
         {
             if (!Modern) return;
             Report(0x8112, 1 << 16 | 127, 1, 4);
-            Report(0x8112, 70 | MicMuted << 8 | 1 << 9 | 1 << 10, 2, 4);
+            Report(0x8112, MicVolume | MicMuted << 8 | 1 << 9 | 1 << 10, 2, 4);
             Report(0x8112, ++micChanges, 3, 4);
-            Report(0x8112, 70, 4, 4);
+            Report(0x8112, MicVolume, 4, 4);
         }
 
         /// Sends the levels, as a real one does all the time when it was asked to.
@@ -113,6 +118,16 @@ namespace DacEqSwitcher.Tests
             foreach (var v in values.Where(v => v.Key != 0x1204)) Report(v.Key, v.Value);
             for (int i = 1; i <= 7; i++) Report(Cycle, cycle[i], i, 7);
             ReportOutput();
+        }
+
+        void Reset(int cmd, string what, uint state)
+        {
+            if (values[0x7100] == 5 || values[0x7100] == 8) Mistakes.Add("reset while busy");
+            Resets += what + " ";
+            Report(cmd, 1);
+            values[0x7100] = state;
+            Report(0x7100, state);
+            new Timer(t => { ((Timer)t).Dispose(); TurnedTo(0x7100, 1); }).Change(ResetMs, Timeout.Infinite);
         }
 
         void StoreScene(uint n) => scenes[n] = output.Skip(2).Take(5).Concat(sceneRegisters.Select(r => values[r])).ToArray();
@@ -151,7 +166,7 @@ namespace DacEqSwitcher.Tests
             uint value = (uint)(f[7] << 24 | f[8] << 16 | f[9] << 8 | f[10]);
             lock (gate)
             {
-                if (cmd == 0x8111 || cmd == 0x8112 || cmd == 0x111E || cmd == 0x111F)
+                if (cmd == 0x8110 || cmd == 0x8111 || cmd == 0x8112 || cmd == 0x111E || cmd == 0x111F)
                 {
                     if (Frame.Crc(f, 2, 9) != (f[11] << 8 | f[12])) Mistakes.Add("no checksum for " + cmd.ToString("X4"));
                     if (f[2] == 0x20 && !Modern) Mistakes.Add("wrote " + cmd.ToString("X4"));
@@ -159,6 +174,7 @@ namespace DacEqSwitcher.Tests
                     if (cmd == 0x111E) { Report(cmd, 0x0214037F); return; }
                     if (cmd == 0x111F) { MetersOn = value; Report(cmd, value); return; }
                     if (cmd == 0x8111) MicMuted = value;
+                    if (cmd == 0x8110) { MicVolume = value; MicMuted = 0; }
                     ReportMic();
                     return;
                 }
@@ -177,6 +193,12 @@ namespace DacEqSwitcher.Tests
                     case 0x110E: values[0x1204] = value == 0xFFFFFFFF ? 0u : 6u; return;
                     case 0x7700: StoreScene(value); return;
                     case 0x7800: RecallScene(value); return;
+                    case 0x8106: Reset(cmd, "eq", 8); return;
+                    case 0x7F00:
+                        values[0x7500] = values[0x810B] = values[0x810C] = 0;
+                        output[5] = 670;
+                        Reset(cmd, "settings", 5);
+                        return;
                     case Output:
                         if (count != 12) Mistakes.Add("output frame with count " + count);
                         if (index >= 3 && index <= 6 && value > 990) Mistakes.Add("volume " + value);

@@ -3,9 +3,9 @@
 import { $, $$, esc, fill, press } from './dom.js';
 import { FREQUENCIES, plot } from './graph.js';
 import { call, send } from './host.js';
-import { NO_EQ, OPTICAL, LINE, PHONES, S, hasMic, idle, inputs, isDx1, outputKey, outputs } from './state.js';
+import { NO_EQ, OPTICAL, LINE, PHONES, S, SINGLE_OUTPUTS, hasMic, idle, inputs, isDx1, outputKey, outputs } from './state.js';
 import { ruleName } from './rules.js';
-import { setVolume, step } from './volume.js';
+import { setOutputs, setVolume, step } from './volume.js';
 
 /* ---- graph ---- */
 let drawn;
@@ -109,6 +109,7 @@ export function setUp() {
   const chosen = (id, act) => ($(id).onclick = ({ target }) => target.closest('button') && act(+target.closest('button').dataset.v));
   chosen('#scene', (scene) => send('scene', { scene }));
   chosen('#input', (value) => send('set', { key: 'input', value }));
+  chosen('#route', (bit) => setOutputs(S.v.mask ^ bit));
   chosen('#gain', (value) => send('set', { key: 'gain', value }));
   $('#active').onclick = (e) => e.target.closest('button') && $('[data-page=rules]').click();
   new ResizeObserver(() => plot($('#graph'), curves)).observe($('#graph'));
@@ -118,6 +119,23 @@ const choices = (list, chosen) =>
   list.map(([value, name]) => `<option value="${esc(value)}"${value === chosen ? ' selected' : ''}>${esc(name)}</option>`).join('');
 const segments = (names, from = 0) => names.map((name, i) => `<button data-v="${i + from}">${name}</button>`).join('');
 const pressOne = (group, value) => $$('button', group).forEach((button) => press(button, +button.dataset.v === value));
+
+/** The DX1 II can play through several outputs; the DX5 II has a list of ways to combine its own. */
+function renderOutput(v) {
+  $('#route').hidden = !isDx1();
+  $('#output').hidden = isDx1();
+  if (!isDx1()) {
+    fill($('#output'), choices(outputs(), v[outputKey()]));
+    $('#output').value = v[outputKey()];
+    return;
+  }
+  fill($('#route'), SINGLE_OUTPUTS.map(([bit, name]) => `<button data-v="${bit}">${name}</button>`).join(''));
+  for (const button of $$('#route button')) {
+    const bit = +button.dataset.v;
+    press(button, !!(v.mask & bit));
+    button.disabled = !!v.fixed && bit === PHONES;
+  }
+}
 
 export function render() {
   const { v, dac } = S;
@@ -160,8 +178,7 @@ export function render() {
   if (fill($('#input'), isDx1() ? segments(inputs()) : segments(['USB', 'Opt', 'Coax', 'BT'])))
     $$('#input button').forEach((b, i) => b.setAttribute('aria-label', inputs()[i]));
   pressOne($('#input'), v.input);
-  fill($('#output'), choices(outputs(v.fixed), v[outputKey()]));
-  $('#output').value = v[outputKey()];
+  renderOutput(v);
   pressOne($('#gain'), v.gain);
   $$('#gain button').forEach((button) => (button.disabled = idle.gain(v)));
 }

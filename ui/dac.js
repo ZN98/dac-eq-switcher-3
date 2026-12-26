@@ -1,11 +1,11 @@
 /* DAC settings: everything the DAC stores, and its scenes. */
 
-import { picker, row, segments, show, showNumber, slider, toggle, watch } from './controls.js';
+import { balance, picker, row, segments, several, show, showNumber, slider, toggle, watch } from './controls.js';
 import { $, $$, confirm, esc, icon, note } from './dom.js';
 import { send } from './host.js';
 import { INFO } from './info.js';
-import { DX1_OPTIONS, FILTERS, KNOB_ACTIONS, PHONES, S, idle, inputs, isDx1, outputs } from './state.js';
-import { setVolume } from './volume.js';
+import { DX1_OPTIONS, FILTERS, KNOB_ACTIONS, PHONES, S, SINGLE_OUTPUTS, hasMic, idle, inputs, isDx1, outputs } from './state.js';
+import { setOutputs, setVolume } from './volume.js';
 
 const page = $('#p-dac');
 
@@ -15,14 +15,13 @@ const card = (title, rows) => `<section class="card"><div class="head"><h2>${tit
 
 function buildDx1() {
   const scenes = [1, 2, 3].map((n) => `<button class="btn" data-scene="${n}">Save to C${n}</button>`).join('');
-  const playThrough = outputs().map(([value, name]) => `<option value="${value}">${name}</option>`);
   // what a scene holds is framed together with the buttons that store it
   page.innerHTML =
     `<section class="col scene" aria-label="Scene settings"><div class="save"><h2>Scenes</h2><div class="scenes">${scenes}</div></div>` +
     card('Input', segments('input', 'Source', inputs()) + segments('optMode', 'Optical input mode', DX1_OPTIONS.optMode)) +
     card(
       'Output',
-      row('Play through', `<select aria-label="Play through" data-key="mask">${playThrough.join('')}</select>`) +
+      several('mask', 'Play through', SINGLE_OUTPUTS) +
         segments('gain', 'Headphone gain', ['Low', 'High']) +
         picker('filter', 'PCM filter', FILTERS),
     ) +
@@ -31,9 +30,12 @@ function buildDx1() {
       toggle('fixed', 'Fixed 0 dB') +
         toggle('link', 'Link volumes') +
         slider('vol', 'Line out / headphones', -99, 0, ' dB') +
-        slider('optVol', 'Optical output', -99, 0, ' dB'),
+        slider('optVol', 'Optical output', -99, 0, ' dB') +
+        balance('bal', 'Analog balance') +
+        balance('optBal', 'Optical balance'),
     ) +
     '</section><div class="col">' +
+    card('Microphone', slider('micVol', 'Microphone volume', 0, 100, '%')) +
     card(
       'Knob',
       segments('target', 'Knob adjusts', DX1_OPTIONS.target, 'uneven') +
@@ -94,14 +96,22 @@ function buildDx5() {
 }
 
 export function setUp() {
-  watch(page, change, (key, value, range) => showNumber(range, (range.value = setVolume(key, value))));
+  watch(page, change, (key, value, range) => {
+    if (isVolume(key)) range.value = value = setVolume(key, value);
+    else change(key, value);
+    showNumber(range, value);
+  });
 }
 
+const isVolume = (key) => key === 'vol' || key === 'optVol';
+
 async function change(key, value) {
-  if (key === 'vol' || key === 'optVol') {
+  if (key === 'micVol') return send('micVol', { value });
+  if (isVolume(key)) {
     setVolume(key, value);
     return render();
   }
+  if (key === 'mask') return setOutputs(value);
   if (key === 'fixed') {
     const sure = value
       ? await confirm(
@@ -131,9 +141,10 @@ export function render() {
   const off = Object.keys(idle).filter((key) => idle[key](v));
   if (S.cap != null) off.push('fixed');
   if (!v.remote) off.push('arrow', 'rmute');
+  if (!hasMic()) off.push('micVol');
+  show(page, { ...v, micVol: S.micVol }, off);
   // fixed 0 dB leaves out headphones
-  $$('[data-key=mask] option', page).forEach((option) => (option.hidden = !!v.fixed && !!(option.value & PHONES)));
-  show(page, v, off);
+  $(`[data-key=mask] [data-v="${PHONES}"]`, page).disabled = !!v.fixed;
 }
 
 /* ---- what the knob and remote step through ---- */

@@ -245,7 +245,7 @@ function conditionControls({ t, op, v }) {
     case 'verb':
       return verb;
     case 'minutes':
-      return `${verb}${number(name, v, 1, 600, 1)}minutes`;
+      return `${verb}${number(name, v, { min: 1, max: 600, step: 1, unit: 'minutes' })}`;
     case 'program':
       return (
         select(

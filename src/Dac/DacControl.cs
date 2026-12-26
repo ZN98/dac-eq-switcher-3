@@ -16,13 +16,14 @@ namespace DacEqSwitcher
         const int ClipShownMs = 1000;
         const int SceneMs = 700;       // for the DAC to report a scene it was told to recall
         const int SceneQuietMs = 150;  // once it has started to, the scene is in when nothing came for this long
+        const int ResetStartMs = 1800, ResetLookMs = 300, ResetMostMs = 12000;   // for the DAC to begin with a reset, and to be done
         static readonly string[] volumes = { "vol", "optVol", "volHp", "volLo", "volBoth" };
         static readonly string[] outputs = { "mask", "fixed", "link", "target", "word" };
-        static readonly string[] sceneSettings = { "input", "optMode", "gain", "filter", "mask", "fixed", "link", "target", "out" };   // volumes aside
+        static readonly string[] sceneSettings = { "input", "optMode", "gain", "filter", "mask", "fixed", "link", "target", "bal", "optBal", "out" };   // volumes aside
 
         readonly DacConnection connection;
         readonly DacState said = new DacState();
-        readonly Later settle, fadeStep, clipEnd;
+        readonly Later settle, fadeStep, clipEnd, resetStep;
         double? fadeTo;
         double fadeFrom;
         int fadeStart;
@@ -63,6 +64,7 @@ namespace DacEqSwitcher
             settle = new Later(Settle);
             fadeStep = new Later(FadeStep);
             clipEnd = new Later(() => ShowClipping(false));
+            resetStep = new Later(ResetStep);
         }
 
         public void Start() => connection.Start();
@@ -109,6 +111,7 @@ namespace DacEqSwitcher
         void OnDisconnected(string reason)
         {
             StopFade();
+            resetStep.Stop();
             Connected = false;
             Problem = reason;
             Changed?.Invoke(true);
@@ -227,6 +230,18 @@ namespace DacEqSwitcher
             return Math.Max(-99, Math.Min(0, db));
         }
 
+        /// The nearest value a setting that isn't a list has.
+        public static double Nearest(string type, double value)
+        {
+            switch (type)
+            {
+                case "micVol": return Math.Max(0, Math.Min(100, Math.Round(value)));
+                case "bal":
+                case "optBal": return Math.Max(-9.5, Math.Min(9.5, Math.Round(value * 2) / 2));
+                default: return Step(value);
+            }
+        }
+
         // ---------------------------------------------------------------- scenes --
         public void RecallScene(int scene)
         {
@@ -265,11 +280,44 @@ namespace DacEqSwitcher
             Changed?.Invoke(false);
         }
 
+        // --------------------------------------------------------- factory reset --
+        bool eqResetting;
+        int resetSince;
+
+        /// Puts the DAC's settings back to how it came. ownEq: the EQs stored in it too.
+        public void FactoryReset(bool ownEq)
+        {
+            if (!Known) return;
+            StopFade();
+            eqResetting = ownEq && Model.ResetFirst != null;
+            SendReset(eqResetting ? Model.ResetFirst : Model.FactoryReset(ownEq));
+        }
+
+        void SendReset(byte[] message)
+        {
+            connection.Send("reset", new[] { message });
+            resetSince = Environment.TickCount;
+            resetStep.Start(ResetStartMs);
+        }
+
+        /// Waits until the DAC is done. Then come the other settings, if these were its EQs; at the end it is asked for everything again.
+        void ResetStep()
+        {
+            if (said["busy"] == 1 && Environment.TickCount - resetSince < ResetMostMs) resetStep.Start(ResetLookMs);
+            else if (eqResetting)
+            {
+                eqResetting = false;
+                SendReset(Model.FactoryReset(true));
+            }
+            else connection.Send("reset", Model.Hello());
+        }
+
         public void Dispose()
         {
             settle.Dispose();
             fadeStep.Dispose();
             clipEnd.Dispose();
+            resetStep.Dispose();
             connection.Dispose();
         }
     }

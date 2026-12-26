@@ -8,8 +8,9 @@ namespace DacEqSwitcher
     /// Settings (as the interface and the rules use them):
     ///   mask       outputs in use: 1 line out, 2 headphones, 4 optical, added together
     ///   vol        line out and headphones, dB;  optVol  optical, dB
+    ///   bal, optBal   balance of the two, dB: to the left below 0, to the right above
     ///   fixed      1 = fixed 0 dB;  link  1 = both volumes move together;  target  what the knob turns: 0 vol, 1 optVol
-    ///   input      0 USB, 1 optical;  optMode  optical compatibility 0-1;  gain  0 low, 1 high;  filter  0-7
+    ///   input      0 USB, 1 optical;  optMode  optical input mode 0-1;  gain  0 low, 1 high;  filter  0-7
     ///   mute, power, remote, dacEq (the DAC's own EQ)   0 off, 1 on
     ///   bright 0-2;  show  0 volume, 1 sample rate;  off  screen off after 5 s, 10 s, 30 s, 60 s, never
     ///   standby    after 1, 5, 10 minutes, never
@@ -17,7 +18,7 @@ namespace DacEqSwitcher
     ///   k1, k2     what a single and double press do (see KnobActions)
     ///   cycOutput, cycFixed, cycRoute, cycFilter, cycEq, cycScene   what the knob and remote step through, one bit each
     ///              (cycRoute and cycEq belong to the DAC's own EQ)
-    ///   micMute    0, 1;  micReady  1 = the microphone can be used. Only from firmware 16.19 on; before, muting it was up to Windows
+    ///   micMute    0, 1;  micVol  its volume, percent;  micReady  1 = the microphone can be used. Only from firmware 16.19 on; before, both were up to Windows
     ///   meters     1 = it can report clipping (also from 16.19 on)
     ///   scene      the scene just recalled on the DAC;  rate  Hz;  firmware  one byte per part
     sealed class Dx1 : DacModel
@@ -25,12 +26,19 @@ namespace DacEqSwitcher
         const int Connect = 0x1101, Agree = 0x1120, SampleRate = 0x1107, EqSelect = 0x110E, EqOn = 0x1204,
                   Power = 0x7100, Filter = 0x7300, Gain = 0x7500, SceneSave = 0x7700, SceneCall = 0x7800, Standby = 0x7900, Bright = 0x7A00,
                   Input = 0x7B00, OptMode = 0x7C00, ScreenOff = 0x7D00, RemoteLock = 0x8102, Firmware = 0x8105, Show = 0x8109,
-                  Output = 0x810A, Cycle = 0x810D, RemoteArrow = 0x810E, RemoteMute = 0x810F, KnobSingle = 0x8200, KnobDouble = 0x8300,
-                  MicMute = 0x8111, MicState = 0x8112, MeterAbility = 0x111E, Meters = 0x111F;
+                  Output = 0x810A, Balance = 0x810B, OpticalBalance = 0x810C, Cycle = 0x810D, RemoteArrow = 0x810E, RemoteMute = 0x810F, KnobSingle = 0x8200, KnobDouble = 0x8300,
+                  MicVolume = 0x8110, MicMute = 0x8111, MicState = 0x8112, MeterAbility = 0x111E, Meters = 0x111F,
+                  Reset = 0x7F00, ResetOwnEq = 0x8106;
 
         // Frames of the Output block
         const int OutputFrames = 12, FrameState = 2, FrameHeadphones = 3, FrameLine = 4, FrameBoth = 5, FrameOptical = 6, FrameMute = 7;
         const int CycleFrames = 7;
+
+        // What Power says; any other number means it is busy, for example with a reset
+        const int On = 1, Asleep = 2, ScreenIsOff = 11;
+
+        // The DAC counts the balance in half dB: 1-19 to the left, 20-38 to the right
+        const int MostBalance = 19;
 
         // Microphone: the first frame of its state tells the version and what it can do, the second how it is
         const int MicCan = 1, MicIs = 2, MicVersion = 1, MicAbilities = 31, MicMutedBit = 8, MicReadyBit = 9;
@@ -105,7 +113,9 @@ namespace DacEqSwitcher
             {
                 case Output: return ReadOutput(f, s);
                 case Cycle: return f.Index > 0 && f.Index < cycles.Length && cycles[f.Index] != null && s.Set(cycles[f.Index], v);
-                case Power: return s.Set("power", v == 2 ? 0 : 1);   // 1 on, 2 standby, 11 on with the screen off
+                case Power: return s.Set("busy", v == On || v == Asleep || v == ScreenIsOff ? 0 : 1) | s.Set("power", v == Asleep ? 0 : 1);
+                case Balance: return ReadBalance(s, "bal", v);
+                case OpticalBalance: return ReadBalance(s, "optBal", v);
                 case RemoteLock: return s.Set("remote", v == 0 ? 1 : 0);
                 case EqOn: return s.Set("dacEq", ((v & 4) != 0 ? (v & 2) != 0 : (v & 1) != 0) ? 1 : 0);
                 case MicState: return ReadMic(f, s);
@@ -130,7 +140,15 @@ namespace DacEqSwitcher
             if (f.Index == MicCan) micKnown = f.Value >> 16 == MicVersion && (f.Value & MicAbilities) == MicAbilities;
             if (f.Index != MicIs || !micKnown) return false;
             ownMic = true;
-            return s.Set("micMute", f.Value >> MicMutedBit & 1) | s.Set("micReady", f.Value >> MicReadyBit & 1);
+            return s.Set("micVol", Math.Min(100, f.Value & 0xFF)) | s.Set("micMute", f.Value >> MicMutedBit & 1) | s.Set("micReady", f.Value >> MicReadyBit & 1);
+        }
+
+        static bool ReadBalance(DacState s, string key, int v) => v >= 0 && v <= 2 * MostBalance && s.Set(key, (v <= MostBalance ? -v : v - MostBalance) / 2.0);
+
+        static byte[] SetBalance(int cmd, double db)
+        {
+            int v = Math.Max(-MostBalance, Math.Min(MostBalance, (int)Math.Round(db * 2)));
+            return Frame.Write(cmd, v <= 0 ? -v : v + MostBalance);
         }
 
         static bool ReadOutput(Frame f, DacState s)
@@ -186,10 +204,13 @@ namespace DacEqSwitcher
                     ShowVolume(s);
                     yield return Frame.Write(Output, (uint)s["word"], FrameState, OutputFrames);
                     break;
-                case "power": yield return Frame.Write(Power, v != 0 ? 1 : 2); break;
+                case "bal": yield return SetBalance(Balance, s["bal"]); break;
+                case "optBal": yield return SetBalance(OpticalBalance, s["optBal"]); break;
+                case "power": yield return Frame.Write(Power, v != 0 ? On : Asleep); break;
                 case "remote": yield return Frame.Write(RemoteLock, v != 0 ? 0 : 1); break;
+                case "micVol":
                 case "micMute":
-                    yield return Frame.WriteChecked(MicMute, v);
+                    yield return Frame.WriteChecked(key == "micVol" ? MicVolume : MicMute, v);
                     yield return null;
                     yield return Frame.ReadChecked(MicState);
                     break;
@@ -240,5 +261,8 @@ namespace DacEqSwitcher
             yield return Frame.Write(SceneSave, scene);
             yield return null;
         }
+
+        public override byte[] ResetFirst => Frame.Write(ResetOwnEq, 1);
+        public override byte[] FactoryReset(bool ownEq) => Frame.Write(Reset, 1);
     }
 }

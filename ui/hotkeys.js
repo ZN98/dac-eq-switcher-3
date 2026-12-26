@@ -186,7 +186,7 @@ function edit(i) {
     const at = placeOf(target);
     const action = hotkey.do[at];
     if (target.dataset.part === 'how') hotkey.do[at] = withHow(action, +target.value);
-    else if (action.how === 'up' || action.how === 'down') action.v = readStep(target.value);
+    else if (action.how === 'up' || action.how === 'down') action.v = readStep(action, target.value);
     else action.v = readValue(action, target.value);
     refresh();
   };

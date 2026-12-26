@@ -28,7 +28,7 @@ namespace DacEqSwitcher
             }
         }
 
-        const int GetAll = 0x710C, SetPower = 0x7101, SetVolume = 0x7102, SetMute = 0x7103, Commit = 0x7134, Recall = 0x7111;
+        const int GetAll = 0x710C, SetPower = 0x7101, SetVolume = 0x7102, SetMute = 0x7103, Commit = 0x7134, Recall = 0x7111, Reset = 0x710B;
         const int IndexPower = 0, IndexVolume = 9, IndexMute = 10, IndexRate = 27;
         const string OffOn = "Off|On", Memory = "By input|By output|Off";
         const string Keys = "Switch input|Select output|Home screen|Brightness|Screen off|Mute|EQ slot|Power trigger|PCM filter|Headphone gain|EQ on or off|Crossfeed|Crossfeed setting|Play / pause|Previous track|Next track";
@@ -111,6 +111,8 @@ namespace DacEqSwitcher
             }
             yield return Frame.Write(Commit, 1);
         }
+
+        public override byte[] FactoryReset(bool ownEq) => Frame.Write(Reset, ownEq ? 1 : 0);
 
         public override IEnumerable<byte[]> RecallScene(int scene)
         {

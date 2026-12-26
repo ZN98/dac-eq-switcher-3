@@ -1,7 +1,7 @@
 /* Settings of the app itself. */
 
 import { row, show, toggle, watch } from './controls.js';
-import { $, fill, note } from './dom.js';
+import { $, choose, fill, note } from './dom.js';
 import { call, send } from './host.js';
 import { S } from './state.js';
 
@@ -15,7 +15,7 @@ const APO = {
 };
 
 const page = $('#p-set');
-const button = (act, label) => `<button class="btn" data-act="${act}">${label}</button>`;
+const button = (act, label, off) => `<button class="btn" data-act="${act}"${off ? ' disabled' : ''}>${label}</button>`;
 const card = (title, rows) => `<div class="col"><section class="card"><div class="head"><h2>${title}</h2></div>${rows}</section></div>`;
 
 export function setUp() {
@@ -24,6 +24,7 @@ export function setUp() {
     const act = target.dataset.act;
     if (!act) return;
     if (act.startsWith('apo.')) return send(act);
+    if (act === 'dac.reset') return resetDac();
     target.disabled = true;
     try {
       const message = await call(act);
@@ -32,6 +33,14 @@ export function setUp() {
       target.disabled = false;
     }
   });
+}
+
+async function resetDac() {
+  const text = 'Its settings and scenes go back to how it came. Include the PEQs stored in the DAC?';
+  const choice = await choose('Factory reset the DAC?', text, 'Include PEQs', 'Settings only');
+  if (choice == null) return;
+  send('dac.reset', { ownEq: choice === 0 });
+  note('Resetting the DAC');
 }
 
 /** Equalizer APO's state beside the pages. */
@@ -56,7 +65,8 @@ export function render() {
         toggle('tell', 'Notify me when a rule changes something') +
         toggle('updates', 'Check for updates') +
         version +
-        row(`${S.dac.name ?? 'DAC'} firmware`, `<span class="muted">${S.dac.firmware ?? 'Unknown'}</span>`),
+        row(`${S.dac.name ?? 'DAC'} firmware`, `<span class="muted">${S.dac.firmware ?? 'Unknown'}</span>`) +
+        row('Factory reset DAC', button('dac.reset', 'Reset', !S.dac.on)),
     ) +
       card(
         'Equalizer APO',

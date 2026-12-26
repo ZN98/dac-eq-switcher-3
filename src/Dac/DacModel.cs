@@ -68,6 +68,11 @@ namespace DacEqSwitcher
         public abstract IEnumerable<byte[]> RecallScene(int scene);
         public virtual IEnumerable<byte[]> SaveScene(int scene) => throw new NotSupportedException();
 
+        /// Puts the settings back to how the DAC came. ownEq: the EQs stored in it too. ResetFirst: for a model that resets those
+        /// by a message of its own; it is busy with that for a while, and only then takes the other one.
+        public abstract byte[] FactoryReset(bool ownEq);
+        public virtual byte[] ResetFirst => null;
+
         /// The model for a USB product name, or null if it isn't supported.
         public static DacModel For(string product)
         {

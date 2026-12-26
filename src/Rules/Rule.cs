@@ -18,7 +18,7 @@ namespace DacEqSwitcher
         public int Number => Value is double d ? (int)d : 0;
     }
 
-    /// Something a rule sets: outs, eq, cap (a volume limit), micMute, or one of the DAC's settings.
+    /// Something a rule sets: outs, eq, cap (a volume limit), micMute, micVol, or one of the DAC's settings.
     sealed class RuleAction
     {
         public string Type;
