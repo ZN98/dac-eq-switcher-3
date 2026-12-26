@@ -10,7 +10,7 @@ import { setVolume } from './volume.js';
 const page = $('#p-dac');
 
 /* ---- the page ---- */
-const card = (title, rows, extra = '') => `<section class="card"><div class="head"><h2>${title}</h2>${extra}</div>${rows}</section>`;
+const card = (title, rows) => `<section class="card"><div class="head"><h2>${title}</h2></div>${rows}</section>`;
 
 function buildDx1() {
   const scenes = [1, 2, 3].map((n) => `<button class="btn" data-scene="${n}">Save to C${n}</button>`).join('');
@@ -34,12 +34,12 @@ function buildDx1() {
     ) +
     '</section><div class="col">' +
     card(
-      'Display',
+      'Display and power',
       segments('bright', 'Brightness', ['1', '2', '3']) +
         segments('show', 'Screen shows', DX1_OPTIONS.show) +
-        segments('off', 'Turn screen off after', DX1_OPTIONS.off),
+        segments('off', 'Turn screen off after', DX1_OPTIONS.off) +
+        segments('standby', 'Auto standby', DX1_OPTIONS.standby),
     ) +
-    card('Power', segments('standby', 'Auto standby', DX1_OPTIONS.standby)) +
     card(
       'Knob',
       segments('target', 'Knob controls', DX1_OPTIONS.target, 'uneven') +
@@ -49,8 +49,9 @@ function buildDx1() {
     ) +
     card(
       'Remote',
-      segments('arrow', '◀ ▶ keys', DX1_OPTIONS.arrow) + picker('rmute', 'Mute key', DX1_OPTIONS.rmute),
-      '<input type="checkbox" class="sw" aria-label="Remote" data-key="remote">',
+      toggle('remote', 'Remote control') +
+        segments('arrow', '◀ ▶ keys', DX1_OPTIONS.arrow) +
+        picker('rmute', 'Mute key', DX1_OPTIONS.rmute),
     ) +
     '</div>';
   $$('[data-scene]', page).forEach((button) => (button.onclick = () => saveScene(+button.dataset.scene)));
@@ -58,12 +59,11 @@ function buildDx1() {
   for (const key in INFO) nameOf(key).insertAdjacentHTML('beforeend', infoHtml(key));
 }
 
-/** The words that name a setting: beside its control, or the title of its card. */
+/** The words that name a setting. */
 function nameOf(key) {
   if (key === 'scenes') return $('.scene h2', page);
   if (key === 'cycle') return $('#cycle span');
-  const control = $(`[data-key=${key}]`, page);
-  return control.closest('.opt')?.firstElementChild ?? $('h2', control.closest('.head'));
+  return $(`[data-key=${key}]`, page).closest('.opt').firstElementChild;
 }
 
 const infoHtml = (key) =>

@@ -271,7 +271,7 @@ def dac_settings(app, shots):
     app.do(lambda p: p.click('#dialog .main'))
 
     missing = page.evaluate("[...document.querySelectorAll('#p-dac .opt, #p-dac h2')].filter((e) => !e.querySelector('.info')).map((e) => e.innerText)")
-    check(missing == ['Input', 'Output', 'Volume', 'Display', 'Power', 'Knob'], f'every setting explains itself: {missing}')
+    check(missing == ['Input', 'Output', 'Volume', 'Display and power', 'Knob', 'Remote'], f'every setting explains itself: {missing}')
     app.do(lambda p: p.hover('[data-info=standby]'), 300)
     check('without a signal' in page.inner_text('#tip'), 'when the mouse is on its (i)')
     snap(app, shots, 'info')

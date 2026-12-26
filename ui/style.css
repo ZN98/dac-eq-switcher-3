@@ -264,7 +264,7 @@ input[type='range'] {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  height: 48px;
+  height: 49px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -684,7 +684,7 @@ main > div {
 }
 
 /* ---- DAC settings and Settings ----
-   Every title row is 41 high and every setting 48, so that both columns end level with the other pages. */
+   Every title row is 41 high and every setting 49, so that both columns end level with the other pages. */
 .sheet {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -694,7 +694,7 @@ main > div {
 .col {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 17px;
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: none;
@@ -710,8 +710,8 @@ main > div {
 }
 
 /* What a scene holds: its cards in a frame, with the buttons that store it on top */
+
 .scene {
-  gap: 14px;
   padding: 0 10px 10px;
   border: 1px solid var(--line);
   border-radius: 20px;
@@ -720,9 +720,9 @@ main > div {
 
 .scene > .save {
   flex: none;
-  height: 101px;
-  margin-bottom: -14px;
-  padding: 10px 21px 0;
+  height: 86px;
+  margin-bottom: -17px;
+  padding: 3px 21px 0;
 }
 
 .scene h2 {
