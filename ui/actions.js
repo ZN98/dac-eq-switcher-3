@@ -72,48 +72,56 @@ const MENU = [
     ['Mute', ['mute', 'micMute']],
   ],
   [
-    ['Input', ['input']],
+    ['Input', ['input', 'optMode']],
     ['Output', ['outs', 'gain', 'filter', 'crossfeed']],
     ['Scenes', ['scene']],
   ],
   [
-    ['Display', ['bright', 'show', 'home']],
-    ['Power', ['power']],
-    ['Knob', ['target']],
-  ],
-];
-/* What is usually set once and left alone, for hotkeys only. */
-const ADVANCED = [
-  [
-    ['Input', ['optMode']],
-    ['Output', []],
-    ['Power', ['standby']],
-  ],
-  [
-    ['Display', ['off']],
-    ['Knob', ['k1', 'k2']],
-  ],
-  [
-    ['Volume', []],
+    ['Display', ['bright', 'off', 'show', 'home']],
+    ['Power', ['power', 'standby']],
+    ['Knob', ['target', 'k1', 'k2']],
     ['Remote', ['remote', 'arrow', 'rmute']],
   ],
 ];
-const ONLY_RULES = ['cap'];
-const ONLY_HOTKEYS = ['eqOn', 'link', 'crossfeed', 'scene', 'show', 'home', 'target'];
+const SET_ONCE = ['optMode', 'standby', 'k1', 'k2', 'remote', 'arrow', 'rmute'];
+/* without: what one of the two can't do, or has another way for (No EQ is one of the EQ profiles).
+   advanced: what is usually set once and left alone. */
+const FOR = {
+  hotkeys: { without: ['cap'], advanced: [...SET_ONCE, 'off'] },
+  rules: { without: ['scene', 'eqOn'], advanced: [...SET_ONCE, 'show', 'home'] },
+};
 
-const offered = (columns, others) =>
-  columns.map((column) => column.map(([heading, keys]) => [heading, keys.filter((t) => !others.includes(t) && setting(t) !== UNKNOWN)]));
-
-/** The menu's columns for addMenu, for rules or for hotkeys. */
-export const actionColumns = (forRules) => offered(MENU, forRules ? ONLY_HOTKEYS : ONLY_RULES);
-
-export function advancedColumns() {
-  if (isDx1()) return offered(ADVANCED, []);
-  // the DX5 II's own settings, under the headings of its cards
-  const usual = MENU.flat().flatMap(([, keys]) => keys);
-  const own = S.dac.settings.filter(({ key }) => key !== 'out' && !usual.includes(key));
+/** The rest of the DX5 II's own settings, under the headings of its cards. */
+function dx5Rest() {
+  const listed = MENU.flat().flatMap(([, keys]) => keys);
   const headingOf = ({ key, card }) => (card !== 'Keys' ? card : key.startsWith('remote') ? 'Remote' : 'Knob');
-  return ADVANCED.map((column) => column.map(([heading]) => [heading, own.filter((s) => headingOf(s) === heading).map((s) => s.key)]));
+  return S.dac.settings.filter(({ key }) => key !== 'out' && !listed.includes(key)).map((s) => [headingOf(s), s.key]);
+}
+
+/** Puts groups into three columns of about the same height. */
+function spread(groups) {
+  const columns = [[], [], []];
+  const height = (column) => column.reduce((sum, [, keys]) => sum + keys.length + 1, 0);
+  for (const group of groups) columns.reduce((low, column) => (height(column) < height(low) ? column : low)).push(group);
+  return columns;
+}
+
+/** The menu for 'rules' or 'hotkeys', as columns for addMenu: the usual settings and the advanced ones. */
+export function actionMenu(where) {
+  const { without, advanced } = FOR[where];
+  const rest = isDx1() ? [] : dx5Rest();
+  const pick =
+    (wanted) =>
+    ([heading, keys]) => [heading, keys.filter((t) => setting(t) !== UNKNOWN && !without.includes(t) && wanted(t))];
+  return {
+    usual: MENU.map((column) => column.map(pick((t) => !advanced.includes(t)))),
+    advanced: spread(
+      MENU.flat()
+        .map(pick((t) => advanced.includes(t)))
+        .map(([heading, keys]) => [heading, [...keys, ...rest.filter(([own]) => own === heading).map(([, key]) => key)]])
+        .filter(([, keys]) => keys.length),
+    ),
+  };
 }
 export const menuName = (t) => setting(t).menu ?? setting(t).name;
 

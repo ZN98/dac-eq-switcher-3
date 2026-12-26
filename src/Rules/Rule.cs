@@ -18,7 +18,7 @@ namespace DacEqSwitcher
         public int Number => Value is double d ? (int)d : 0;
     }
 
-    /// Something a rule sets. The types and the order they are applied in are in RuleEngine.Order.
+    /// Something a rule sets: outs, eq, cap (a volume limit), micMute, or one of the DAC's settings.
     sealed class RuleAction
     {
         public string Type;
@@ -49,9 +49,12 @@ namespace DacEqSwitcher
             foreach (var c in o.Items("when").OfType<Obj>()) rule.When.Add(new Condition { Type = c.Str("t"), Not = c.Int("op") == 1, Value = Plain(c, "v") });
             foreach (var a in o.Items("do").OfType<Obj>()) rule.Do.Add(new RuleAction { Type = a.Str("t"), Value = Plain(a, "v") });
             bool known = rule.When.Count > 0 && rule.When.All(c => Array.IndexOf(Conditions, c.Type) >= 0)
-                && rule.Do.Count > 0 && rule.Do.All(a => Array.IndexOf(RuleEngine.Order, a.Type) >= 0 && a.Value is string == (a.Type == "eq"));
+                && rule.Do.Count > 0 && rule.Do.All(a => CanSet(a.Type) && (a.Type == "eq" ? a.Value is string : a.Value is double));
             return known ? rule : null;
         }
+
+        /// Fixed 0 dB would ignore a volume limit. A scene is several settings at once, which couldn't be put back one by one.
+        static bool CanSet(string type) => type != null && type != "fixed" && type != "scene" && !type.StartsWith("cyc");
 
         static readonly string[] Conditions = { "out", "input", "gain", "run", "front", "full", "time", "day", "idle", "lock" };
 

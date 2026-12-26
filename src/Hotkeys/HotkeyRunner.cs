@@ -16,10 +16,6 @@ namespace DacEqSwitcher
     /// and what only lasts while it is held is undone when it is let go.
     sealed class HotkeyRunner : IDisposable
     {
-        /// The order things are done in, whatever order they were added in: a scene and the output change the volume, and the
-        /// EQ comes last, as in rules. What isn't listed comes in between.
-        static readonly string[] first = { "power", "scene", "input", "outs", "link" }, last = { "eqOn", "eq" };
-
         const int ReleaseMs = 25;   // how often to look whether a key is still down; Windows only tells when it is pressed
 
         sealed class Held
@@ -98,16 +94,10 @@ namespace DacEqSwitcher
             var hotkey = hotkeys[id - 1];
             bool again = hotkey == down;
             if (!again) Release();
-            foreach (var a in hotkey.Do.OrderBy(a => Place(a.Type))) if (!again || a.Repeats) Run(a);
+            foreach (var a in hotkey.Do.OrderBy(a => ChangeOrder.Of(a.Type))) if (!again || a.Repeats) Run(a);
             if (again || !hotkey.Repeats && !hotkey.Holds) return;
             down = hotkey;
             release.Start(ReleaseMs);
-        }
-
-        static int Place(string type)
-        {
-            int early = Array.IndexOf(first, type), late = Array.IndexOf(last, type);
-            return early >= 0 ? early - first.Length : late >= 0 ? late + 1 : 0;
         }
 
         void Run(HotkeyAction a)

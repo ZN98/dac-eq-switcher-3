@@ -226,6 +226,18 @@ namespace DacEqSwitcher.Tests
                 t.App.DeleteEq("HD 600");
                 Check.Same("No EQ No EQ", t.App.Settings.Rules[0].Do[0].Value + " " + t.App.Eq, "and a deleted one");
 
+                t.App.SetRules(new List<Rule> { t.Rule("All sorts", "all", 1.0, "k1", 3, "off", 0, "standby", 2, "target", 1, "link", 1, "outs", 5) });
+                string before = string.Join(" ", new[] { "k1", "off", "standby", "target", "link", "mask" }.Select(k => t.App.Dac.State[k]));
+                t.Around.True.Add("all");
+                t.App.RunRules();
+                Check.Same(null, Rule.FromJson(t.Rule("No", "lock", 1.0, "fixed", 1).ToJson()), "fixed 0 dB isn't for rules");
+                t.Settle();
+                Check.Same("3 0 2 1 1 5", string.Join(" ", new[] { "k1", "off", "standby", "target", "link", "mask" }.Select(k => t.App.Dac.State[k])), "any setting of the DAC");
+                t.Around.True.Clear();
+                t.App.RunRules();
+                t.Settle();
+                Check.Same(before, string.Join(" ", new[] { "k1", "off", "standby", "target", "link", "mask" }.Select(k => t.App.Dac.State[k])), "and back");
+
                 t.App.SetRules(new List<Rule> { t.Rule("Mute", "lock", 1.0, "micMute", 1, "mute", 1) });
                 t.Around.True.Add("lock");
                 t.App.RunRules();

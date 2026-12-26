@@ -1,7 +1,7 @@
 /* Rules: when every condition holds, do these things. The app runs them; this is the list and the editor. */
 
 import {
-  actionColumns,
+  actionMenu,
   addMenu,
   describe,
   group,
@@ -282,30 +282,29 @@ function edit(i) {
     dialog.close();
   };
 
-  const actionMenu = () =>
-    addMenu(
-      actionColumns(true),
-      rule.do.map((a) => a.t),
-      menuName,
-      (t) => {
-        const own = (type) => rule.do.find((a) => a.t === type)?.v;
-        let v = startValue(t);
-        if (t === 'vol') v = Math.min(v, own('cap') ?? 0);
-        if (t === 'cap') v = Math.max(v, own('vol') ?? -99);
-        rule.do.push({ t, v });
-        refresh();
-      },
-    );
-  const conditionMenu = () =>
-    addMenu(
-      CONDITION_MENU,
-      rule.when.map((c) => c.t).filter((t) => t !== 'run'),
-      (t) => ({ out: 'Output', input: 'Input' })[t] ?? CONDITIONS[t].menu ?? CONDITIONS[t].name,
-      (t) => {
-        rule.when.push({ t, op: 0, v: CONDITIONS[t].start() });
-        refresh();
-      },
-    );
+  function addAction(button) {
+    const { usual, advanced } = actionMenu('rules');
+    const used = rule.do.map((a) => a.t);
+    const add = (t) => {
+      const own = (type) => rule.do.find((a) => a.t === type)?.v;
+      let v = startValue(t);
+      if (t === 'vol') v = Math.min(v, own('cap') ?? 0);
+      if (t === 'cap') v = Math.max(v, own('vol') ?? -99);
+      rule.do.push({ t, v });
+      refresh();
+    };
+    menu(button, addMenu(usual, used, menuName, add), undefined, addMenu(advanced, used, menuName, add));
+  }
+
+  function addCondition(button) {
+    const used = rule.when.map((c) => c.t).filter((t) => t !== 'run'); // several programs are fine
+    const nameOf = (t) => ({ out: 'Output', input: 'Input' })[t] ?? CONDITIONS[t].menu ?? CONDITIONS[t].name;
+    const add = (t) => {
+      rule.when.push({ t, op: 0, v: CONDITIONS[t].start() });
+      refresh();
+    };
+    menu(button, addMenu(CONDITION_MENU, used, nameOf, add));
+  }
 
   function refresh() {
     const scrolled = $$('section', dialog).map((section) => section.scrollTop);
@@ -351,7 +350,7 @@ function edit(i) {
     if (button.matches('.main')) return save(isNew ? [...S.rules, rule] : S.rules.with(i, rule));
     if (button.matches('[data-delete]')) return (await remove(i)) && dialog.close();
     if (button.matches('[data-add]'))
-      return menu(button, button.closest('[data-list]').dataset.list === 'when' ? conditionMenu() : actionMenu());
+      return button.closest('[data-list]').dataset.list === 'when' ? addCondition(button) : addAction(button);
     const { side, at } = partOf(button);
     const chosen = rule[side][at];
     if (button.matches('.ic')) rule[side].splice(at, 1);

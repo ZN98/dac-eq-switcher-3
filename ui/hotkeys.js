@@ -1,9 +1,8 @@
 /* Hotkeys: when a key is pressed, do these things. The app runs them; this is the list and the editor. */
 
 import {
-  actionColumns,
+  actionMenu,
   addMenu,
-  advancedColumns,
   amongItems,
   amongLabel,
   describe,
@@ -134,16 +133,15 @@ function edit(i) {
     showState();
   }
 
-  const addAction = (columns) =>
-    addMenu(
-      columns,
-      hotkey.do.map((a) => a.t),
-      menuName,
-      (t) => {
-        hotkey.do.push(newHotkeyAction(t));
-        refresh();
-      },
-    );
+  function addAction(button) {
+    const { usual, advanced } = actionMenu('hotkeys');
+    const used = hotkey.do.map((a) => a.t);
+    const add = (t) => {
+      hotkey.do.push(newHotkeyAction(t));
+      refresh();
+    };
+    menu(button, addMenu(usual, used, menuName, add), undefined, addMenu(advanced, used, menuName, add));
+  }
 
   function refresh() {
     const scrolled = $('[data-list=do]', dialog)?.scrollTop ?? 0;
@@ -166,7 +164,7 @@ function edit(i) {
     if (button.matches('[data-cancel]')) return dialog.close();
     if (button.matches('.main')) return save(isNew ? [...S.hotkeys, hotkey] : S.hotkeys.with(i, hotkey));
     if (button.matches('[data-delete]')) return (await remove(i)) && dialog.close();
-    if (button.matches('[data-add]')) return menu(button, addAction(actionColumns(false)), undefined, addAction(advancedColumns()));
+    if (button.matches('[data-add]')) return addAction(button);
     const at = placeOf(button);
     const action = hotkey.do[at];
     if (button.matches('.among')) {

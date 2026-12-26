@@ -195,8 +195,7 @@ namespace DacEqSwitcher
                 case "outs": Dac.Set(OutputKey, (double)value); break;
                 case "vol": Dac.FadeVolume(DacControl.Step((double)value)); break;
                 case "micMute": MuteMic((double)value == 1); break;
-                case "fixed" when !Dac.State.Has("fixed"): break;   // not every model has it
-                default: Dac.Set(type, (double)value); break;
+                default: if (Dac.State.Has(type)) Dac.Set(type, (double)value); break;   // not every model has everything
             }
         }
 

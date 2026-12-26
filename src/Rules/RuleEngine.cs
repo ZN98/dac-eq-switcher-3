@@ -16,10 +16,6 @@ namespace DacEqSwitcher
     /// meanwhile or the rule is told to leave it.
     sealed class RuleEngine
     {
-        /// Everything a rule can set, in the order it is done. The output comes before the volume because the DAC
-        /// remembers a volume for each output. Things go back in the opposite order.
-        public static readonly string[] Order = { "power", "input", "outs", "gain", "filter", "cap", "vol", "optVol", "mute", "bright", "micMute", "eq" };
-
         const int MaxRounds = 8;   // rules can set off other rules; two that keep undoing each other must not go on forever
 
         sealed class Held
@@ -102,17 +98,15 @@ namespace DacEqSwitcher
                     if (!wanted.ContainsKey(a.Type)) wanted[a.Type] = new KeyValuePair<Rule, object>(rule, a.Value);
 
             bool changed = false;
-            foreach (var type in Order.Reverse())
+            foreach (var h in held.Where(h => !wanted.ContainsKey(h.Type)).OrderByDescending(h => ChangeOrder.Of(h.Type)).ToList())   // back in the opposite order
             {
-                var h = held.FirstOrDefault(x => x.Type == type);
-                if (h == null || wanted.ContainsKey(type)) continue;
                 held.Remove(h);
                 Release(h);
                 changed = true;
             }
-            foreach (var type in Order)
+            foreach (var type in wanted.Keys.OrderBy(ChangeOrder.Of).ToList())
             {
-                if (!wanted.TryGetValue(type, out var want)) continue;
+                var want = wanted[type];
                 var h = held.FirstOrDefault(x => x.Type == type);
                 if (h != null && h.By == want.Key && Equals(h.Asked, want.Value)) continue;
                 changed = true;
