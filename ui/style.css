@@ -1768,21 +1768,41 @@ dialog:has(.wide) {
 }
 
 #keys {
-  height: 84px;
-  border: 1px solid var(--line2);
+  display: grid;
+  place-content: center;
+  gap: 8px;
+  height: 130px;
+  border: 2px solid var(--line2);
   border-radius: 10px;
   background: var(--inset);
-  color: var(--muted);
+  text-align: center;
+}
+
+#keys b {
+  font-size: 17px;
+  font-weight: 600;
 }
 
 #keys kbd {
   margin: 0 3px;
-  color: var(--text);
+  font-weight: 400;
 }
 
-#keys:hover,
-#keys.listening {
+#keys span:not(.problem) {
+  color: var(--muted);
+}
+
+#keys:hover {
   border-color: var(--muted);
+}
+
+/* While it waits for keys, everything else steps back */
+.waiting #keys {
+  border-color: var(--accent);
+}
+
+.waiting [data-list='do'] {
+  opacity: 0.35;
 }
 
 .among {

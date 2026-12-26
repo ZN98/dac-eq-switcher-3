@@ -105,29 +105,32 @@ function edit(i) {
     dialog.close();
   };
 
-  const showKeys = (names, prompt = 'Press keys') => {
-    $('#keys', dialog).innerHTML = names.length ? caps(names) : prompt;
+  const showKeys = (html, below) => {
+    $('#keys', dialog).innerHTML =
+      `<b>${html}</b><span class="${keysProblem ? 'problem' : ''}" role="status">${keysProblem ?? below}</span>`;
   };
+  const showHeld = (names) => showKeys(names.length ? caps(names) + '…' : 'Press your keys now', 'Esc to cancel');
 
-  function showProblem() {
+  function showState() {
     const missing = !hotkey.key || !hotkey.do.length;
-    $('.problem', dialog).textContent = keysProblem ?? '';
     $('.main', dialog).disabled = missing || !!keysProblem || !!stop;
-    $('#keys', dialog).classList.toggle('listening', !!stop);
-    if (!stop) showKeys(hotkey.names, 'Choose keys');
+    $('.sides', dialog).classList.toggle('waiting', !!stop);
+    if (!stop) showKeys(caps(hotkey.names) || 'No keys yet', hotkey.key ? 'Click to change' : 'Click to choose');
   }
 
   function choose() {
-    stop = record(showKeys, async (keys) => {
+    const before = keysProblem;
+    keysProblem = null;
+    stop = record(showHeld, async (keys) => {
       stop = null;
       if (keys) {
         const { names, problem } = await call('keys.check', { ...keys, at: i });
         Object.assign(hotkey, keys, { names });
         keysProblem = problem;
-      }
-      showProblem();
+      } else keysProblem = before;
+      showState();
     });
-    showProblem();
+    showState();
   }
 
   const actions = () =>
@@ -148,10 +151,10 @@ function edit(i) {
       `<h2 class="title">${isNew ? 'New hotkey' : 'Hotkey'}</h2><div class="sides"><section><h2>When pressed</h2><button id="keys"></button></section>` +
       `<section data-list="do"><h2>Do this</h2>${hotkey.do.map((a) => part(setting(a.t).name, hotkeyControls(a))).join('')}` +
       (actions().length ? '<button class="btn" data-add aria-haspopup="menu">Add action</button>' : '') +
-      `</section></div><div class="foot row">${isNew ? '' : '<button class="btn" data-delete>Delete</button>'}<span class="push problem" role="status"></span>` +
+      `</section></div><div class="foot row">${isNew ? '' : '<button class="btn" data-delete>Delete</button>'}<span class="push"></span>` +
       '<button class="btn main">Save</button><button class="btn" data-cancel>Cancel</button></div>';
     $('[data-list=do]', dialog).scrollTop = scrolled;
-    showProblem();
+    showState();
   }
 
   const placeOf = (element) => $$('.part', dialog).indexOf(element.closest('.part'));
