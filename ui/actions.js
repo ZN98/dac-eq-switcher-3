@@ -43,8 +43,8 @@ const dx1List = (name, key, menu) => ({ name, menu, kind: 'list', options: () =>
 const DX1 = {
   optVol: { name: 'Optical volume', menu: 'Optical output', kind: 'db', start: quiet('optVol') },
   link: { name: 'Link volumes', kind: 'switch' },
-  optMode: dx1List('Optical compatibility', 'optMode'),
-  target: dx1List('Knob controls', 'target'),
+  optMode: dx1List('Optical input mode', 'optMode'),
+  target: dx1List('Knob adjusts', 'target'),
   show: dx1List('Screen shows', 'show'),
   off: dx1List('Turn screen off after', 'off'),
   standby: dx1List('Auto standby', 'standby'),

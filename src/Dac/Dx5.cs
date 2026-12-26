@@ -37,7 +37,7 @@ namespace DacEqSwitcher
         {
             new Setting(11, 0x7104, "input", "Input", "Source", "USB|Optical|Coaxial|Bluetooth"),
             new Setting(28, 0x711A, "inputMode", "Input", "Input selection", "Automatic|Manual"),
-            new Setting(29, 0x7128, "spdif", "Input", "Optical compatibility", "Mode 1|Mode 2"),
+            new Setting(29, 0x7128, "spdif", "Input", "Optical input mode", "Mode 1|Mode 2"),
             new Setting(24, 0x7109, "uac", "Input", "USB audio", "UAC 1.0|UAC 2.0"),
             new Setting(20, 0x7106, "bluetooth", "Input", "Bluetooth", "Off|Always|When selected"),
             new Setting(12, 0x7105, "out", "Output", "Play through", "All outputs|Headphones|Line out|Headphones (single-ended)|Headphones (balanced)|Line out (RCA)|Line out (balanced)"),

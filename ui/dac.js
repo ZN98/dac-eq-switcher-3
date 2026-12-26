@@ -18,7 +18,7 @@ function buildDx1() {
   // what a scene holds is framed together with the buttons that store it
   page.innerHTML =
     `<section class="col scene" aria-label="Scene settings"><div class="save"><h2>Scenes</h2><div class="scenes">${scenes}</div></div>` +
-    card('Input', segments('input', 'Source', inputs()) + segments('optMode', 'Optical compatibility', DX1_OPTIONS.optMode)) +
+    card('Input', segments('input', 'Source', inputs()) + segments('optMode', 'Optical input mode', DX1_OPTIONS.optMode)) +
     card(
       'Output',
       row('Play through', `<select aria-label="Play through" data-key="mask">${playThrough.join('')}</select>`) +
@@ -42,7 +42,7 @@ function buildDx1() {
     ) +
     card(
       'Knob',
-      segments('target', 'Knob controls', DX1_OPTIONS.target, 'uneven') +
+      segments('target', 'Knob adjusts', DX1_OPTIONS.target, 'uneven') +
         picker('k1', 'Single press', knobActions('k1')) +
         picker('k2', 'Double press', knobActions('k2')) +
         `<button class="opt" id="cycle"><span>Options to cycle through</span>${icon('chevron')}</button>`,

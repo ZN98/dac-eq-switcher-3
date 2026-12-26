@@ -25,7 +25,7 @@ export const KNOB_ACTIONS = [
   'Recall scene',
   'What the screen shows',
   'Volume link',
-  'Knob controls',
+  'What the knob adjusts',
   'Screen off',
   'Mute',
   'Play / pause',
