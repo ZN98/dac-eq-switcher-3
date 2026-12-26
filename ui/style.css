@@ -832,7 +832,10 @@ button.opt .i {
 .tools {
   flex: none;
   gap: 8px;
-  height: 34px;
+  height: 46px;
+}
+
+.tools > :not(#channels) {
   margin-bottom: 12px;
 }
 
@@ -850,11 +853,10 @@ button.opt .i {
 }
 
 #parts {
-  max-width: 420px;
+  margin-left: 20px;
   color: var(--muted);
   font-size: 12px;
   line-height: 16px;
-  text-align: right;
 }
 
 #parts.bad {
@@ -933,8 +935,8 @@ button.opt .i {
   display: flex;
   flex: none;
   align-items: flex-end;
+  align-self: flex-end;
   gap: 4px;
-  height: 42px;
   margin-bottom: -1px;
   padding-left: 10px;
 }
