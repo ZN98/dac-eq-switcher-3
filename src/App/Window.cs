@@ -144,7 +144,7 @@ namespace DacEqSwitcher
             if (view == null) return;
             bool visible = WindowState != FormWindowState.Minimized;
             view.IsVisible = visible;
-            app.Dac.WindowOpen = visible;
+            app.Dac.WindowOpen = bridge.Awake = visible;
             if (visible) { FillWithView(); OnRefresh(); } else refresh.Stop();
         }
 

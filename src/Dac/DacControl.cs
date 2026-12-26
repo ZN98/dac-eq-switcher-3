@@ -18,6 +18,7 @@ namespace DacEqSwitcher
         const int SceneQuietMs = 150;  // once it has started to, the scene is in when nothing came for this long
         static readonly string[] volumes = { "vol", "optVol", "volHp", "volLo", "volBoth" };
         static readonly string[] outputs = { "mask", "fixed", "link", "target", "word" };
+        static readonly string[] sceneSettings = { "input", "optMode", "gain", "filter", "mask", "fixed", "link", "target", "out" };   // volumes aside
 
         readonly DacConnection connection;
         readonly DacState said = new DacState();
@@ -164,7 +165,7 @@ namespace DacEqSwitcher
             double move = value - State[key];
             if (!State.Set(key, value)) return;
             if (key == "vol" && State["link"] == 1) State["optVol"] = Step(State["optVol"] + move);   // the DAC does the same
-            if (Model.Kind == "dx1") KeepSense(key);
+            if (Model.Kind == "dx1") KeepSense();
             Send(key);
             CheckScene();
             Changed?.Invoke(false);
@@ -180,7 +181,7 @@ namespace DacEqSwitcher
         }
 
         /// Fixed 0 dB is for line out and optical, and leaves nothing to link. Linking takes both kinds of output.
-        void KeepSense(string key)
+        void KeepSense()
         {
             int mask = (int)State["mask"];
             if (State["fixed"] == 1) mask = (mask & 5) == 0 ? 5 : mask & 5;
@@ -248,7 +249,7 @@ namespace DacEqSwitcher
         void CheckScene()
         {
             if (Scene == 0) return;
-            string mark = string.Join(",", new[] { "input", "optMode", "gain", "filter", "mask", "fixed", "link", "target", "out" }.Select(k => State[k]));
+            string mark = string.Join(",", sceneSettings.Select(k => State[k]));
             if (sceneMark == null) sceneMark = sceneComing ? null : mark;
             else if (mark != sceneMark) Scene = 0;
         }

@@ -205,10 +205,7 @@ export function setUp() {
     );
   };
   $('#default').onchange = (e) => send('eq.default', { name: e.target.value });
-  $('#newRule').onclick = async () => {
-    const name = await askRuleName('New rule', '', 'Create');
-    if (name) edit(S.rules.length, name);
-  };
+  $('#newRule').onclick = () => edit(S.rules.length);
 }
 
 /* ---- the editor ---- */
@@ -238,8 +235,10 @@ function conflicts({ when, do: does }) {
   return { w, d };
 }
 
-/** What keeps a rule from being saved. A space: something is still missing, which is plain to see. */
-function problem(rule) {
+/** What keeps a rule from being saved. A space: something is still missing, which is plain to see. others: the other rules' names. */
+function problem(rule, others) {
+  if (others.some((name) => name.toLowerCase() === rule.name.trim().toLowerCase())) return 'That name is already used';
+  if (!rule.name.trim()) return ' ';
   if (!rule.when.length || !rule.do.length) return ' ';
   if (rule.when.some((c) => c.v === '')) return 'Choose a program';
   if (rule.when.some((c) => c.t === 'day' && !c.v)) return 'Choose a day';
@@ -317,9 +316,18 @@ function choices(all, common, used, add) {
   return first.length && rest.length ? [...first, null, ...rest] : [...first, ...rest];
 }
 
-function edit(i, name) {
-  const isNew = name !== undefined;
-  const rule = isNew ? { name, on: true, keep: false, when: [], do: [] } : structuredClone(S.rules[i]);
+function freeRuleName() {
+  let n = 1;
+  while (names().includes('Rule ' + n)) n++;
+  return 'Rule ' + n;
+}
+
+/** Opens a rule, or a new one if there is none at that place. */
+function edit(i) {
+  const isNew = !S.rules[i];
+  const rule = isNew ? { name: freeRuleName(), on: true, keep: false, when: [], do: [] } : structuredClone(S.rules[i]);
+  rule.name = ruleName(rule);
+  const others = names().toSpliced(i, 1);
   const dialog = $('#ruleDialog');
   const save = (rules) => {
     change(rules);
@@ -354,11 +362,10 @@ function edit(i, name) {
   function refresh() {
     const scrolled = $$('section', dialog).map((section) => section.scrollTop);
     const wrong = conflicts(rule);
-    const why = problem(rule);
     const line = (label, controls, bad) =>
       `<div class="part${bad ? ' bad' : ''}"><span>${label}</span><div>${controls}${iconButton('x', 'Remove')}</div></div>`;
     dialog.innerHTML =
-      `<h2 class="title">${esc(ruleName(rule))}</h2><div class="sides"><section data-list="when"><h2>When</h2>` +
+      `<div class="title"><input type="text" maxlength="40" aria-label="Name" autocomplete="off" spellcheck="false" value="${esc(rule.name)}"></div><div class="sides"><section data-list="when"><h2>When</h2>` +
       rule.when
         .map((c, k) => line(CONDITIONS[c.t].kind === 'program' ? 'Program' : CONDITIONS[c.t].name, conditionControls(c), wrong.w.has(k)))
         .join('<div class="and">and</div>') +
@@ -366,10 +373,23 @@ function edit(i, name) {
       rule.do.map((a, k) => line(ACTIONS[a.t].name, actionControls(a), wrong.d.has(k))).join('') +
       (actionMenu().length ? '<button class="btn" data-add aria-haspopup="menu">Add action</button>' : '') +
       `<label class="opt">Restore previous settings when the rule ends<input type="checkbox" class="sw" data-restore${rule.keep ? '' : ' checked'}></label></section></div>` +
-      `<div class="foot row">${isNew ? '' : '<button class="btn" data-delete>Delete</button>'}<span class="push problem" role="status">${why}</span>` +
-      `<button class="btn main"${why ? ' disabled' : ''}>Save</button><button class="btn" data-cancel>Cancel</button></div>`;
+      `<div class="foot row">${isNew ? '' : '<button class="btn" data-delete>Delete</button>'}<span class="push problem" role="status"></span>` +
+      `<button class="btn main">Save</button><button class="btn" data-cancel>Cancel</button></div>`;
     $$('section', dialog).forEach((section, k) => (section.scrollTop = scrolled[k] ?? 0));
+    showProblem();
   }
+
+  function showProblem() {
+    const why = problem(rule, others);
+    $('.problem', dialog).textContent = why;
+    $('.main', dialog).disabled = !!why;
+  }
+
+  dialog.oninput = ({ target }) => {
+    if (!target.matches('.title input')) return;
+    rule.name = target.value;
+    showProblem();
+  };
 
   /** The condition or action that something in the window belongs to. */
   const partOf = (element) => {
@@ -381,6 +401,7 @@ function edit(i, name) {
     const button = target.closest('button');
     if (!button) return;
     if (button.matches('[data-cancel]')) return dialog.close();
+    if (button.matches('.main') && !isNew && !S.rules[i].name && rule.name === names()[i]) rule.name = ''; // still without one
     if (button.matches('.main')) return save(isNew ? [...S.rules, rule] : S.rules.with(i, rule));
     if (button.matches('[data-delete]')) return (await remove(i)) && dialog.close();
     if (button.matches('[data-add]'))
@@ -395,6 +416,7 @@ function edit(i, name) {
   };
 
   dialog.onchange = async ({ target }) => {
+    if (target.matches('.title input')) return void (rule.name = rule.name.trim());
     if (target.matches('[data-restore]')) return void (rule.keep = !target.checked);
     const { side, at } = partOf(target);
     const part = rule[side][at];
@@ -426,5 +448,7 @@ function edit(i, name) {
   };
 
   refresh();
+  dialog.autofocus = !isNew; // rather than the name
   dialog.showModal();
+  if (isNew) $('.title input', dialog).select();
 }

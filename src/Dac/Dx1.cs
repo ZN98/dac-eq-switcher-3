@@ -22,7 +22,7 @@ namespace DacEqSwitcher
     ///   scene      the scene just recalled on the DAC;  rate  Hz;  firmware  one byte per part
     sealed class Dx1 : DacModel
     {
-        const int Connect = 0x1101, Agree = 0x1120, SampleRate = 0x1107, EqSelect = 0x110E, EqOn = 0x1204, EqSlot = 0x1206,
+        const int Connect = 0x1101, Agree = 0x1120, SampleRate = 0x1107, EqSelect = 0x110E, EqOn = 0x1204,
                   Power = 0x7100, Filter = 0x7300, Gain = 0x7500, SceneSave = 0x7700, SceneCall = 0x7800, Standby = 0x7900, Bright = 0x7A00,
                   Input = 0x7B00, OptMode = 0x7C00, ScreenOff = 0x7D00, RemoteLock = 0x8102, Firmware = 0x8105, Show = 0x8109,
                   Output = 0x810A, Cycle = 0x810D, RemoteArrow = 0x810E, RemoteMute = 0x810F, KnobSingle = 0x8200, KnobDouble = 0x8300,
@@ -70,7 +70,6 @@ namespace DacEqSwitcher
             yield return Frame.Read(Output);
             yield return Frame.Read(Power);
             yield return Frame.Read(EqOn);
-            yield return Frame.Read(EqSlot);
             if (ownMic) yield return Frame.ReadChecked(MicState);
         }
 
@@ -108,7 +107,6 @@ namespace DacEqSwitcher
                 case Cycle: return f.Index > 0 && f.Index < cycles.Length && cycles[f.Index] != null && s.Set(cycles[f.Index], v);
                 case Power: return s.Set("power", v == 2 ? 0 : 1);   // 1 on, 2 standby, 11 on with the screen off
                 case RemoteLock: return s.Set("remote", v == 0 ? 1 : 0);
-                case EqSlot: return s.Set("eqSlot", v);
                 case EqOn: return s.Set("dacEq", ((v & 4) != 0 ? (v & 2) != 0 : (v & 1) != 0) ? 1 : 0);
                 case MicState: return ReadMic(f, s);
                 case MeterAbility:
@@ -135,7 +133,7 @@ namespace DacEqSwitcher
             return s.Set("micMute", f.Value >> MicMutedBit & 1) | s.Set("micReady", f.Value >> MicReadyBit & 1);
         }
 
-        bool ReadOutput(Frame f, DacState s)
+        static bool ReadOutput(Frame f, DacState s)
         {
             switch (f.Index)
             {

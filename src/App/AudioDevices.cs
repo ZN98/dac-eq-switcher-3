@@ -27,7 +27,7 @@ namespace DacEqSwitcher
         }
 
         /// Whether its microphone is muted, or null if the DAC has none in Windows.
-        public virtual bool? MicMuted(string model) => WithMic(model, (bool?)null, v => v.GetMute(out bool muted) == 0 ? muted : (bool?)null);
+        public virtual bool? MicMuted(string model) => WithMic<bool?>(model, null, v => v.GetMute(out bool muted) == 0 ? muted : (bool?)null);
 
         public virtual void SetMicMuted(string model, bool muted) => WithMic(model, 0, v => v.SetMute(muted, IntPtr.Zero));
 

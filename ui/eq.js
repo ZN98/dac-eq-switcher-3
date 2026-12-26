@@ -7,7 +7,7 @@ import { NO_EQ, S } from './state.js';
 
 const CHANNELS = { all: 'All', L: 'Left', R: 'Right' };
 const SAVE_PAUSE_MS = 40;
-const LIMITS = { fc: [1, 100000], g: [-60, 60], q: [0.01, 100] };
+const LIMITS = { fc: [1, 100000], g: [-30, 30], q: [0.01, 100] };
 const PREAMP_LIMITS = [-60, 30];
 
 /* The EQ being edited: its name and contents, the tab that is open, the tab last open in each channel, and the filter
@@ -364,7 +364,7 @@ const field = (f, i, key, unit, label) =>
 const filterHtml = (f, i) => `<div class="band">
   <div class="top"><b>${i + 1}</b>${iconButton('x', `Remove filter ${i + 1}`)}</div>
   ${field(f, i, 'fc', 'Hz', 'frequency')}
-  <input type="range" step="0.1"${hasGain(f.t) ? '' : ' disabled'} aria-label="Filter ${i + 1} gain">
+  <input type="range" min="${LIMITS.g[0]}" max="${LIMITS.g[1]}" step="0.1" value="${f.g}"${hasGain(f.t) ? '' : ' disabled'} aria-label="Filter ${i + 1} gain">
   ${field(f, i, 'g', 'dB', 'gain')}${field(f, i, 'q', 'Q', 'Q')}
   <button class="type" aria-haspopup="menu" aria-label="Filter ${i + 1} type: ${typeName(f.t)}">${shape(f.t)}${icon('down')}</button>
   <div class="ms"><button data-m aria-label="Mute filter ${i + 1}">M</button><button data-s aria-label="Solo filter ${i + 1}">S</button></div></div>`;
@@ -376,20 +376,7 @@ function renderFilters() {
   bands.innerHTML = tab().f.map(filterHtml).join('') + '<button class="add" aria-label="Add filter">+</button>';
   $$('.band', bands).forEach((band, i) => connect(band, tab().f[i]));
   bands.scrollLeft = scrolled;
-  setRange();
   showMarks();
-}
-
-/** All sliders reach equally far: 12 dB, or more if a filter needs it. */
-function setRange() {
-  const most = Math.max(
-    0,
-    ...tab()
-      .f.filter((f) => hasGain(f.t))
-      .map((f) => Math.abs(f.g)),
-  );
-  const reach = clamp(Math.ceil((most + 0.01) / 6) * 6, [12, 60]);
-  $$('[type=range]', bands).forEach((range, i) => Object.assign(range, { min: -reach, max: reach, value: tab().f[i].g }));
 }
 
 /** "1.2k" and "1200,5" work as well. */
@@ -412,7 +399,7 @@ function connect(band, f) {
     if (!isNaN(value) && value !== f[key]) {
       f[key] = clamp(value, LIMITS[key]);
       if (key === 'g') {
-        setRange();
+        range.value = f.g;
         showCounts();
       }
       store();
@@ -430,7 +417,6 @@ function connect(band, f) {
     showCounts();
     store();
   };
-  range.onchange = setRange;
   range.ondblclick = () => set('g', 0);
   range.addEventListener(
     'wheel',

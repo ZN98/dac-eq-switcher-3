@@ -1550,6 +1550,12 @@ dialog:has(.wide) {
   width: 1080px;
 }
 
+#ruleDialog .title input {
+  width: 340px;
+  margin: 0;
+  font-weight: 600;
+}
+
 .sides {
   display: grid;
   grid-template-columns: 1fr 1fr;

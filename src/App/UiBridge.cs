@@ -27,7 +27,8 @@ namespace DacEqSwitcher
         readonly App app;
         readonly IUiHost host;
         readonly Later send;
-        bool sending;
+        bool sending, awake = true;
+        string sent;                       // the state the page has
 
         public UiBridge(App app, IUiHost host)
         {
@@ -37,9 +38,20 @@ namespace DacEqSwitcher
             app.Changed += OnChanged;
         }
 
+        /// Whether the page can be seen. Otherwise it gets nothing, and what it missed afterwards.
+        public bool Awake
+        {
+            set
+            {
+                if (awake == value) return;
+                awake = value;
+                OnChanged();
+            }
+        }
+
         void OnChanged()
         {
-            if (sending) return;
+            if (sending || !awake) return;
             sending = true;
             send.Start(StateDelayMs);
         }
@@ -47,7 +59,10 @@ namespace DacEqSwitcher
         void SendState()
         {
             sending = false;
-            host.Post(Json.Write(State()));
+            string state = Json.Write(State());
+            if (state == sent) return;
+            sent = state;
+            host.Post(state);
         }
 
         Obj State()
@@ -62,7 +77,7 @@ namespace DacEqSwitcher
                 ["dac"] = new Obj
                 {
                     ["name"] = app.ModelName, ["kind"] = dac.Model?.Kind ?? "dx1", ["scenes"] = dac.Model?.Scenes ?? 3, ["settings"] = dac.Model?.Describe()?.ToList(),
-                    ["on"] = dac.Known, ["paused"] = dac.Paused, ["problem"] = dac.Problem, ["scene"] = dac.Scene, ["firmware"] = settings.Firmware,
+                    ["on"] = dac.Known, ["paused"] = dac.Paused, ["scene"] = dac.Scene, ["firmware"] = settings.Firmware,
                 },
                 ["v"] = values,
                 ["cap"] = app.VolumeLimit,
@@ -104,7 +119,7 @@ namespace DacEqSwitcher
             string name = c.Str("name");
             switch (c.Str("do"))
             {
-                case "ready": SendState(); return null;
+                case "ready": Send(); return null;
 
                 // the DAC
                 case "set": app.SetDac(c.Str("key"), c.Num("value")); return null;
@@ -145,6 +160,13 @@ namespace DacEqSwitcher
         {
             OnChanged();
             return null;
+        }
+
+        /// Sends the state even if it is the same, for a page that shows something else.
+        void Send()
+        {
+            sent = null;
+            OnChanged();
         }
 
         /// Returns the preamp, which the app works out if it is automatic.
@@ -188,7 +210,7 @@ namespace DacEqSwitcher
                 case "tell": app.Settings.Notify = on; app.Settings.Save(); break;
                 case "repair": app.Settings.RepairApo = on; app.Settings.Save(); break;
             }
-            OnChanged();
+            Send();
         }
 
         public void Dispose()

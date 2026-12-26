@@ -211,7 +211,7 @@ namespace DacEqSwitcher
         public void Refresh()
         {
             bool? muted = MicMuted;
-            windowsMic = audio.MicMuted(ModelName);
+            if (!Dac.State.Has("micMute")) windowsMic = audio.MicMuted(ModelName);
             bool changed = muted != MicMuted;
             changed |= CheckRate();
             CheckApo();
