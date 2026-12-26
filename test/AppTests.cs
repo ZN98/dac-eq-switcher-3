@@ -66,6 +66,7 @@ namespace DacEqSwitcher.Tests
             Scenes(loop);
             Rules(loop);
             VolumeLimit(loop);
+            NewFirmware(loop);
             AtOnce(loop);
             BigFiles(loop);
             Eqs(loop);
@@ -229,6 +230,56 @@ namespace DacEqSwitcher.Tests
                 Check.That(t.Audio.Muted && t.App.Dac.State["mute"] == 1, "mutes the microphone and the DAC");
                 t.App.SetRules(new List<Rule>());
                 Check.That(!t.Audio.Muted && t.App.Dac.State["mute"] == 0, "a deleted rule ends");
+            }
+        }
+
+        /// From firmware 16.19 on the DAC mutes its microphone itself, and reports clipping.
+        static void NewFirmware(Loop loop)
+        {
+            using (var t = new TestApp(loop, false))
+            {
+                t.Sim.Modern = true;
+                t.App.Start();
+                loop.Until(() => t.App.MicMuted != null);
+                Check.Same(false, t.App.MicMuted, "the DAC tells whether its microphone is muted");
+                t.App.MuteMic(true);
+                t.Settle();
+                Check.That(t.Sim.MicMuted == 1 && t.App.MicMuted == true && !t.Audio.Muted, "the DAC mutes it, not Windows");
+                t.Audio.Muted = true;
+                t.App.MuteMic(false);
+                t.Settle();
+                Check.That(t.Sim.MicMuted == 0 && t.App.MicMuted == false && !t.Audio.Muted, "unmuted in both");
+                t.App.SetRules(new List<Rule> { t.Rule("Mute", "lock", 1.0, "micMute", 1) });
+                t.Around.True.Add("lock");
+                t.App.RunRules();
+                Check.That(loop.Until(() => t.Sim.MicMuted == 1), "a rule mutes it");
+                t.Around.True.Clear();
+                t.App.RunRules();
+                Check.That(loop.Until(() => t.Sim.MicMuted == 0), "until it ends");
+
+                Check.Same(false, t.App.Dac.Clipping, "clipping is known");
+                Check.Same(0u, t.Sim.MetersOn, "but not asked for in the background");
+                t.App.Dac.WindowOpen = true;
+                Check.That(loop.Until(() => t.Sim.MetersOn == 1), "only while the window is open");
+                t.Sim.Play(false);
+                loop.For(200);
+                Check.Same(false, t.App.Dac.Clipping, "it plays without");
+                t.Sim.Play(true);
+                Check.That(loop.Until(() => t.App.Dac.Clipping == true), "clipping shows");
+                Check.That(loop.Until(() => t.App.Dac.Clipping == false, 2000), "for a second");
+                t.Sim.MicMuted = 1;
+                Check.That(loop.Until(() => t.App.MicMuted == true, 2500), "muting it on the DAC shows");
+                t.App.Dac.WindowOpen = false;
+                Check.That(loop.Until(() => t.Sim.MetersOn == 0), "the window closed");
+            }
+            using (var t = new TestApp(loop))
+            {
+                t.App.Refresh();
+                t.App.Dac.WindowOpen = true;
+                loop.For(300);
+                Check.That(t.App.Dac.Clipping == null && t.App.MicMuted == false, "older firmware has neither");
+                t.App.MuteMic(true);
+                Check.That(t.Audio.Muted && t.App.MicMuted == true, "there Windows mutes the microphone");
             }
         }
 

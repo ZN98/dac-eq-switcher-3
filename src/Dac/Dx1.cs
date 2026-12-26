@@ -17,17 +17,26 @@ namespace DacEqSwitcher
     ///   k1, k2     what a single and double press do (see KnobActions)
     ///   cycOutput, cycFixed, cycRoute, cycFilter, cycEq, cycScene   what the knob and remote step through, one bit each
     ///              (cycRoute and cycEq belong to the DAC's own EQ)
+    ///   micMute    0, 1;  micReady  1 = the microphone can be used. Only from firmware 16.19 on; before, muting it was up to Windows
+    ///   meters     1 = it can report clipping (also from 16.19 on)
     ///   scene      the scene just recalled on the DAC;  rate  Hz;  firmware  one byte per part
     sealed class Dx1 : DacModel
     {
         const int Connect = 0x1101, Agree = 0x1120, SampleRate = 0x1107, EqSelect = 0x110E, EqOn = 0x1204, EqSlot = 0x1206,
                   Power = 0x7100, Filter = 0x7300, Gain = 0x7500, SceneSave = 0x7700, SceneCall = 0x7800, Standby = 0x7900, Bright = 0x7A00,
                   Input = 0x7B00, OptMode = 0x7C00, ScreenOff = 0x7D00, RemoteLock = 0x8102, Firmware = 0x8105, Show = 0x8109,
-                  Output = 0x810A, Cycle = 0x810D, RemoteArrow = 0x810E, RemoteMute = 0x810F, KnobSingle = 0x8200, KnobDouble = 0x8300;
+                  Output = 0x810A, Cycle = 0x810D, RemoteArrow = 0x810E, RemoteMute = 0x810F, KnobSingle = 0x8200, KnobDouble = 0x8300,
+                  MicMute = 0x8111, MicState = 0x8112, MeterAbility = 0x111E, Meters = 0x111F;
 
         // Frames of the Output block
         const int OutputFrames = 12, FrameState = 2, FrameHeadphones = 3, FrameLine = 4, FrameBoth = 5, FrameOptical = 6, FrameMute = 7;
         const int CycleFrames = 7;
+
+        // Microphone: the first frame of its state tells the version and what it can do, the second how it is
+        const int MicCan = 1, MicIs = 2, MicVersion = 1, MicAbilities = 31, MicMutedBit = 8, MicReadyBit = 9;
+        const uint MeterMask = 0xFFFFFF3F, MeterVersion = 0x0214033F;
+        bool micKnown;
+        volatile bool ownMic, meters;   // read by the thread that sends
         static readonly string[] cycles = { null, null, "cycOutput", "cycFixed", "cycRoute", "cycFilter", "cycEq", "cycScene" };   // by frame
 
         // The DAC's own number for each choice, in the order the interface lists them
@@ -51,6 +60,8 @@ namespace DacEqSwitcher
             yield return Frame.Write(Agree, 1);   // answered with every setting
             yield return null;
             foreach (var f in Poll()) yield return f;
+            yield return Frame.ReadChecked(MicState);       // older firmware doesn't answer these two
+            yield return Frame.ReadChecked(MeterAbility);
         }
 
         /// Only commands that are safe to read: asking for some of the others sets them to 0.
@@ -60,6 +71,30 @@ namespace DacEqSwitcher
             yield return Frame.Read(Power);
             yield return Frame.Read(EqOn);
             yield return Frame.Read(EqSlot);
+            if (ownMic) yield return Frame.ReadChecked(MicState);
+        }
+
+        /// The levels have to be asked for again and again, or the DAC stops sending them.
+        public override IEnumerable<byte[]> Watch()
+        {
+            if (ownMic) yield return Frame.ReadChecked(MicState);
+            if (meters) yield return Frame.WriteChecked(Meters, 1);
+        }
+
+        public override IEnumerable<byte[]> Unwatch()
+        {
+            if (meters) yield return Frame.WriteChecked(Meters, 0);
+        }
+
+        /// Levels come in reports of their own: 56 55, version, number, state of each channel (2 bits: 1 = playing), which of them
+        /// clip (1 bit each), three levels, more, and a checksum. The channels are left, right and the microphone.
+        public override bool Clips(byte[] data, int start, int length)
+        {
+            int o = start + 1;
+            if (length < 17 || data[o] != 0x56 || data[o + 1] != 0x55 || data[o + 2] != 2) return false;
+            int playing = data[o + 4], clip = data[o + 5];
+            bool left = (clip & 1) != 0 && (playing & 3) == 1, right = (clip & 2) != 0 && (playing >> 2 & 3) == 1;
+            return (left || right) && Frame.Crc(data, o, 14) == (data[o + 14] << 8 | data[o + 15]);
         }
 
         public override int PollMs(bool windowOpen) => 30000;
@@ -75,6 +110,10 @@ namespace DacEqSwitcher
                 case RemoteLock: return s.Set("remote", v == 0 ? 1 : 0);
                 case EqSlot: return s.Set("eqSlot", v);
                 case EqOn: return s.Set("dacEq", ((v & 4) != 0 ? (v & 2) != 0 : (v & 1) != 0) ? 1 : 0);
+                case MicState: return ReadMic(f, s);
+                case MeterAbility:
+                    meters = (f.Value & MeterMask) == MeterVersion;
+                    return meters && s.Set("meters", 1);
                 case Standby: return SetChoice(s, "standby", standbyCodes, v);
                 case KnobSingle: return SetChoice(s, "k1", KnobActions, v >> 16);
                 case KnobDouble: return SetChoice(s, "k2", KnobActions, v >> 16);
@@ -86,6 +125,14 @@ namespace DacEqSwitcher
         {
             int i = Array.IndexOf(codes, code);
             return i >= 0 && s.Set(key, i);
+        }
+
+        bool ReadMic(Frame f, DacState s)
+        {
+            if (f.Index == MicCan) micKnown = f.Value >> 16 == MicVersion && (f.Value & MicAbilities) == MicAbilities;
+            if (f.Index != MicIs || !micKnown) return false;
+            ownMic = true;
+            return s.Set("micMute", f.Value >> MicMutedBit & 1) | s.Set("micReady", f.Value >> MicReadyBit & 1);
         }
 
         bool ReadOutput(Frame f, DacState s)
@@ -143,6 +190,11 @@ namespace DacEqSwitcher
                     break;
                 case "power": yield return Frame.Write(Power, v != 0 ? 1 : 2); break;
                 case "remote": yield return Frame.Write(RemoteLock, v != 0 ? 0 : 1); break;
+                case "micMute":
+                    yield return Frame.WriteChecked(MicMute, v);
+                    yield return null;
+                    yield return Frame.ReadChecked(MicState);
+                    break;
                 case "dacEq": yield return Frame.Write(EqSelect, 0xFFFFFFFF); break;   // it is only ever turned off
                 case "standby": yield return Frame.Write(Standby, standbyCodes[v]); break;
                 case "k1": yield return Frame.Write(KnobSingle, KnobActions[v] << 16); break;

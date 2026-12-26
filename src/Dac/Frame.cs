@@ -14,10 +14,12 @@ namespace DacEqSwitcher
 
         public static byte[] Write(int cmd, long value, int index = 1, int count = 1) => Build(OpWrite, cmd, unchecked((uint)value), index, count);
 
-        /// Some DX5 II commands are refused without a checksum.
-        public static byte[] WriteChecked(int cmd, long value, int index)
+        /// Some commands are refused without a checksum.
+        public static byte[] ReadChecked(int cmd) => Checked(Read(cmd));
+        public static byte[] WriteChecked(int cmd, long value, int index = 1) => Checked(Write(cmd, value, index));
+
+        static byte[] Checked(byte[] f)
         {
-            var f = Write(cmd, value, index);
             ushort crc = Crc(f, 2, 9);
             f[11] = (byte)(crc >> 8);
             f[12] = (byte)crc;

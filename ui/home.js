@@ -136,6 +136,8 @@ export function render() {
   );
   $('#eqOn').checked = S.eqOn;
   $('#dacEq').hidden = !dac.on || !v.dacEq;
+  $('#clip').hidden = S.clip == null;
+  $('#clip').classList.toggle('lit', !!S.clip);
   drawGraph();
   fill($('#active'), S.live.map((i) => `<button>${esc(ruleName(S.rules[i]))}</button>`).join('') || '<span class="muted">None</span>');
 

@@ -37,7 +37,10 @@ namespace DacEqSwitcher
         public EqStore Eqs { get; }
         public EqualizerApo Apo { get; }
         public DacControl Dac { get; }
-        public bool? MicMuted { get; private set; }   // null: there is no microphone
+
+        /// Null if there is no microphone. The DAC mutes it, or with older firmware Windows does.
+        public bool? MicMuted => !Dac.State.Has("micMute") ? windowsMic : Dac.State["micReady"] == 1 ? Dac.State["micMute"] == 1 : (bool?)null;
+        bool? windowsMic;
         public Updater Updater { get; } = new Updater();
         public EqualizerApo.State ApoState { get; private set; }
 
@@ -88,6 +91,7 @@ namespace DacEqSwitcher
             apoCheck = new Later(OnApoCheck);
             Dac = new DacControl(open, SynchronizationContext.Current);
             Dac.Changed += OnDacChanged;
+            Dac.ClippingChanged += () => Changed?.Invoke();
             around.Changed += RunRules;
             around.Watch(Settings.Rules);
         }
@@ -171,7 +175,7 @@ namespace DacEqSwitcher
                 case "eq": return Eq;
                 case "outs": return Dac.State[OutputKey];
                 case "vol": return Dac.Volume;
-                case "micMute": return audio.MicMuted(ModelName) == true ? 1.0 : 0.0;
+                case "micMute": windowsMic = audio.MicMuted(ModelName); return MicMuted == true ? 1.0 : 0.0;
                 default: return Dac.State[type];
             }
         }
@@ -193,17 +197,22 @@ namespace DacEqSwitcher
         // ----------------------------------------------------------- microphone --
         public void MuteMic(bool muted)
         {
-            audio.SetMicMuted(ModelName, muted);
-            MicMuted = muted;
+            bool own = Dac.State.Has("micMute");
+            if (own) Dac.Set("micMute", muted ? 1 : 0);
+            if (!own || !muted)   // Windows may still have it muted from before
+            {
+                audio.SetMicMuted(ModelName, muted);
+                windowsMic = muted;
+            }
             Changed?.Invoke();
         }
 
         /// Looks at what Windows doesn't report. Only while the window is open.
         public void Refresh()
         {
-            bool? muted = audio.MicMuted(ModelName);
+            bool? muted = MicMuted;
+            windowsMic = audio.MicMuted(ModelName);
             bool changed = muted != MicMuted;
-            MicMuted = muted;
             changed |= CheckRate();
             CheckApo();
             if (changed) Changed?.Invoke();

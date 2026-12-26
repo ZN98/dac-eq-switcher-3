@@ -75,6 +75,8 @@ namespace DacEqSwitcher.Tests
                 case "files": files = rest.Split('|').Where(n => n != "").ToArray(); break;
                 case "turn": var n2 = rest.Split(' '); test.Sim.TurnedOutputTo(int.Parse(n2[0]), uint.Parse(n2[1])); break;
                 case "set": var n3 = rest.Split(' '); test.Sim.TurnedTo(Convert.ToInt32(n3[0], 16), uint.Parse(n3[1])); break;
+                case "modern": test.Sim.Modern = true; test.App.Dac.WindowOpen = true; break;
+                case "clip": test.Sim.Play(true); break;
                 case "plug": test.Sim.Unplugged = rest == "out"; test.App.Dac.Look(); break;
                 case "running": test.Around.True.Clear(); if (rest != "") test.Around.True.Add(rest); test.App.RunRules(); break;
                 case "ask":
@@ -83,7 +85,7 @@ namespace DacEqSwitcher.Tests
                         ["test"] = new Obj
                         {
                             ["active"] = test.Active, ["mistakes"] = string.Join(", ", test.Sim.Mistakes), ["names"] = test.App.Eqs.Names(),
-                            ["rules"] = test.App.Settings.Rules.Select(r => r.ToJson()).ToList(), ["mic"] = test.Audio.Muted, ["live"] = test.App.LiveRules.Count,
+                            ["rules"] = test.App.Settings.Rules.Select(r => r.ToJson()).ToList(), ["mic"] = test.Audio.Muted || test.Sim.MicMuted == 1, ["live"] = test.App.LiveRules.Count,
                             ["volume"] = test.Sim.Decibels(4), ["output"] = (int)test.Sim.OutputFrame(2),
                         },
                     }));

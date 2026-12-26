@@ -4,5 +4,7 @@
 - The side bar shows only icons and opens when the mouse is on it.
 - Impulse responses at another sample rate than the DAC's are no longer converted. The app tells you they are invalid and leaves them out.
 - Microphone volume is removed. The microphone button on Home mutes it.
+- Works with DX1 II firmware 16.19 and later, where the DAC mutes the microphone itself instead of Windows. Home then also has a light that shows when the sound clips.
+- While the side bar is closed it shows the sample rate.
 
 This is a pre-release. To update, exit the app from its icon by the clock and replace `DacEqSwitcher.exe` with this one. Your EQs, rules and settings stay.

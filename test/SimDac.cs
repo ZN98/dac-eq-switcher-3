@@ -31,6 +31,11 @@ namespace DacEqSwitcher.Tests
         /// Sends an empty report every millisecond when there is nothing to say, as a real one does. Windows keeps the last 512.
         public bool Chatty;
 
+        /// Has firmware that mutes the microphone itself and reports clipping.
+        public bool Modern;
+        public uint MicMuted, MetersOn;
+        uint micChanges;
+
         public bool Unplugged;
         public readonly List<string> Mistakes = new List<string>();
         public int Written;
@@ -70,10 +75,35 @@ namespace DacEqSwitcher.Tests
         void Report(int cmd, uint value, int index = 1, int count = 1)
         {
             Fill();
-            var report = new byte[16];
+            var report = new byte[ReportLength];
             Frame.Write(cmd, value, index, count).CopyTo(report, 1);
             reports.Enqueue(report);
             ready.Set();
+        }
+
+        void ReportMic()
+        {
+            if (!Modern) return;
+            Report(0x8112, 1 << 16 | 127, 1, 4);
+            Report(0x8112, 70 | MicMuted << 8 | 1 << 9 | 1 << 10, 2, 4);
+            Report(0x8112, ++micChanges, 3, 4);
+            Report(0x8112, 70, 4, 4);
+        }
+
+        /// Sends the levels, as a real one does all the time when it was asked to.
+        public void Play(bool clipping)
+        {
+            lock (gate)
+            {
+                if (MetersOn == 0) return;
+                var report = new byte[ReportLength];
+                new byte[] { 0x56, 0x55, 2, 0, 0x80 | 5, (byte)(clipping ? 1 : 0), 0xFF, 0xFF, 0x40, 0, 0, 0, 0, 0x20 }.CopyTo(report, 1);
+                ushort crc = Frame.Crc(report, 1, 14);
+                report[15] = (byte)(crc >> 8);
+                report[16] = (byte)crc;
+                reports.Enqueue(report);
+                ready.Set();
+            }
         }
 
         void ReportOutput() { for (int i = 1; i <= 12; i++) Report(Output, output[i], i, 12); }
@@ -96,7 +126,7 @@ namespace DacEqSwitcher.Tests
         }
 
         // -------------------------------------------------------------- IDacLink --
-        public int ReportLength => 16;
+        public int ReportLength => 17;
 
         public int Read(byte[] buffer, WaitHandle wake, int timeoutMs)
         {
@@ -121,6 +151,17 @@ namespace DacEqSwitcher.Tests
             uint value = (uint)(f[7] << 24 | f[8] << 16 | f[9] << 8 | f[10]);
             lock (gate)
             {
+                if (cmd == 0x8111 || cmd == 0x8112 || cmd == 0x111E || cmd == 0x111F)
+                {
+                    if (Frame.Crc(f, 2, 9) != (f[11] << 8 | f[12])) Mistakes.Add("no checksum for " + cmd.ToString("X4"));
+                    if (f[2] == 0x20 && !Modern) Mistakes.Add("wrote " + cmd.ToString("X4"));
+                    if (!Modern) return;
+                    if (cmd == 0x111E) { Report(cmd, 0x0214037F); return; }
+                    if (cmd == 0x111F) { MetersOn = value; Report(cmd, value); return; }
+                    if (cmd == 0x8111) MicMuted = value;
+                    ReportMic();
+                    return;
+                }
                 if (f[2] == 0x10)
                 {
                     if (!safeToRead.Contains(cmd)) Mistakes.Add("asked for " + cmd.ToString("X4"));

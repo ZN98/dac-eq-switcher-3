@@ -66,7 +66,7 @@ namespace DacEqSwitcher
                 },
                 ["v"] = values,
                 ["cap"] = app.VolumeLimit,
-                ["micMute"] = app.MicMuted,
+                ["micMute"] = app.MicMuted, ["clip"] = dac.Clipping,
                 ["eq"] = app.Eq, ["eqOn"] = settings.EqOn, ["def"] = settings.DefaultEq, ["heldEq"] = app.RuleHoldsEq, ["eqVersion"] = app.EqVersion, ["eqs"] = app.Eqs.Names(),
                 ["rules"] = settings.Rules.Select(r => r.ToJson()).ToList(),
                 ["live"] = app.LiveRules.Select(r => settings.Rules.IndexOf(r)).ToList(),

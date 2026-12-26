@@ -36,7 +36,7 @@
       <button data-page="rules"><svg class="i"><use href="#i-branches"/></svg>Rules</button>
       <button data-page="set" class="last"><svg class="i"><use href="#i-sliders"/></svg>Settings</button>
       <div class="status">
-        <div class="stat" id="dacStat"><span id="dacName"></span><span class="v" id="dacState" role="status"></span></div>
+        <div class="stat" id="dacStat"><i id="dacRate" aria-hidden="true"></i><span id="dacName"></span><span class="v" id="dacState" role="status"></span></div>
         <button class="stat" id="apo"><span>Equalizer APO</span><span class="v" role="status"></span></button>
       </div>
     </nav>
@@ -47,6 +47,7 @@
           <div class="row">
             <label class="muted" for="eqPick">EQ profile</label>
             <select id="eqPick"></select>
+            <span id="clip" class="muted" role="status" hidden><i></i>Clipping</span>
             <span id="key" class="push" hidden><i class="both"></i>All<i class="left"></i>Left<i class="right"></i>Right</span>
             <label class="row eqSwitch">EQ <input type="checkbox" class="sw" id="eqOn"></label>
           </div>

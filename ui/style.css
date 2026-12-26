@@ -390,6 +390,24 @@ nav b {
   background: var(--state);
 }
 
+/* While only the icons show, the sample rate stands in for the DAC's dot */
+#dacRate {
+  position: absolute;
+  left: -12px;
+  width: 65px;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+  line-height: 18px;
+  text-align: center;
+  transition: opacity 0.15s;
+}
+
+nav:is(:hover, :has(:focus-visible)) #dacRate,
+nav:not(:hover, :has(:focus-visible)) #dacStat:has(#dacRate:not(:empty))::before {
+  opacity: 0;
+}
+
 .stat.off {
   --state: var(--muted);
 }
@@ -434,6 +452,28 @@ main > div {
 #eqs,
 #default {
   width: 248px;
+}
+
+#clip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 6px;
+}
+
+#clip i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line2);
+}
+
+#clip.lit {
+  color: var(--warn);
+}
+
+#clip.lit i {
+  background: var(--warn);
 }
 
 .eqSwitch {

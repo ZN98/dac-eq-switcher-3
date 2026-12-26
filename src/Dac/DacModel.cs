@@ -44,6 +44,13 @@ namespace DacEqSwitcher
         public abstract IEnumerable<byte[]> Poll();
         public abstract int PollMs(bool windowOpen);
 
+        /// Sent every second while the window is open, and once when it closes: for what only the window shows.
+        public virtual IEnumerable<byte[]> Watch() => new byte[0][];
+        public virtual IEnumerable<byte[]> Unwatch() => new byte[0][];
+
+        /// Whether a report (its first byte is the report number) says that the sound is clipping.
+        public virtual bool Clips(byte[] data, int start, int length) => false;
+
         /// Puts what the DAC said into the state. True if anything changed.
         public abstract bool Read(Frame frame, DacState state);
 
