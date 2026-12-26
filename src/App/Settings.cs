@@ -18,7 +18,8 @@ namespace DacEqSwitcher
         public string DefaultEq = NoEq;       // when no rule sets one
         public bool EqOn = true;
         public bool CheckUpdates = true;
-        public bool Notify;                   // when a rule changes something
+        public bool Notify;                   // whether it notifies at all,
+        public List<string> NotifyAbout = new List<string>();   // and about what
         public bool RepairApo = true;         // put Equalizer APO back when Windows removes it
         public List<string> TrayMenu = QuickMenu.AtFirst.ToList();   // what its menu has to change things with
         public string ApoSetup;               // how it was set up on the DAC
@@ -40,7 +41,8 @@ namespace DacEqSwitcher
                 s.DefaultEq = o.Str("defaultEq", NoEq);
                 s.EqOn = o.Flag("eqOn", true);
                 s.CheckUpdates = o.Flag("checkUpdates", true);
-                s.Notify = o.Flag("notify");
+                s.Notify = o.Flag("notifications");
+                s.NotifyAbout = o.Items("notifyAbout").OfType<string>().ToList();
                 s.RepairApo = o.Flag("repairApo", true);
                 if (o.ContainsKey("trayMenu")) s.TrayMenu = o.Items("trayMenu").OfType<string>().ToList();
                 s.ApoSetup = o.Str("apoSetup");
@@ -64,7 +66,7 @@ namespace DacEqSwitcher
                 {
                     ["rules"] = Rules.Select(r => (object)r.ToJson()).ToList(),
                     ["hotkeys"] = Hotkeys.Select(h => (object)h.ToJson()).ToList(),
-                    ["defaultEq"] = DefaultEq, ["eqOn"] = EqOn, ["checkUpdates"] = CheckUpdates, ["notify"] = Notify, ["repairApo"] = RepairApo,
+                    ["defaultEq"] = DefaultEq, ["eqOn"] = EqOn, ["checkUpdates"] = CheckUpdates, ["notifications"] = Notify, ["notifyAbout"] = NotifyAbout.Cast<object>().ToList(), ["repairApo"] = RepairApo,
                     ["trayMenu"] = TrayMenu.Cast<object>().ToList(), ["apoSetup"] = ApoSetup, ["model"] = Model, ["firmware"] = Firmware, ["toldVersion"] = ToldVersion,
                 }));
             }

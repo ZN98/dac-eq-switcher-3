@@ -94,13 +94,16 @@ namespace DacEqSwitcher
                 ["lost"] = settings.Rules.Select(r => r.Do.Where(a => app.Overridden(r, a.Type)).Select(a => a.Type).ToList()).ToList(),
                 ["hotkeys"] = settings.Hotkeys.Select(HotkeyState).ToList(),
                 ["apo"] = app.ApoState.ToString(),
-                ["set"] = new Obj { ["start"] = Startup.On, ["tell"] = settings.Notify, ["updates"] = settings.CheckUpdates, ["repair"] = settings.RepairApo },
-                ["tray"] = QuickMenu.All.Select(a => new Obj { ["key"] = a.Key, ["name"] = a.Value, ["on"] = settings.TrayMenu.Contains(a.Key) }).ToList(),
+                ["set"] = new Obj { ["start"] = Startup.On, ["notify"] = settings.Notify, ["updates"] = settings.CheckUpdates, ["repair"] = settings.RepairApo },
+                ["tray"] = Picked(QuickMenu.All, settings.TrayMenu), ["notices"] = Picked(Notices.All, settings.NotifyAbout),
                 ["rate"] = app.SampleRate,
                 ["version"] = Updater.Name(Updater.Current),
                 ["update"] = app.Updater.Available == null ? null : Updater.Name(app.Updater.Available),
             };
         }
+
+        static List<Obj> Picked(KeyValuePair<string, string>[] all, List<string> picked) =>
+            all.Select(a => new Obj { ["key"] = a.Key, ["name"] = a.Value, ["on"] = picked.Contains(a.Key) }).ToList();
 
         static Obj Choices(DacModel model)
         {
@@ -178,8 +181,9 @@ namespace DacEqSwitcher
 
                 // settings
                 case "option": SetOption(c.Str("key"), c.Flag("value")); return null;
-                case "tray": app.SetTrayMenu(c.Str("key"), c.Flag("value")); return null;
-                case "apo.fix": app.FixApo(); return null;
+                case "tray": app.Pick(app.Settings.TrayMenu, c.Str("key"), c.Flag("value")); return null;
+                case "notice": app.Pick(app.Settings.NotifyAbout, c.Str("key"), c.Flag("value")); return null;
+                case "apo.fix": return await app.FixApo();
                 case "apo.selector": app.Apo.OpenDeviceSelector(); return null;
                 case "update.check": return await app.Updater.Check() ?? (app.Updater.Available == null ? "You have the latest version" : Shown());
                 case "update.install": return await app.InstallUpdate(true);
@@ -246,7 +250,7 @@ namespace DacEqSwitcher
             {
                 case "start": Startup.On = on; break;
                 case "updates": app.CheckUpdates = on; break;
-                case "tell": app.Settings.Notify = on; app.Settings.Save(); break;
+                case "notify": app.Settings.Notify = on; app.Settings.Save(); break;
                 case "repair": app.Settings.RepairApo = on; app.Settings.Save(); break;
             }
             Send();

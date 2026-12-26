@@ -226,7 +226,7 @@ def home(app, shots):
     app.tell('!plug out')
     app.wait(500)
     app.tell('!plug in')
-    app.wait(1500)
+    app.wait(2500)  # the levels are asked for once a second
     check(not page.get_attribute('#meter', 'class'), 'newer firmware does')
     snap(app, shots, 'quiet')
     app.tell('!clip')
@@ -599,8 +599,16 @@ def hotkeys(app, shots):
 def settings(app, shots):
     page = app.page
     go(app, 'set')
-    app.do(lambda p: p.click('#p-set [data-key=tell]'))
-    check(page.is_checked('#p-set [data-key=tell]'), 'a setting')
+    app.do(lambda p: p.click('#p-set [data-key=repair]'))
+    check(not page.is_checked('#p-set [data-key=repair]'), 'a setting')
+    rules = '#p-set [data-key="notice.rules"]'
+    check(not page.is_checked('#p-set [data-key=notify]') and page.is_disabled(rules), 'no notifications at first')
+    app.do(lambda p: p.click('#p-set [data-key=notify]'))
+    check(page.locator('#p-set [data-key^="notice."]:checked').count() == 0, 'and none picked')
+    app.do(lambda p: p.click(rules))
+    check(page.is_checked(rules), 'only what the user picks')
+    check(page.eval_on_selector_all('#p-set .col', 'all => all.every((e) => e.scrollHeight - e.clientHeight <= 0)'), 'everything fits')
+    snap(app, shots, 'settings')
     check(page.inner_text('#apo .v') == 'Active' and page.is_disabled('#apo'), 'Equalizer APO is fine')
     tray = lambda key: f'#p-set [data-key="tray.{key}"]'
     check([page.is_checked(tray(key)) for key in ('eq', 'eqOn', 'scene', 'outs', 'input')] == [True, True, True, True, False], "the tray icon's menu")

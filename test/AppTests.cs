@@ -72,6 +72,7 @@ namespace DacEqSwitcher.Tests
             Balance(loop);
             FactoryReset(loop);
             TrayMenu(loop);
+            Notifications(loop);
             AtOnce(loop);
             BigFiles(loop);
             Eqs(loop);
@@ -434,6 +435,51 @@ namespace DacEqSwitcher.Tests
             }
         }
 
+        static void Notifications(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                var told = new List<string>();
+                t.App.Notice += (title, text) => told.Add(title + " / " + text.Replace("\n", ", "));
+                string news() { string all = string.Join("; ", told); told.Clear(); return all; }
+                void plug(bool there) { t.Sim.Unplugged = !there; t.App.Dac.Look(); loop.Until(() => t.App.Dac.Known == there); t.Settle(); }
+                void lockPc(bool locked) { t.Around.True.Clear(); if (locked) t.Around.True.Add("lock"); t.App.RunRules(); }
+                void everything() { lockPc(true); lockPc(false); t.Keyboard.Press(0, 0x7C); plug(false); plug(true); t.Settle(); }
+
+                t.App.SetRules(new List<Rule> { t.Rule("Away", "lock", 1.0, "bright", 0) });
+                t.App.SetHotkeys(new List<Hotkey> { new Hotkey { Key = 0x7C, Do = { Act("outs", How.Set, 2.0), Act("mute", How.Toggle), Act("vol", How.Set, -40.0) } } });
+                everything();
+                Check.Same("", news(), "says nothing at first");
+                t.App.Settings.Notify = true;
+                everything();
+                Check.Same("", news(), "nor before something is picked");
+                foreach (var a in Notices.All) t.App.Pick(t.App.Settings.NotifyAbout, a.Key, true);
+                lockPc(true);
+                Check.Same("Rule started: Away / EQ: No EQ", news(), "a rule starts");
+                lockPc(false);
+                Check.Same("Rule ended: Away / EQ: No EQ", news(), "and ends");
+                t.App.SetDac("mute", 0);
+                t.Keyboard.Press(0, 0x7C);
+                Check.Same("Hotkey: F13 / Output: Headphones, Mute: on, Volume: -40 dB", news(), "a hotkey");
+                t.Settle();
+                plug(false);
+                Check.Same("DX1 II disconnected / EQ: No EQ", news(), "the DAC goes");
+                plug(true);
+                Check.Same("DX1 II connected / EQ: No EQ", news(), "and comes back");
+                t.App.Dac.Paused = true;
+                loop.Until(() => !t.App.Dac.Connected);
+                t.App.Dac.Paused = false;
+                loop.Until(() => t.App.Dac.Known);
+                Check.Same("", news(), "pausing isn't news");
+                t.App.Pick(t.App.Settings.NotifyAbout, Notices.Rules, false);
+                lockPc(true);
+                Check.Same("", news(), "only what is picked");
+                t.App.Settings.Notify = false;
+                everything();
+                Check.Same("", news(), "all off");
+            }
+        }
+
         static void TrayMenu(Loop loop)
         {
             using (var t = new TestApp(loop))
@@ -441,7 +487,7 @@ namespace DacEqSwitcher.Tests
                 QuickMenu.Item item(string name) => QuickMenu.Now(t.App).First(i => i.Name == name);
                 t.AddEq("Rock", 3);
                 Check.Same("EQ profile, EQ on, Scene, Output", string.Join(", ", QuickMenu.Now(t.App).Select(i => i.Name)), "what the menu has at first");
-                foreach (var a in QuickMenu.All) if (!t.App.Settings.TrayMenu.Contains(a.Key)) t.App.SetTrayMenu(a.Key, true);
+                foreach (var a in QuickMenu.All) if (!t.App.Settings.TrayMenu.Contains(a.Key)) t.App.Pick(t.App.Settings.TrayMenu, a.Key, true);
                 Check.Same(QuickMenu.All.Length, QuickMenu.Now(t.App).Count, "everything it can have");
                 Check.That(!item("Headphone gain").Enabled, "no gain without headphones");
                 item("EQ profile").Choices.First(c => c.Name == "Rock").Act();
@@ -462,7 +508,7 @@ namespace DacEqSwitcher.Tests
                 t.App.Dac.Look();
                 loop.Until(() => !t.App.Dac.Connected);
                 Check.That(!item("Output").Enabled && item("EQ profile").Enabled, "without a DAC only the EQ");
-                t.App.SetTrayMenu("eq", false);
+                t.App.Pick(t.App.Settings.TrayMenu, "eq", false);
                 Check.That(DacEqSwitcher.Settings.Load(System.IO.Path.Combine(t.Folder["data"], "settings.json")).TrayMenu.Count == QuickMenu.All.Length - 1, "and remembers what was picked");
             }
         }

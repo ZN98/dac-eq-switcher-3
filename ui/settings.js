@@ -18,15 +18,18 @@ const page = $('#p-set');
 const button = (act, label, off) => `<button class="btn" data-act="${act}"${off ? ' disabled' : ''}>${label}</button>`;
 const card = (title, rows) => `<section class="card"><div class="head"><h2>${title}</h2></div>${rows}</section>`;
 
+/* A list the user picks from: a switch for each. Their values, by the same names. */
+const picks = (list, all) => all.map(({ key, name }) => toggle(`${list}.${key}`, name)).join('');
+const picked = (list, all) => Object.fromEntries(all.map(({ key, on }) => [`${list}.${key}`, on]));
+
 export function setUp() {
   watch(page, (key, value) => {
-    const [, item] = key.split('tray.');
-    send(item ? 'tray' : 'option', { key: item ?? key, value: !!value });
+    const [list, item] = key.split('.');
+    send(item ? list : 'option', { key: item ?? key, value: !!value });
   });
   page.addEventListener('click', async ({ target }) => {
     const act = target.dataset.act;
     if (!act) return;
-    if (act.startsWith('apo.')) return send(act);
     if (act === 'dac.reset') return resetDac();
     target.disabled = true;
     try {
@@ -66,7 +69,6 @@ export function render() {
       card(
         'General',
         toggle('start', 'Start with Windows') +
-          toggle('tell', 'Notify me when a rule changes something') +
           toggle('updates', 'Check for updates') +
           version +
           row(`${S.dac.name ?? 'DAC'} firmware`, `<span class="muted">${S.dac.firmware ?? 'Unknown'}</span>`) +
@@ -78,9 +80,11 @@ export function render() {
           row('Device Selector', button('apo.selector', 'Open')) +
           toggle('repair', 'Restore if Windows removes it'),
       ) +
+      card('Notifications', toggle('notify', 'Allow notifications') + picks('notice', S.notices)) +
       '</div><div class="col">' +
-      card('Right-click menu', S.tray.map(({ key, name }) => toggle('tray.' + key, name)).join('')) +
+      card('Right-click menu', picks('tray', S.tray)) +
       '</div>',
   );
-  show(page, { ...S.set, ...Object.fromEntries(S.tray.map(({ key, on }) => ['tray.' + key, on])) });
+  const notices = picked('notice', S.notices);
+  show(page, { ...S.set, ...notices, ...picked('tray', S.tray) }, S.set.notify ? [] : Object.keys(notices));
 }

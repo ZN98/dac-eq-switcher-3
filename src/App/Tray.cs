@@ -91,7 +91,7 @@ namespace DacEqSwitcher
         async void Update()
         {
             string problem = await app.InstallUpdate(window != null);
-            if (problem != null) icon.ShowBalloonTip(NoticeMs, Program.Name, problem, ToolTipIcon.None);
+            if (problem != null) MessageBox.Show(problem, Program.Name);
         }
 
         void Refresh()

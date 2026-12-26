@@ -98,6 +98,7 @@ namespace DacEqSwitcher
             around.Changed += RunRules;
             around.Watch(Settings.Rules);
             Hotkeys = new HotkeyRunner(this, keyboard);
+            Hotkeys.Used += h => Notify(Notices.Hotkeys, () => "Hotkey: " + string.Join(" + ", Keys.Names(h.Modifiers, h.Key)), () => Notices.Describe(this, h));
         }
 
         public void Start()
@@ -107,6 +108,24 @@ namespace DacEqSwitcher
             DevicesChanged();
             if (Settings.CheckUpdates) updateCheck.Start(FirstUpdateCheckMs);
         }
+
+        /// Notifies if the user wants to hear about this.
+        void Notify(string kind, Func<string> title, Func<string> text)
+        {
+            if (Settings.Notify && Settings.NotifyAbout.Contains(kind)) Notice?.Invoke(title(), text());
+        }
+
+        /// The first time it is found isn't news, nor is what pausing does.
+        void NotifyDac()
+        {
+            if (Dac.Paused) dacWasThere = null;
+            else if (Dac.Known != dacWasThere)
+            {
+                if (dacWasThere != null) Notify(Notices.Dac, () => ModelName + (Dac.Known ? " connected" : " disconnected"), () => "EQ: " + (Settings.EqOn ? Eq : "off"));
+                if (Dac.Known || dacWasThere != null) dacWasThere = Dac.Known;
+            }
+        }
+        bool? dacWasThere;
 
         void OnDacChanged(bool byDac)
         {
@@ -123,6 +142,7 @@ namespace DacEqSwitcher
             dacChanging = true;
             RunRules();
             dacChanging = false;
+            NotifyDac();
             if (!byDac || !Dac.Known || dacRate == Dac.State["rate"]) return;
             dacRate = Dac.State["rate"];
             if (CheckRate()) Changed?.Invoke();   // after the rules: Windows can take a while to answer
@@ -139,13 +159,13 @@ namespace DacEqSwitcher
             {
                 // turning the knob gets here many times a second; the PC doesn't have to be looked at each time
                 if (Environment.TickCount - looked > LookMs || !dacChanging) { around.Look(); looked = Environment.TickCount; }
+                var before = engine.Live;
                 var started = engine.Run(Settings.Rules);
+                var ended = before.Where(r => !engine.Live.Contains(r) && Settings.Rules.Contains(r)).Select(r => r.Name).ToList();
                 Dac.Ceiling = engine.VolumeLimit;
-                if (started.Count > 0)
-                {
-                    Log.Write("Rule: " + string.Join(", ", started));
-                    if (Settings.Notify) Notice?.Invoke("Rule: " + string.Join(", ", started), "EQ: " + Eq);
-                }
+                if (started.Count > 0) Log.Write("Rule: " + string.Join(", ", started));
+                if (started.Count + ended.Count > 0)
+                    Notify(Notices.Rules, () => started.Count > 0 ? "Rule started: " + string.Join(", ", started) : "Rule ended: " + string.Join(", ", ended), () => "EQ: " + (Settings.EqOn ? Eq : "off"));
                 int next = around.NextLook();
                 if (next > 0) look.Start(next); else look.Stop();
                 ApplyEq();
@@ -267,11 +287,11 @@ namespace DacEqSwitcher
         public List<object> Among(string type) =>
             type == "eq" ? Eqs.Names().ToList<object>() : (Dac.Model?.StepsThrough(type, Dac.State) ?? new double[0]).Cast<object>().ToList();
 
-        /// Puts something in the menu of the tray icon, or takes it out.
-        public void SetTrayMenu(string type, bool on)
+        /// Adds something to one of the lists the user makes on Settings (TrayMenu, NotifyAbout), or takes it out.
+        public void Pick(List<string> list, string what, bool on)
         {
-            Settings.TrayMenu.Remove(type);
-            if (on) Settings.TrayMenu.Add(type);
+            list.Remove(what);
+            if (on) list.Add(what);
             Settings.Save();
             Changed?.Invoke();
         }
@@ -529,16 +549,22 @@ namespace DacEqSwitcher
             if (ApoState == EqualizerApo.State.NotOnDac && Settings.RepairApo && Settings.ApoSetup != null && !repairTried)
             {
                 repairTried = true;
-                FixApo();
+                RepairApo();
             }
             if (ApoState != before) Changed?.Invoke();
         }
 
-        /// Does what the current state of Equalizer APO needs.
-        public async void FixApo()
+        async void RepairApo()
         {
-            if (ApoState == EqualizerApo.State.NotInstalled) { Links.Open(Links.EqualizerApo); return; }
-            if (fixing) return;
+            string problem = await FixApo();
+            Notify(Notices.Apo, () => problem == null ? "Equalizer APO is back on the " + ModelName : "Equalizer APO", () => problem ?? "The EQ works again");
+        }
+
+        /// Does what the current state of Equalizer APO needs. Returns what went wrong, or null.
+        public async Task<string> FixApo()
+        {
+            if (ApoState == EqualizerApo.State.NotInstalled) { Links.Open(Links.EqualizerApo); return null; }
+            if (fixing) return null;
             fixing = true;
             var state = ApoState;
             string setup = Settings.ApoSetup, problem = null;
@@ -547,9 +573,8 @@ namespace DacEqSwitcher
             eqChanged = true;
             ApplyEq();
             CheckApo();
-            if (problem != null) Notice?.Invoke("Equalizer APO", problem);
-            else if (state == EqualizerApo.State.NotOnDac) Notice?.Invoke("Equalizer APO is back on the " + ModelName, "The EQ works again");
             Changed?.Invoke();
+            return problem;
         }
 
         // --------------------------------------------------------------- updates --
@@ -571,7 +596,7 @@ namespace DacEqSwitcher
             {
                 Settings.ToldVersion = version;
                 Settings.Save();
-                Notice?.Invoke("DAC EQ Switcher " + version, "An update is available in Settings");
+                Notify(Notices.Update, () => "DAC EQ Switcher " + version, () => "An update is available in Settings");
             }
             Changed?.Invoke();
         }

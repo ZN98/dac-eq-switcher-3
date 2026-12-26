@@ -31,6 +31,16 @@ namespace DacEqSwitcher
         /// The ones the user picked, as they are now.
         public static List<Item> Now(App app) => All.Where(a => app.Settings.TrayMenu.Contains(a.Key)).Select(a => Build(app, a.Key, a.Value)).ToList();
 
+        /// How something is now, in words. Null if the menu can't have it.
+        public static string Describe(App app, string type)
+        {
+            string name = All.FirstOrDefault(a => a.Key == type).Value;
+            if (name == null) return null;
+            if (type == "eqOn") return app.Settings.EqOn ? "EQ on" : "EQ off";
+            var item = Build(app, type, name);
+            return item.Choices == null ? name + ": " + (item.On ? "on" : "off") : item.Choices.Where(c => c.On).Select(c => name + ": " + c.Name).FirstOrDefault();
+        }
+
         static Item Build(App app, string type, string name)
         {
             var item = new Item { Name = name, Enabled = Works(app, type) };

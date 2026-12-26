@@ -41,6 +41,9 @@ namespace DacEqSwitcher
             keyboard.Pressed += OnPressed;
         }
 
+        /// A key was pressed and did what it does. Not for every repeat while it is held.
+        public event Action<Hotkey> Used;
+
         /// Windows didn't let the app have this key, usually because another program has it.
         public bool Refused(Hotkey hotkey) => refused.Contains(hotkey);
 
@@ -95,6 +98,7 @@ namespace DacEqSwitcher
             bool again = hotkey == down;
             if (!again) Release();
             foreach (var a in hotkey.Do.OrderBy(a => ChangeOrder.Of(a.Type))) if (!again || a.Repeats) Run(a);
+            if (!again) Used?.Invoke(hotkey);
             if (again || !hotkey.Repeats && !hotkey.Holds) return;
             down = hotkey;
             release.Start(ReleaseMs);

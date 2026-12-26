@@ -736,6 +736,13 @@ main > div {
   padding: 4px 20px;
 }
 
+/* Settings has the most rows in its left column, one more when Equalizer APO needs something */
+#p-set {
+  --row: 40px;
+  --title: 33px;
+  --between: 12px;
+}
+
 #p-set .card:last-child {
   flex: 1;
 }
