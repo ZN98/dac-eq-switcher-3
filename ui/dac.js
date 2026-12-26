@@ -9,7 +9,8 @@ import { setVolume } from './volume.js';
 
 const page = $('#p-dac');
 
-/* ---- the page ---- */
+/* ---- the page ----
+   In the order of the sound: input, output, volume. Then what it is controlled with, and last the device itself. */
 const card = (title, rows) => `<section class="card"><div class="head"><h2>${title}</h2></div>${rows}</section>`;
 
 function buildDx1() {
@@ -34,13 +35,6 @@ function buildDx1() {
     ) +
     '</section><div class="col">' +
     card(
-      'Display and power',
-      segments('bright', 'Brightness', ['1', '2', '3']) +
-        segments('show', 'Screen shows', DX1_OPTIONS.show) +
-        segments('off', 'Turn screen off after', DX1_OPTIONS.off) +
-        segments('standby', 'Auto standby', DX1_OPTIONS.standby),
-    ) +
-    card(
       'Knob',
       segments('target', 'Knob adjusts', DX1_OPTIONS.target, 'uneven') +
         picker('k1', 'Single press', knobActions('k1')) +
@@ -52,6 +46,13 @@ function buildDx1() {
       toggle('remote', 'Remote control') +
         segments('arrow', '◀ ▶ keys', DX1_OPTIONS.arrow) +
         picker('rmute', 'Mute key', DX1_OPTIONS.rmute),
+    ) +
+    card(
+      'Display and power',
+      segments('bright', 'Brightness', ['1', '2', '3']) +
+        segments('show', 'Screen shows', DX1_OPTIONS.show) +
+        segments('off', 'Turn screen off after', DX1_OPTIONS.off) +
+        segments('standby', 'Auto standby', DX1_OPTIONS.standby),
     ) +
     '</div>';
   $$('[data-scene]', page).forEach((button) => (button.onclick = () => saveScene(+button.dataset.scene)));

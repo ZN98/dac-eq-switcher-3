@@ -63,24 +63,24 @@ function dx5(key) {
 const UNKNOWN = { name: 'Not on this DAC', kind: 'list', options: () => [] };
 export const setting = (t) => SHARED[t] ?? (isDx1() ? DX1[t] : dx5(t)) ?? UNKNOWN;
 
-/* The menu for adding an action, column by column, with the same headings as on DAC settings. Fixed 0 dB isn't here: set by
+/* The menu for adding an action, column by column, with the headings and the order of DAC settings. Fixed 0 dB isn't here: set by
    mistake it would play at full volume. */
 const MENU = [
   [
     ['EQ', ['eq', 'eqOn']],
-    ['Volume', ['vol', 'optVol', 'cap', 'link']],
+    ['Volume', ['link', 'vol', 'optVol', 'cap']],
     ['Mute', ['mute', 'micMute']],
   ],
   [
+    ['Scenes', ['scene']],
     ['Input', ['input', 'optMode']],
     ['Output', ['outs', 'gain', 'filter', 'crossfeed']],
-    ['Scenes', ['scene']],
   ],
   [
-    ['Display', ['bright', 'off', 'show', 'home']],
-    ['Power', ['power', 'standby']],
     ['Knob', ['target', 'k1', 'k2']],
     ['Remote', ['remote', 'arrow', 'rmute']],
+    ['Display', ['bright', 'show', 'home', 'off']],
+    ['Power', ['power', 'standby']],
   ],
 ];
 const SET_ONCE = ['optMode', 'standby', 'k1', 'k2', 'remote', 'arrow', 'rmute'];

@@ -42,7 +42,7 @@ const CONDITIONS = {
 
 const CONDITION_MENU = [
   [
-    ['DAC', ['out', 'input', 'gain']],
+    ['DAC', ['input', 'out', 'gain']],
     ['Programs', ['run', 'full']],
   ],
   [
