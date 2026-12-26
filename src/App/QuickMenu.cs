@@ -43,7 +43,7 @@ namespace DacEqSwitcher
         /// What is in it until the user changes that.
         public static List<MenuEntry> AtFirst => new List<MenuEntry>
         {
-            One("EQ profile", "eq", How.Choose), One("EQ", "eqOn", How.Toggle), One("Scene", "scene", How.Choose), One("Output", "outs", How.Choose),
+            One("EAPO profile", "eq", How.Choose), One("EQ", "eqOn", How.Toggle), One("Scene", "scene", How.Choose), One("Output", "outs", How.Choose),
         };
 
         static MenuEntry One(string name, string type, How how) => new MenuEntry { Name = name, Do = { new QuickAction { Type = type, How = how, Value = 1.0 } } };
@@ -77,7 +77,7 @@ namespace DacEqSwitcher
 
         static readonly Dictionary<string, string> names = new Dictionary<string, string>
         {
-            { "eq", "EQ profile" }, { "eqOn", "EQ" }, { "scene", "Scene" }, { "input", "Input" }, { "outs", "Output" }, { "gain", "Headphone gain" },
+            { "eq", "EAPO profile" }, { "peq", "Local PEQ" }, { "eqOn", "EQ" }, { "scene", "Scene" }, { "input", "Input" }, { "outs", "Output" }, { "gain", "Headphone gain" },
             { "filter", "PCM filter" }, { "mute", "Mute" }, { "micMute", "Microphone mute" }, { "bright", "Brightness" }, { "power", "DAC power" },
         };
 
@@ -102,8 +102,9 @@ namespace DacEqSwitcher
 
         static bool Works(App app, string type)
         {
-            if (type == "eq" || type == "eqOn") return true;
-            if (!app.Dac.Known) return false;
+            if (type == "eq") return !app.UsesPeq;
+            if (type == "eqOn" && !app.UsesPeq) return true;
+            if (!app.Dac.Known || type == "peq" && !app.UsesPeq) return false;
             if (type == "micMute") { app.Get(type); return app.MicMuted != null; }   // Get looks first
             if (app.Get(type) == null) return false;
             return type != "gain" || app.Dac.Model.Kind != "dx1" || ((int)app.Dac.State["mask"] & 2) != 0;

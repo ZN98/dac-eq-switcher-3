@@ -1,7 +1,7 @@
 /* The menu of the tray icon, on Settings: what the user put in it, and the editor of an item. */
 
-import { actionEditor, describe } from './actions.js';
-import { $, confirm, esc, icon, menu, pointer, sortable } from './dom.js';
+import { actionEditor, describe, say } from './actions.js';
+import { $, confirm, deleteButton, esc, icon, menu, pointer, sortable } from './dom.js';
 import { send } from './host.js';
 import { S } from './state.js';
 
@@ -11,27 +11,24 @@ const change = (items) => send('tray', { items });
 /** What an item is called unless the user gives it a name. A switch shows whether it is on by a tick. */
 const nameFor = (actions) =>
   actions
-    .map((a) => (a.how === 'choose' || a.how === 'toggle' ? describe(a).split(':')[0] : describe(a)))
+    .map((a) => (a.how === 'choose' || a.how === 'toggle' ? say(a)[0] : describe(a)))
     .join(', ')
     .slice(0, MAX_NAME);
 
 /** What an item does, without repeating its name. */
 function does(item) {
   const words = item.do.map(describe).join(', ');
-  if (words === item.name) return '';
-  return words.startsWith(item.name + ': ') && item.do.length === 1
-    ? words[item.name.length + 2].toUpperCase() + words.slice(item.name.length + 3)
-    : words;
+  return words === item.name ? '' : words.startsWith(item.name + ' ') && item.do.length === 1 ? words.slice(item.name.length + 1) : words;
 }
 
-const rowHtml = (item, i) => `<div class="rule entry" data-i="${i}">
+const rowHtml = (item, i) => `<div class="opt entry" data-i="${i}">
   <button class="open" aria-label="Edit item: ${esc(item.name)}"></button>
   <button class="grip" aria-label="Move item, position ${i + 1}">${icon('grip')}</button>
-  <b>${esc(item.name)}</b><span class="muted">${esc(does(item))}</span></div>`;
+  <b>${esc(item.name)}</b><span>${esc(does(item))}</span></div>`;
 
 export const trayHtml = () =>
-  `<section class="card" id="tray"><div class="head"><h2>Right-click menu</h2><button class="btn" id="newItem">Add item</button></div>
-  <div class="list">${S.tray.map(rowHtml).join('')}</div></section>`;
+  `<section id="tray"><h2>Right-click menu</h2><div class="list">${S.tray.map(rowHtml).join('')}</div>
+  <button class="adds" id="newItem">${icon('plus')}Add item</button></section>`;
 
 async function remove(i) {
   const sure = await confirm('Delete this item?', '', 'Delete');
@@ -76,10 +73,10 @@ function edit(i) {
     const scrolled = $('[data-list=do]', dialog)?.scrollTop ?? 0;
     if (!named) item.name = nameFor(item.do);
     dialog.innerHTML =
-      `<div class="title"><input type="text" maxlength="${MAX_NAME}" aria-label="Name" placeholder="Name" autocomplete="off" spellcheck="false" value="${esc(item.name)}"></div>` +
+      `<div class="title"><input type="text" maxlength="${MAX_NAME}" aria-label="Name" placeholder="Name" autocomplete="off" spellcheck="false" value="${esc(item.name)}">` +
+      '<button class="btn main">Save</button><button class="btn" data-cancel>Cancel</button></div>' +
       `<div class="sides"><section data-list="do"><h2>Do this</h2>${editor.html()}</section></div>` +
-      `<div class="foot row">${isNew ? '' : '<button class="btn" data-delete>Delete</button>'}<span class="push"></span>` +
-      '<button class="btn main">Save</button><button class="btn" data-cancel>Cancel</button></div>';
+      `<div class="strip">${isNew ? '' : deleteButton}</div>`;
     $('[data-list=do]', dialog).scrollTop = scrolled;
     check();
   }

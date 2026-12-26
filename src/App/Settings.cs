@@ -17,6 +17,8 @@ namespace DacEqSwitcher
         public List<Hotkey> Hotkeys = new List<Hotkey>();
         public string DefaultEq = NoEq;       // when no rule sets one
         public bool EqOn = true;
+        public bool LocalPeq;                 // the DAC's own EQ is used instead of Equalizer APO,
+        public int LastPeq = 1;               // and the one that was on last
         public bool CheckUpdates = true;
         public bool Notify;                   // whether it notifies at all,
         public List<string> NotifyAbout = new List<string>();   // and about what
@@ -40,6 +42,8 @@ namespace DacEqSwitcher
                 s.Hotkeys = o.Items("hotkeys").OfType<Obj>().Select(Hotkey.FromJson).Where(h => h != null).ToList();
                 s.DefaultEq = o.Str("defaultEq", NoEq);
                 s.EqOn = o.Flag("eqOn", true);
+                s.LocalPeq = o.Flag("localPeq");
+                s.LastPeq = Math.Max(1, Math.Min(3, o.Int("lastPeq")));
                 s.CheckUpdates = o.Flag("checkUpdates", true);
                 s.Notify = o.Flag("notifications");
                 s.NotifyAbout = o.Items("notifyAbout").OfType<string>().ToList();
@@ -66,7 +70,7 @@ namespace DacEqSwitcher
                 {
                     ["rules"] = Rules.Select(r => (object)r.ToJson()).ToList(),
                     ["hotkeys"] = Hotkeys.Select(h => (object)h.ToJson()).ToList(),
-                    ["defaultEq"] = DefaultEq, ["eqOn"] = EqOn, ["checkUpdates"] = CheckUpdates, ["notifications"] = Notify, ["notifyAbout"] = NotifyAbout.Cast<object>().ToList(), ["repairApo"] = RepairApo,
+                    ["defaultEq"] = DefaultEq, ["eqOn"] = EqOn, ["localPeq"] = LocalPeq, ["lastPeq"] = LastPeq, ["checkUpdates"] = CheckUpdates, ["notifications"] = Notify, ["notifyAbout"] = NotifyAbout.Cast<object>().ToList(), ["repairApo"] = RepairApo,
                     ["trayMenu"] = TrayMenu.Select(e => (object)e.ToJson()).ToList(), ["apoSetup"] = ApoSetup, ["model"] = Model, ["firmware"] = Firmware, ["toldVersion"] = ToldVersion,
                 }));
             }

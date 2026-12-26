@@ -5,6 +5,7 @@ export const S = { v: {} };
 
 export const NO_EQ = 'No EQ';
 
+/** What a press of the knob can do, as [value, name]. The two for the DAC's own PEQ have the highest values. */
 export const KNOB_ACTIONS = [
   'Switch input',
   'Screen brightness',
@@ -20,11 +21,15 @@ export const KNOB_ACTIONS = [
   'Play / pause',
   'Previous track',
   'Next track',
-  'Nothing',
-];
+].map((name, i) => [i, name]);
+KNOB_ACTIONS.push([15, 'Local PEQ'], [16, 'PEQ output routing'], [14, 'Nothing']);
+
+/** Names as [value, name], numbered unless they have their values already. */
+export const numbered = (names) => names.map((name, i) => (Array.isArray(name) ? name : [i, name]));
 
 /* The choices of the DX1 II's other settings. press: what a press of the knob can do. */
 export const DX1_OPTIONS = {
+  peqRoute: ['Analog', 'Optical', 'Both'],
   optMode: ['Mode 1', 'Mode 2'],
   target: ['Line out / headphones', 'Optical'],
   show: ['Volume', 'Sample rate'],
@@ -49,13 +54,19 @@ export const outputs = (fixed) => S.dac.choices.outs.filter(([bits]) => !fixed |
 /** The DX1 II's outputs one by one. */
 export const singleOutputs = () => outputs().filter(([bits]) => [LINE, PHONES, OPTICAL].includes(bits));
 
+/** As everywhere in the app: 44.1kHz. */
+export const kiloHertz = (hz) => hz / 1000 + 'kHz';
+
 const names = (key) => S.dac.choices[key].map(([, name]) => name);
 export const inputs = () => names('input');
 export const filters = () => names('filter');
+export const peqs = () => names('peq');
 
 /* Which settings do nothing at the moment. v: the DAC's settings. */
 const both = (v) => (v.mask & (LINE | PHONES)) !== 0 && (v.mask & OPTICAL) !== 0;
 export const idle = {
+  peq: () => !S.localPeq,
+  peqRoute: (v) => !S.localPeq || !v.peq,
   gain: (v) => isDx1() && !(v.mask & PHONES),
   vol: (v) => v.fixed || !(v.mask & (LINE | PHONES)),
   optVol: (v) => v.fixed,

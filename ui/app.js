@@ -2,13 +2,14 @@
 
 import { $, $$, note } from './dom.js';
 import { listen, send } from './host.js';
-import { S } from './state.js';
+import { S, kiloHertz } from './state.js';
 import * as home from './home.js';
 import * as dac from './dac.js';
 import * as eq from './eq.js';
 import * as rules from './rules.js';
 import * as hotkeys from './hotkeys.js';
 import * as settings from './settings.js';
+import { hear } from './spectrum.js';
 import './tips.js';
 
 const pages = { home, dac, eq, rules, hotkeys, set: settings };
@@ -17,11 +18,13 @@ let current = 'home';
 function renderFoot() {
   const { dac: device, v } = S;
   $('#dacName').textContent = device.name ?? 'DAC';
-  const rate = v.rate ? v.rate / 1000 + ' kHz' : '';
+  const rate = v.rate ? kiloHertz(v.rate) : '';
   $('#dacState').textContent = device.paused ? 'Paused' : !device.on ? 'Not connected' : v.power ? rate : 'Standby';
   $('#dacStat').classList.toggle('off', !device.on || !v.power);
   $('#dacRate').textContent = device.on && v.power ? rate : '';
   settings.renderStatus();
+  $('[data-page=eq]').disabled = S.localPeq;
+  if (S.localPeq && current === 'eq') open('set');
 }
 
 function open(name) {
@@ -42,10 +45,14 @@ for (const button of $$('[data-page]')) button.onclick = () => open(button.datas
 $('#apo').onclick = () => open('set');
 addEventListener('unhandledrejection', (e) => note(e.reason.message));
 
-listen((state) => {
-  Object.assign(S, state);
-  renderFoot();
-  pages[current].render();
-  document.body.hidden = false;
-}, home.showLevels);
+listen(
+  (state) => {
+    Object.assign(S, state);
+    renderFoot();
+    pages[current].render();
+    document.body.hidden = false;
+  },
+  { levels: home.showLevels, spectrum: ({ v }) => hear(v) },
+);
 send('ready');
+pages[current].enter?.();

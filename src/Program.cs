@@ -7,7 +7,7 @@ namespace DacEqSwitcher
 {
     static class Program
     {
-        public const string Name = "DAC EQ Switcher", InTray = "--tray", AfterUpdate = "--updated";
+        public const string Name = "DAC Control", InTray = "--tray", AfterUpdate = "--updated";
         const int UpdateWaitMs = 15000;
 
         [STAThread]
@@ -25,7 +25,7 @@ namespace DacEqSwitcher
                 catch (AbandonedMutexException) { only = true; }
                 if (!only)
                 {
-                    if (IsFree(version3)) MessageBox.Show("An older version of DAC EQ Switcher is running. Right-click its icon next to the clock, choose Exit, and start this one again.", Name);
+                    if (IsFree(version3)) MessageBox.Show("Version 2, called DAC EQ Switcher, is running. Right-click its icon next to the clock, choose Exit, and start this one again.", Name);
                     else if (!args.Contains(InTray)) show.Set();
                     return 0;
                 }
@@ -51,6 +51,7 @@ namespace DacEqSwitcher
         static void Run(bool showWindow, WaitHandle show)
         {
             Updater.CleanUp();
+            Startup.Update();
             Application.EnableVisualStyles();
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += (s, e) => Log.Write("Error: " + e.Exception);

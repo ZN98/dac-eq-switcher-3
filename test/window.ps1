@@ -59,9 +59,8 @@ $tray = Measure-App 'In the tray, window never opened' 20
 Start-Sleep 12
 Shot 'window'
 $places = @(
-    @(15, 86, '#2c4a73', 'the page that is open'), @(60, 86, '#0c0d0f', 'the side'), @(1030, 580, '#2c4a73', 'the input in use'),
-    @(1268, 700, '#17191c', 'the card up to the right edge'), @(1286, 400, '#101113', 'the space beside it'),
-    @(700, 740, '#17191c', 'the card down to the lower edge'), @(700, 760, '#101113', 'the space below it'))
+    @(1, 86, '#ff5a2a', 'the page that is open'), @(10, 300, '#110e0e', 'the side'), @(200, 30, '#110e0e', 'the controls'),
+    @(384, 222, '#3a1b13', 'the input in use'), @(110, 640, '#0d0b0b', 'the page'), @(1290, 764, '#0d0b0b', 'its lower right corner'))
 foreach ($place in $places) {
     $color = Color-At $place[0] $place[1]
     Check ($color -eq $place[2]) "the window shows $($place[3]): $color"

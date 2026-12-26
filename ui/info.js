@@ -1,12 +1,14 @@
 /* What each setting on DAC settings does, for the (i) beside it, and nothing beyond that. By the setting's name. */
 
 export const INFO = {
-  scenes: 'Stores the current input, output, volume, balance, gain and filter as C1, C2 or C3, to recall later.',
+  scenes: 'Stores the current input, output, volume, balance, gain, filter and PEQ as C1, C2 or C3, to recall later.',
   input: 'Where the DAC gets its sound from.',
   optMode: 'How the DAC reads the optical input. Use the mode that works with your device.',
   mask: 'Which outputs play.',
   gain: 'How strongly the DAC drives headphones.',
   filter: 'How the DAC smooths digital sound into analog.',
+  peq: 'Which of the PEQs stored in the DAC is used. Works when Settings applies EQ with Local PEQ.',
+  peqRoute: "Which outputs the DAC's own PEQ applies to.",
   fixed: 'Plays line out and optical at full volume and turns headphones off.',
   vol: 'The volume of line out and headphones.',
   optVol: 'The volume of the optical output.',

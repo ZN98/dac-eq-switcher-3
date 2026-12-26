@@ -17,7 +17,6 @@ export const TYPES = [
 const isShelf = (type) => type[1] === 'S';
 export const hasGain = (type) => type === 'PK' || isShelf(type);
 export const typeName = (type) => TYPES.find(([t]) => t === type)[1];
-export const works = (filter) => filter.on && (!hasGain(filter.t) || filter.g !== 0);
 
 const SHAPES = {
   PK: 'M2 13H7C11 13 11 4 14 4S17 13 21 13H26',

@@ -17,7 +17,7 @@ namespace DacEqSwitcher
         const int PageWidth = 1300, PageHeight = 770, Dpi = 96, RefreshMs = 3000;
         const string Address = "https://app.invalid/";   // never leaves the program: every request is answered from its resources
         const int DpiMessage = 0x02E0, DarkTitle = 20, TitleColor = 35;
-        static readonly Color back = Color.FromArgb(16, 17, 19), title = Color.FromArgb(12, 13, 15);
+        static readonly Color back = Color.FromArgb(13, 11, 11), title = Color.FromArgb(17, 14, 14);
 
         readonly App app;
         readonly UiBridge bridge;
@@ -121,7 +121,7 @@ namespace DacEqSwitcher
         {
             var file = address.StartsWith(Address) ? Resources.Open("ui." + address.Substring(Address.Length)) : null;
             if (file == null) return environment.CreateWebResourceResponse(null, 404, "Not found", "");
-            string type = address.EndsWith(".js") ? "text/javascript" : address.EndsWith(".css") ? "text/css" : "text/html";
+            string type = address.EndsWith(".js") ? "text/javascript" : address.EndsWith(".css") ? "text/css" : address.EndsWith(".woff2") ? "font/woff2" : "text/html";
             return environment.CreateWebResourceResponse(file, 200, "OK", "Content-Type: " + type + "; charset=utf-8");
         }
 

@@ -27,7 +27,7 @@ namespace DacEqSwitcher
         readonly App app;
         readonly IUiHost host;
         readonly Later send;
-        bool sending, awake = true;
+        bool sending, awake = true, showsSpectrum;
         string sent;                       // the state the page has
 
         public UiBridge(App app, IUiHost host)
@@ -37,6 +37,7 @@ namespace DacEqSwitcher
             send = new Later(SendState);
             app.Changed += OnChanged;
             app.Dac.LevelsRead += SendLevels;
+            app.Listener.Heard += SendSpectrum;
         }
 
         /// Whether the page can be seen. Otherwise it gets nothing, and what it missed afterwards.
@@ -46,6 +47,7 @@ namespace DacEqSwitcher
             {
                 if (awake == value) return;
                 awake = value;
+                Hear();
                 OnChanged();
             }
         }
@@ -60,15 +62,21 @@ namespace DacEqSwitcher
         void SendState()
         {
             sending = false;
+            Hear();   // another DAC may have been connected
             string state = Json.Write(State());
             if (state == sent) return;
             sent = state;
             host.Post(state);
         }
 
+        /// The spectrum is only made while the page shows it.
+        void Hear() => app.Listener.Model = awake && showsSpectrum ? app.ModelName : null;
+
+        void SendSpectrum(int[] heights) => host.Post("{\"t\":\"spectrum\",\"v\":[" + string.Join(",", heights) + "]}");
+
         void SendLevels(Levels levels)
         {
-            if (awake) host.Post(Json.Write(new Obj { ["t"] = "levels", ["left"] = levels.Left, ["right"] = levels.Right, ["clips"] = levels.Clips }));
+            if (awake) host.Post(Json.Write(new Obj { ["t"] = "levels", ["left"] = levels.Left, ["right"] = levels.Right, ["clips"] = new List<object> { levels.LeftClips, levels.RightClips } }));
         }
 
         Obj State()
@@ -88,7 +96,7 @@ namespace DacEqSwitcher
                 ["v"] = values,
                 ["cap"] = app.VolumeLimit,
                 ["micMute"] = app.MicMuted, ["micVol"] = app.MicVolume,
-                ["eq"] = app.Eq, ["eqOn"] = settings.EqOn, ["def"] = settings.DefaultEq, ["heldEq"] = app.RuleHoldsEq, ["eqVersion"] = app.EqVersion, ["eqs"] = app.Eqs.Names(),
+                ["eq"] = app.Eq, ["eqOn"] = app.EqOn, ["localPeq"] = app.UsesPeq, ["hasPeq"] = app.HasPeq, ["def"] = settings.DefaultEq, ["heldEq"] = app.RuleHoldsEq, ["eqVersion"] = app.EqVersion, ["eqs"] = app.Eqs.Names(),
                 ["rules"] = settings.Rules.Select(r => r.ToJson()).ToList(),
                 ["live"] = app.LiveRules.Select(r => settings.Rules.IndexOf(r)).ToList(),
                 ["lost"] = settings.Rules.Select(r => r.Do.Where(a => app.Overridden(r, a.Type)).Select(a => a.Type).ToList()).ToList(),
@@ -106,7 +114,7 @@ namespace DacEqSwitcher
         static Obj Choices(DacModel model)
         {
             var all = new Obj();
-            foreach (var key in new[] { "outs", "input", "filter", "gain", "bright" }) all[key] = model.Choices(key).Select(c => new List<object> { c.Key, c.Value }).ToList();
+            foreach (var key in new[] { "outs", "input", "filter", "gain", "bright", "peq" }.Where(k => k != "peq" || model.Kind == "dx1")) all[key] = model.Choices(key).Select(c => new List<object> { c.Key, c.Value }).ToList();
             return all;
         }
 
@@ -165,7 +173,7 @@ namespace DacEqSwitcher
                 case "eq.delete": app.DeleteEq(name); return null;
                 case "eq.import": return Import(name);
                 case "eq.export": return Export(name);
-                case "eq.curves": return new Obj { ["curves"] = app.Curves(c.Items("at").OfType<double>().ToArray()), ["invalid"] = app.InvalidFiles(app.Eq) };
+                case "eq.curves": return app.Curves(c.Items("at").OfType<double>().ToArray());
                 case "eq.invalid": return app.InvalidFiles(name);
 
                 // rules
@@ -176,6 +184,8 @@ namespace DacEqSwitcher
                 case "hotkeys": app.SetHotkeys(c.Items("hotkeys").OfType<Obj>().Select(Hotkey.FromJson).Where(h => h != null).ToList()); return null;
                 case "keys.record": app.Hotkeys.Recording = c.Flag("value"); return null;
                 case "keys.check": return CheckKeys(c);
+
+                case "spectrum": showsSpectrum = c.Flag("value"); Hear(); return null;
 
                 // settings
                 case "option": SetOption(c.Str("key"), c.Flag("value")); return null;
@@ -229,8 +239,13 @@ namespace DacEqSwitcher
             var files = host.OpenFiles(EqFiles, true);
             if (files.Length == 0) return null;
             var notes = new List<string>();
-            name = app.Import(name, files, notes, out string channel);
-            return new Obj { ["name"] = name, ["channel"] = channel, ["notes"] = notes };
+            var refused = new List<App.Refused>();
+            name = app.Import(name, files, notes, refused, out string channel);
+            return new Obj
+            {
+                ["name"] = name, ["channel"] = channel, ["notes"] = notes,
+                ["refused"] = refused.Select(r => new Obj { ["file"] = r.File, ["needs"] = r.Needs, ["rate"] = r.Rate }).ToList(),
+            };
         }
 
         /// Where it was saved, or null.
@@ -247,6 +262,7 @@ namespace DacEqSwitcher
             switch (key)
             {
                 case "start": Startup.On = on; break;
+                case "localPeq": app.UsePeq(on); break;
                 case "updates": app.CheckUpdates = on; break;
                 case "notify": app.Settings.Notify = on; app.Settings.Save(); break;
                 case "repair": app.Settings.RepairApo = on; app.Settings.Save(); break;
@@ -258,6 +274,8 @@ namespace DacEqSwitcher
         {
             app.Changed -= OnChanged;
             app.Dac.LevelsRead -= SendLevels;
+            app.Listener.Heard -= SendSpectrum;
+            app.Listener.Model = null;
             app.Hotkeys.Recording = false;
             send.Dispose();
         }

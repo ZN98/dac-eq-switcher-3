@@ -114,6 +114,29 @@ namespace DacEqSwitcher
             return EqText.Read(text);
         }
 
+        /// The impulse responses a file would bring along: itself, or what its Convolution lines point to.
+        public static List<string> Impulses(string file)
+        {
+            if (AudioFile.IsAudio(file)) return new List<string> { file };
+            string kind = Path.GetExtension(file).ToLowerInvariant();
+            return kind == ".peace" || kind == ".csv" ? new List<string>() : ImpulsesIn(file, 0);
+        }
+
+        static List<string> ImpulsesIn(string file, int depth)
+        {
+            var found = new List<string>();
+            foreach (var line in EqText.Lines(Decode(File.ReadAllBytes(file))))
+            {
+                string command = EqText.Command(line);
+                if (command != "Convolution" && command != "Include" || EqText.Argument(line).IndexOf('`') >= 0) continue;
+                string needs = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file)), EqText.Argument(line).Replace('\\', Path.DirectorySeparatorChar));
+                if (!File.Exists(needs)) continue;
+                if (command == "Convolution") found.Add(needs);
+                else if (depth < MaxIncludeDepth) found.AddRange(ImpulsesIn(needs, depth + 1));
+            }
+            return found;
+        }
+
         /// A table of frequency and gain becomes a graphic EQ.
         static string Curve(string text)
         {

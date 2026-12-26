@@ -29,12 +29,29 @@ export function note(text) {
   noteTimer = setTimeout(() => ($('#note').textContent = ''), 2600 + 40 * text.length);
 }
 
-/** Puts something by a rectangle, kept inside the window. */
-function place(element, { left, top, bottom }) {
+const EDGE = 10; // what is left free at the edge of the window
+
+/** Puts a menu below its button, or above it if there is no room. What is on the right goes along with the button's right edge. */
+function place(element, opener) {
+  const { left, right, top, bottom } = opener.getBoundingClientRect();
   const { offsetWidth: width, offsetHeight: height } = element;
-  const y = bottom + 6 + height > innerHeight - 8 ? Math.max(8, top - 6 - height) : bottom + 6;
-  element.style.left = Math.min(left, innerWidth - 8 - width) + 'px';
-  element.style.top = y + 'px';
+  const wide = element.matches('.wide');
+  const section = wide && opener.closest('section');
+  const lowest = innerHeight - EDGE - height;
+  let x = left;
+  let y = bottom + 2;
+  if (section) {
+    // in line with the column it adds to
+    const column = section.getBoundingClientRect();
+    const [from, to] = [column.left + parseFloat(getComputedStyle(section).paddingLeft), column.right - parseFloat(getComputedStyle(section).paddingRight)];
+    x = section.matches('[data-list=do]') ? to - width : from;
+    y = Math.min(y, lowest);
+  } else {
+    if (opener.matches?.('select:not([data-left]), .among, .ic')) x = right + 4 - width;
+    if (y > lowest) y = top - 2 - height;
+  }
+  element.style.left = Math.max(EDGE, Math.min(x, innerWidth - EDGE - width)) + 'px';
+  element.style.top = Math.max(EDGE, y) + 'px';
 }
 
 /** Closes something as soon as the mouse is pressed elsewhere or Escape is. */
@@ -64,7 +81,7 @@ function closeOutside(element, opener, onClose) {
 }
 
 /** Where a right-click was, as something to open a menu at. */
-export const pointer = (e) => ({ getBoundingClientRect: () => ({ left: e.clientX, top: e.clientY, bottom: e.clientY - 4 }) });
+export const pointer = (e) => ({ getBoundingClientRect: () => ({ left: e.clientX, top: e.clientY, bottom: e.clientY }) });
 
 const entry = (item, current) => {
   const role =
@@ -93,9 +110,11 @@ export function menu(opener, list, current, advanced = []) {
   const columnsHtml = (all) => `<div class="columns">${all.map((column) => `<div>${column.map(groupHtml).join('')}</div>`).join('')}</div>`;
   element.innerHTML =
     columnsHtml(columns) +
-    (advanced.length ? `<details><summary>${icon('chevron')}Advanced</summary>${columnsHtml(advanced)}</details>` : '');
+    (advanced.length ? `<details><summary>Advanced${icon('down')}</summary>${columnsHtml(advanced)}</details>` : '');
+  element.classList.toggle('wide', advanced.length > 0);
+  element.style.setProperty('--columns', Math.max(columns.length, advanced.length));
   element.hidden = false;
-  place(element, opener.getBoundingClientRect());
+  place(element, opener);
   const close = closeOutside(element, opener, () => document.body.append(element)); // out of the window again
 
   const items = [...columns, ...advanced].flatMap((column) => column.flatMap((group) => group.items)).filter((item) => !item.disabled);
@@ -113,7 +132,7 @@ export function menu(opener, list, current, advanced = []) {
     // it opens downwards, and only moves up as far as it has to
     $('details', element).ontoggle = () => {
       const { top, bottom } = element.getBoundingClientRect();
-      if (bottom > innerHeight - 8) element.style.top = Math.max(8, top - (bottom - innerHeight + 8)) + 'px';
+      if (bottom > innerHeight - EDGE) element.style.top = Math.max(EDGE, top - (bottom - innerHeight + EDGE)) + 'px';
     };
   }
   element.onkeydown = (e) => {
@@ -125,6 +144,41 @@ export function menu(opener, list, current, advanced = []) {
   };
   buttons[Math.max(0, items.indexOf(current))]?.focus();
 }
+
+/** On the bottom line of an editor. */
+export const deleteButton = `<button class="quiet" data-delete>${icon('bin')}Delete</button>`;
+
+/* A list (select) opens the app's own menu, so that every menu looks the same. */
+function openList(list) {
+  const items = [...list.options].map((option) => ({
+    key: option.value,
+    label: option.label,
+    act: () => {
+      if (list.value === option.value) return;
+      list.value = option.value;
+      list.dispatchEvent(new Event('change', { bubbles: true }));
+    },
+  }));
+  menu(list, items, items[list.selectedIndex]);
+}
+
+const listOf = (e) => {
+  const list = e.target.closest?.('select') ?? e.target.closest?.('label.pick')?.querySelector('select');
+  return list?.disabled ? null : list;
+};
+document.addEventListener('mousedown', (e) => e.target.closest?.('select') && e.preventDefault());
+document.addEventListener('click', (e) => {
+  const list = listOf(e);
+  if (!list) return;
+  e.preventDefault();
+  openList(list);
+});
+document.addEventListener('keydown', (e) => {
+  const list = e.target.closest?.('select');
+  if (!list || !['Enter', ' ', 'F4', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
+  e.preventDefault();
+  openList(list);
+});
 
 /* The buttons that confirm, numbered, and Cancel. */
 const buttonsRow = (...names) =>
@@ -145,7 +199,7 @@ function ask(html, read, start) {
 
 /** Asks which of a few ways to do something that can't be taken back. The number of the button, or undefined if cancelled. */
 export function choose(title, text, ...names) {
-  const html = `<form method="dialog" class="warn"><h2>${esc(title)}</h2><p>${esc(text)}</p>${buttonsRow(...names)}</form>`;
+  const html = `<form method="dialog"><h2>${esc(title)}</h2><p>${esc(text)}</p>${buttonsRow(...names)}</form>`;
   return ask(
     html,
     (dialog) => +dialog.returnValue,
@@ -155,6 +209,12 @@ export function choose(title, text, ...names) {
 
 /** Asks before something that can't be taken back. True if confirmed. */
 export const confirm = async (title, text, ok) => (await choose(title, text, ok)) === 0;
+
+/** Says something that has to be read. lines: one below the other. */
+export function tell(title, ...lines) {
+  const html = `<form method="dialog"><h2>${esc(title)}</h2><p>${lines.map((line) => `<span>${esc(line)}</span>`).join('')}</p><div class="row end"><button class="btn main" data-cancel>OK</button></div></form>`;
+  return ask(html, null, (dialog) => $('.main', dialog).focus());
+}
 
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
@@ -173,8 +233,8 @@ export function askName({ title, value, ok, taken, own = '', max = 60, file = fa
     const check = () => {
       const now = name(dialog);
       let problem = '';
-      if (file && /[\\/:*?"<>|]/.test(now)) problem = 'A name can\'t contain \\ / : * ? " < > |';
-      else if (now && !same(now, own) && taken.some((other) => same(other, now))) problem = 'That name is already used';
+      if (file && /[\\/:*?"<>|]/.test(now)) problem = 'No \\ / : * ? " < > |';
+      else if (now && !same(now, own) && taken.some((other) => same(other, now))) problem = 'Already used';
       $('#problem', dialog).textContent = problem;
       $('.main', dialog).disabled = !now || !!problem;
     };

@@ -1,4 +1,4 @@
-/* Tooltips, on EQ profiles and for the (i) on DAC settings. They show after the mouse has rested for half a second, as in
+/* Tooltips, on EAPO profiles and for the (i) on DAC settings. They show after the mouse has rested for half a second, as in
    Windows, and sooner when moving on from one that was showing. An (i) is only there for its tooltip, so that shows at once,
    above it. */
 
@@ -20,10 +20,10 @@ function muteTip(button) {
 /* selector: text, or a function of the element */
 const TIPS = [
   ['.info', (mark) => INFO[mark.dataset.info]],
-  ['#swapLabel', 'Swap the left and right channels. The EQ is applied after the swap.'],
+  ['#swap', 'Swap the left and right channels. The EQ is applied after the swap.'],
   ['#auto', 'Set the preamp automatically to prevent distortion'],
   ['#bands .type', (button) => typeName(filterOf(button).t)],
-  ['#menu [role=menuitemradio]', (item) => TYPES.find(([type]) => type === item.dataset.key)[2]],
+  ['#menu [role=menuitemradio]:has(.shape)', (item) => TYPES.find(([type]) => type === item.dataset.key)[2]],
   ['[data-m]', muteTip],
   ['[data-s]', (button) => (soloed() === filterOf(button) ? 'End solo' : 'Mute everything else')],
   [

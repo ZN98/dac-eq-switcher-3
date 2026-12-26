@@ -29,15 +29,17 @@ namespace DacEqSwitcher
         public void Clear() => values.Clear();
     }
 
-    /// How loud the sound is right now: 0 is -60 dB or less, 1 is as loud as it can be.
+    /// How loud the sound is right now: 0 is -80 dBFS or less, 1 is 0 dBFS, as loud as it can be.
     sealed class Levels
     {
+        public const double Range = 80;   // dB, as on the graph of Home
+
         public double Left, Right;
-        public bool Clips;
+        public bool LeftClips, RightClips;
 
         /// The loudest of both.
         public Levels With(Levels other) => other == null ? this
-            : new Levels { Left = Math.Max(Left, other.Left), Right = Math.Max(Right, other.Right), Clips = Clips || other.Clips };
+            : new Levels { Left = Math.Max(Left, other.Left), Right = Math.Max(Right, other.Right), LeftClips = LeftClips || other.LeftClips, RightClips = RightClips || other.RightClips };
     }
 
     /// How to talk to one model of DAC.

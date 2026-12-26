@@ -26,6 +26,8 @@ namespace DacEqSwitcher
             });
         }
 
+        public virtual Listener Listen() => new Listener();
+
         /// Whether its microphone is muted, or null if the DAC has none in Windows.
         public virtual bool? MicMuted(string model) => WithMic<bool?>(model, null, v => v.GetMute(out bool muted) == 0 ? muted : (bool?)null);
 
@@ -44,6 +46,16 @@ namespace DacEqSwitcher
                 if (device.Activate(ref id, ClassContextAll, IntPtr.Zero, out var o) != 0) return otherwise;
                 try { return use((IAudioEndpointVolume)o); }
                 finally { Marshal.ReleaseComObject(o); }
+            });
+        }
+
+        /// Something Windows offers for the DAC's playback device, or null. It has to be released.
+        public static T Open<T>(string model) where T : class
+        {
+            return With<T>(model, Playback, null, device =>
+            {
+                var id = typeof(T).GUID;
+                return device.Activate(ref id, ClassContextAll, IntPtr.Zero, out var o) == 0 ? (T)o : null;
             });
         }
 

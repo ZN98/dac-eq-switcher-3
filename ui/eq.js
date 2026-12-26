@@ -1,9 +1,9 @@
-/* EQ profiles: the picker and the editor. Every change is stored and heard right away. */
+/* EAPO profiles: the picker and the editor. Every change is stored and heard right away. */
 
-import { $, $$, askName, confirm, esc, fill, icon, iconButton, menu, note, pointer, unused } from './dom.js';
-import { TYPES, filterInGap, flatFilters, hasGain, retype, shape, typeName, works } from './filters.js';
+import { $, $$, askName, confirm, esc, fill, icon, iconButton, menu, note, pointer, tell, unused } from './dom.js';
+import { TYPES, filterInGap, flatFilters, hasGain, retype, shape, typeName } from './filters.js';
 import { call } from './host.js';
-import { NO_EQ, S } from './state.js';
+import { NO_EQ, S, kiloHertz } from './state.js';
 
 const CHANNELS = { all: 'All', L: 'Left', R: 'Right' };
 const SAVE_PAUSE_MS = 40;
@@ -79,7 +79,7 @@ async function storeAll() {
 const list = $('#eqs');
 
 function renderList() {
-  fill(list, S.eqs.map((name) => `<option>${esc(name)}</option>`).join('') || '<option>No EQ profiles</option>');
+  fill(list, S.eqs.map((name) => `<option>${esc(name)}</option>`).join('') || '<option>None</option>');
   list.disabled = !S.eqs.length;
   if (E) list.value = E.name;
 }
@@ -87,7 +87,7 @@ function renderList() {
 const askEqName = (title, value, ok, own) => askName({ title, value, ok, own, taken: [NO_EQ, ...S.eqs], file: true });
 
 async function create() {
-  const name = await askEqName('New EQ', unused('New EQ', S.eqs), 'Create');
+  const name = await askEqName('New profile', unused('New profile', S.eqs), 'Create');
   if (!name) return;
   await call('eq.new', { name });
   await load(name);
@@ -95,7 +95,7 @@ async function create() {
 
 async function rename() {
   const from = E.name;
-  const name = await askEqName('Rename EQ', from, 'Rename', from);
+  const name = await askEqName('Rename profile', from, 'Rename', from);
   if (!name || name === from) return;
   await stored();
   E.name = name;
@@ -104,7 +104,7 @@ async function rename() {
 
 async function duplicate() {
   const from = E.name;
-  const name = await askEqName('Duplicate EQ', unused(from, S.eqs), 'Duplicate');
+  const name = await askEqName('Duplicate profile', unused(from, S.eqs), 'Duplicate');
   if (!name) return;
   await stored();
   await call('eq.copy', { from, name });
@@ -130,9 +130,23 @@ async function importFiles() {
   await stored();
   const added = await call('eq.import', { name: E.name });
   if (!added) return;
-  await load(added.name, added.channel);
-  if (E && !E.eq.locked) openTab(tabsOf(added.channel).at(-1));
-  if (added.notes.length) note(added.notes.join('\n'));
+  const { name, channel, notes, refused } = added;
+  if (channel) {
+    await load(name, channel);
+    if (E && !E.eq.locked) openTab(tabsOf(channel).at(-1));
+  }
+  if (refused.length) await tellRefused(refused, !!channel);
+  if (notes.length) note(notes.join('\n'));
+}
+
+/** Impulse responses have to be at the DAC's sample rate. needs: the one a preset uses. */
+function tellRefused(files, others) {
+  const at = `but the DAC is at ${kiloHertz(S.rate)}.`;
+  const end = others ? 'The other files were imported.' : 'Nothing was imported.';
+  if (files.length > 1)
+    return tell('Some files are invalid', ...files.map(({ file, needs, rate }) => `${file}${needs ? ` (${needs})` : ''}: ${kiloHertz(rate)}`), `They aren't at ${kiloHertz(S.rate)} like the DAC. ${end}`);
+  const [{ file, needs, rate }] = files;
+  return tell(`${file} is invalid`, needs ? `It uses ${needs}, which is ${kiloHertz(rate)}, ${at}` : `File is ${kiloHertz(rate)}, ${at}`, end);
 }
 
 function setUpList() {
@@ -149,27 +163,28 @@ function setUpList() {
 
 /* ---- the editor: preamp, channels and tabs ---- */
 
-/* What an imported preset can hold besides filters. It plays, and is named at the top right. */
+/* What an imported preset can hold besides filters: [what it looks like, its picture, its name]. It plays, and is named on the
+   bottom line. */
 const PARTS = [
-  [/^GraphicEQ\s*:/, 'graphic EQ'],
-  [/^Convolution\s*:/, 'convolution'],
-  [/^Delay\s*:/, 'delay'],
-  [/^Filter.*:\s*ON\s+IIR/i, 'IIR filter'],
+  [/^GraphicEQ\s*:/, 'graphic', 'Graphic EQ', () => null],
+  [/^Convolution\s*:/, 'convolution', 'Convolution', (line) => line.split(/[\\/]/).at(-1)],
+  [/^Delay\s*:/, 'delay', 'Delay', (line) => line],
+  [/^Filter.*:\s*ON\s+IIR/i, 'iir', 'IIR filter', () => null],
 ];
 
-function describeParts() {
-  const found = PARTS.flatMap(([pattern, name]) => {
-    const channels = new Set(E.eq.tabs.filter((t) => !t.off && t.other.some((part) => part.on && pattern.test(part.l))).map((t) => t.ch));
-    if (!channels.size) return [];
-    return name + (channels.has('all') ? '' : [...channels].map((ch) => ` [${ch}]`).join(''));
-  });
-  return found.length ? 'Includes ' + found.join(', ').replace(/, ([^,]*)$/, ' and $1') : '';
+/** invalid: the files that don't work at the DAC's sample rate. */
+function partHtml(tab, { l }, invalid) {
+  const known = PARTS.find(([pattern]) => pattern.test(l));
+  if (!known) return '';
+  const [, picture, kind, read] = known;
+  const name = (read(l.slice(l.indexOf(':') + 1).trim()) ?? (tab.name || kind)) + (tab.ch === 'all' ? '' : ` [${tab.ch}]`);
+  const wrong = kind === 'Convolution' && invalid.includes(read(l.slice(l.indexOf(':') + 1).trim()));
+  return `<span${wrong ? ' class="wrong"' : ''} aria-label="${kind}: ${esc(name)}">${icon(picture)}<i>:</i>${esc(name)}</span>`;
 }
 
-/** What else is in the EQ, or what is wrong with it. */
-function showParts(invalid) {
-  $('#parts').textContent = invalid ?? (E.eq.locked ? '' : describeParts());
-  $('#parts').classList.toggle('bad', !!invalid);
+function showParts(invalid = []) {
+  const parts = E.eq.locked ? [] : E.eq.tabs.filter((t) => !t.off).flatMap((t) => t.other.filter(({ on }) => on).map((part) => partHtml(t, part, invalid)));
+  fill($('#parts'), [...new Set(parts)].join(''));
 }
 
 let checkedRate;
@@ -184,21 +199,35 @@ async function checkFiles() {
 }
 
 function renderEditor() {
-  for (const part of ['#eqMenu', '#parts', '#channels', '#tabs']) $(part).hidden = !E;
+  for (const part of ['#eqMenu', '#parts', '#editor', '#import']) $(part).hidden = !E;
   if (!E) return;
   const { eq } = E;
-  $('#swap').checked = eq.swap;
-  for (const part of ['#channels', '#tabList', '#addTab', '#preamp', '#side', '#import', '#bands']) $(part).hidden = !!eq.locked;
-  $('#locked').hidden = !eq.locked;
-  showParts(null);
+  $('#swap').setAttribute('aria-pressed', !!eq.swap);
+  const locked = !!eq.locked;
+  $('#editor').classList.toggle('locked', locked);
+  for (const part of ['#channels', '#tabList', '#addTab', '#auto', '#preamp', '#side']) $(part).inert = locked;
+  for (const part of ['#bands', '#scale']) $(part).hidden = locked;
+  $('#import').disabled = locked;
+  $('#locked').hidden = !locked;
+  showParts();
   checkFiles();
-  if (eq.locked) $('#locked').textContent = `This EQ uses ${eq.locked}. It plays as imported, but can't be edited here.`;
-  else {
+  if (locked) {
+    $('#locked b').textContent = `This EQ uses ${eq.locked}.`;
+    $('#channels').innerHTML = Object.keys(CHANNELS).map(channelHtml('all')).join('');
+    $('#tabList').innerHTML = '';
+    $('#preamp').hidden = false;
+    $('#side').hidden = true;
+    $('#preampValue').value = '–';
+  } else {
     renderTabs();
     renderFilters();
     showPreamps();
   }
 }
+
+/** Channels are shown by the letters of the sides they play on. */
+const channelHtml = (open) => (ch) =>
+  `<button data-channel="${ch}" aria-pressed="${ch === open}"${ch === open ? ' class="current"' : ''}><span aria-hidden="true"><i>L</i><i>R</i></span>${CHANNELS[ch]}</button>`;
 
 function openTab(t) {
   E.tab = E.eq.tabs.indexOf(t);
@@ -208,21 +237,16 @@ function openTab(t) {
 function renderTabs() {
   const open = tab();
   E.last[open.ch] = open;
-  $('#channels').innerHTML = Object.keys(CHANNELS)
-    .map(
-      (ch) =>
-        `<div class="tab${ch === open.ch ? ' current' : ''}"><button data-channel="${ch}" aria-pressed="${ch === open.ch}">${CHANNELS[ch]}<small></small></button></div>`,
-    )
-    .join('');
+  $('#channels').innerHTML = Object.keys(CHANNELS).map(channelHtml(open.ch)).join('');
   const tabs = tabsOf(open.ch);
   const canClose = tabs.length > 1 || open.name;
   $('#tabList').innerHTML = tabs
     .map((t, i) => {
-      const close = t === open && canClose ? `<button class="x" aria-label="Remove ${esc(tabName(t))}">${icon('x')}</button>` : '';
+      const close = t === open && canClose ? iconButton('x', `Remove ${tabName(t)}`) : '';
       return `<div class="tab${t === open ? ' current' : ''}${t.off ? ' off' : ''}"><button data-tab="${i}" aria-pressed="${t === open}">${esc(tabName(t))}</button>${close}</div>`;
     })
     .join('');
-  $('#tabs').classList.toggle('off', open.off);
+  bands.classList.toggle('off', open.off);
   $('#tabList .current').scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
@@ -233,10 +257,11 @@ function showPreamps() {
   const all = tab().ch === 'all';
   $('#preamp').hidden = !all;
   $('#side').hidden = all;
-  $('#sideValue').value = (eq.side[tab().ch]?.pre ?? 0).toFixed(1);
-  $('#preampValue').value = eq.pre.toFixed(1);
+  $('#sideValue').value = signed(eq.side[tab().ch]?.pre ?? 0);
+  $('#preampValue').value = signed(eq.pre);
   $('#preampValue').readOnly = eq.auto;
   $('#auto').setAttribute('aria-pressed', eq.auto);
+  $('#auto').disabled = !all;
 }
 
 const clamp = (value, [least, most]) => Math.max(least, Math.min(most, value));
@@ -314,8 +339,9 @@ const wheelUp = (e) => ((e.deltaY || e.deltaX) < 0 ? 1 : -1); // Shift turns the
 function setUpEditor() {
   $('#import').onclick = importFiles;
   $('#addTab').onclick = addTab;
-  $('#swap').onchange = (e) => {
-    E.eq.swap = e.target.checked;
+  $('#swap').onclick = () => {
+    E.eq.swap = !E.eq.swap;
+    $('#swap').setAttribute('aria-pressed', E.eq.swap);
     store();
   };
   $('#auto').onclick = () => {
@@ -325,7 +351,7 @@ function setUpEditor() {
   };
   for (const [id, owner] of Object.entries(preampOf)) {
     const input = $(id);
-    input.onchange = () => setPreamp(owner(), parseFloat(input.value.replace(',', '.')));
+    input.onchange = () => setPreamp(owner(), readNumber(input.value));
     stepper(input, (move, fine) => setPreamp(owner(), owner().pre + move * (fine ? 0.1 : 0.5)));
   }
   $('#channels').onclick = ({ target }) => {
@@ -334,14 +360,15 @@ function setUpEditor() {
   };
 
   const tabs = $('#tabList');
+  tabs.addEventListener('wheel', (e) => (e.preventDefault(), (tabs.scrollLeft += e.deltaY || e.deltaX)), { passive: false });
   const which = (e) => tabsOf(tab().ch)[e.target.closest('.tab')?.querySelector('[data-tab]').dataset.tab];
   tabs.onclick = (e) => {
     const t = which(e);
     if (!t) return;
-    if (e.target.closest('.x')) removeTab(t);
+    if (e.target.closest('.ic')) removeTab(t);
     else if (t !== tab()) openTab(t);
   };
-  tabs.ondblclick = (e) => which(e) && !e.target.closest('.x') && renameTab(which(e));
+  tabs.ondblclick = (e) => which(e) && !e.target.closest('.ic') && renameTab(which(e));
   tabs.oncontextmenu = (e) => {
     e.preventDefault();
     const t = which(e);
@@ -359,21 +386,23 @@ function setUpEditor() {
 const bands = $('#bands');
 
 const field = (f, i, key, unit, label) =>
-  `<label${key === 'g' && !hasGain(f.t) ? ' class="none"' : ''}><input data-field="${key}" inputmode="decimal" aria-label="Filter ${i + 1} ${label}">${unit}</label>`;
+  `<label class="number${key === 'g' && !hasGain(f.t) ? ' none' : ''}"><input data-field="${key}" inputmode="decimal" aria-label="Filter ${i + 1} ${label}">${unit}</label>`;
 
 const filterHtml = (f, i) => `<div class="band">
-  <div class="top"><b>${i + 1}</b>${iconButton('x', `Remove filter ${i + 1}`)}</div>
+  <span class="top">${i + 1}</span>${iconButton('x', `Remove filter ${i + 1}`)}
   ${field(f, i, 'fc', 'Hz', 'frequency')}
-  <input type="range" min="${LIMITS.g[0]}" max="${LIMITS.g[1]}" step="0.1" value="${f.g}"${hasGain(f.t) ? '' : ' disabled'} aria-label="Filter ${i + 1} gain">
+  <input type="range" min="${LIMITS.g[0]}" max="${LIMITS.g[1]}" step="0.1" value="${f.g}"${hasGain(f.t) ? '' : ' disabled'} aria-label="Filter ${i + 1} gain"><i class="fader${hasGain(f.t) ? '' : ' none'}"></i>
   ${field(f, i, 'g', 'dB', 'gain')}${field(f, i, 'q', 'Q', 'Q')}
   <button class="type" aria-haspopup="menu" aria-label="Filter ${i + 1} type: ${typeName(f.t)}">${shape(f.t)}${icon('down')}</button>
-  <div class="ms"><button data-m aria-label="Mute filter ${i + 1}">M</button><button data-s aria-label="Solo filter ${i + 1}">S</button></div></div>`;
+  <div class="ms"><button class="key" data-m aria-label="Mute filter ${i + 1}">M</button><button class="key" data-s aria-label="Solo filter ${i + 1}">S</button></div></div>`;
 
-const FORMAT = { fc: (f) => +f.fc.toFixed(2), g: (f) => f.g.toFixed(1), q: (f) => +f.q.toFixed(3) };
+/** With its sign, as −2.5. */
+const signed = (db) => (db > 0 ? '+' : '') + db.toFixed(1).replace('-', '−').replace('−0.0', '0.0');
+const FORMAT = { fc: (f) => +f.fc.toFixed(2), g: (f) => signed(f.g), q: (f) => +f.q.toFixed(3) };
 
 function renderFilters() {
   const scrolled = bands.scrollLeft;
-  bands.innerHTML = tab().f.map(filterHtml).join('') + '<button class="add" aria-label="Add filter">+</button>';
+  bands.innerHTML = tab().f.map(filterHtml).join('') + `<button class="ic add" aria-label="Add filter">${icon('plus')}</button>`;
   $$('.band', bands).forEach((band, i) => connect(band, tab().f[i]));
   bands.scrollLeft = scrolled;
   showMarks();
@@ -381,8 +410,8 @@ function renderFilters() {
 
 /** "1.2k" and "1200,5" work as well. */
 function readNumber(text) {
-  const m = /^\s*(-?)\s*([\d.,]+)\s*(k?)/i.exec(text);
-  return m ? parseFloat(m[2].replace(',', '.')) * (m[1] ? -1 : 1) * (m[3] ? 1000 : 1) : NaN;
+  const m = /^\s*([-−+]?)\s*([\d.,]+)\s*(k?)/i.exec(text);
+  return m ? parseFloat(m[2].replace(',', '.')) * (/[-−]/.test(m[1]) ? -1 : 1) * (m[3] ? 1000 : 1) : NaN;
 }
 
 const STEPS = {
@@ -394,14 +423,14 @@ const STEPS = {
 function connect(band, f) {
   const fields = Object.fromEntries($$('[data-field]', band).map((input) => [input.dataset.field, input]));
   const range = $('[type=range]', band);
-  const showField = (key) => (fields[key].value = FORMAT[key](f));
+  const showField = (key) => {
+    fields[key].value = FORMAT[key](f);
+    if (key === 'g') $('.fader', band).style.setProperty('--g', hasGain(f.t) ? f.g : 0);
+  };
   const set = (key, value) => {
     if (!isNaN(value) && value !== f[key]) {
       f[key] = clamp(value, LIMITS[key]);
-      if (key === 'g') {
-        range.value = f.g;
-        showCounts();
-      }
+      if (key === 'g') range.value = f.g;
       store();
     }
     showField(key);
@@ -414,7 +443,6 @@ function connect(band, f) {
   range.oninput = () => {
     f.g = +range.value;
     showField('g');
-    showCounts();
     store();
   };
   range.ondblclick = () => set('g', 0);
@@ -496,19 +524,7 @@ function showMarks() {
   });
   const tabs = tabsOf(tab().ch);
   $$('#tabList .tab').forEach((element, i) => element.classList.toggle('solo', tabs[i].f.includes(solo)));
-  showCounts();
-}
-
-/** Beside each channel, how many filters change its sound. */
-function showCounts() {
-  for (const button of $$('#channels button')) {
-    const tabs = tabsOf(button.dataset.channel);
-    button.parentNode.classList.toggle(
-      'solo',
-      tabs.some((t) => t.f.includes(E.solo)),
-    );
-    button.lastChild.textContent = tabs.reduce((sum, t) => sum + (t.off ? 0 : t.f.filter(works).length), 0) || '';
-  }
+  for (const button of $$('#channels button')) button.classList.toggle('solo', tabsOf(button.dataset.channel).some((t) => t.f.includes(solo)));
 }
 
 /** For the tooltips. */
@@ -517,6 +533,12 @@ export const soloed = () => E.solo;
 
 /* ---- the page ---- */
 export function setUp() {
+  $('#scale').innerHTML = [30, 20, 10, 0, -10, -20, -30]
+    .map((db) => {
+      const top = `style="top: ${(30 - db) * 5.8}px"`;
+      return `<i${db ? '' : ' class="zero"'} ${top}></i><span ${top}>${db > 0 ? '+' : ''}${String(db).replace('-', '−')}${db === 30 ? ' dB' : ''}</span>`;
+    })
+    .join('');
   setUpList();
   setUpEditor();
   setUpFilters();

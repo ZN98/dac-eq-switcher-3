@@ -71,10 +71,12 @@ namespace DacEqSwitcher.Tests
             NewFirmware(loop);
             Balance(loop);
             FactoryReset(loop);
+            LocalPeqs(loop);
             TrayMenu(loop);
             Notifications(loop);
             Closing(loop);
             Waiting(loop);
+            Spectra(loop);
             AtOnce(loop);
             BigFiles(loop);
             Eqs(loop);
@@ -394,9 +396,9 @@ namespace DacEqSwitcher.Tests
                 t.App.Dac.WindowOpen = true;
                 Check.That(loop.Until(() => t.Sim.MetersOn == 1), "only while the window is open");
                 t.Sim.Play(false);
-                Check.That(loop.Until(() => levels != null) && !levels.Clips && levels.Left == 1 && Math.Abs(levels.Right - 0.8) < 0.01, "how loud each side is");
+                Check.That(loop.Until(() => levels != null) && !levels.LeftClips && levels.Left == 1 && Math.Abs(levels.Right - 0.85) < 0.01, "how loud each side is");
                 t.Sim.Play(true);
-                Check.That(loop.Until(() => levels.Clips), "and that it clips");
+                Check.That(loop.Until(() => levels.LeftClips && !levels.RightClips), "and which one clips");
                 t.Sim.MicMuted = 1;
                 Check.That(loop.Until(() => t.App.MicMuted == true, 2500), "muting it on the DAC shows");
                 t.App.Dac.WindowOpen = false;
@@ -434,6 +436,37 @@ namespace DacEqSwitcher.Tests
                 t.Keyboard.Press(0, 0x7C);
                 Check.That(t.App.Dac.State["bal"] == -7 && t.Audio.Volume == 100, "a key moves both, as far as they go");
                 t.App.SetHotkeys(new List<Hotkey>());
+            }
+        }
+
+        static void Spectra(Loop loop)
+        {
+            foreach (int rate in new[] { 44100, 48000, 192000, 768000 })
+                foreach (double hz in new[] { 50.0, 1000, 12000 })
+                {
+                    var spectrum = new Spectrum();
+                    spectrum.Start(rate);
+                    for (int i = 0; i < rate / 2; i++) spectrum.Add((float)(0.05 * Math.Sin(2 * Math.PI * hz * i / rate)));
+                    var heights = spectrum.Read();
+                    int top = Array.IndexOf(heights, heights.Max()), wanted = (int)Math.Round((Spectrum.Points - 1) * Math.Log(hz / 20) / Math.Log(1000));
+                    double height = 100 * (1 + 20 * Math.Log10(0.05) / 80);
+                    Check.That(Math.Abs(top - wanted) <= 3 && Math.Abs(heights.Max() - Math.Min(100, height)) < 6 && heights[wanted > 120 ? 45 : 195] == 0, $"{hz} Hz at {rate}: {top} {heights.Max()}, not {wanted} {height:0}");
+                }
+            using (var t = new TestApp(loop))
+            {
+                int[] heard = null;
+                int times = 0;
+                t.App.Listener.Heard += h => { heard = h; times++; };
+                t.App.Listener.Model = "DX1 II";
+                loop.For(400);
+                Check.That(heard == null && t.Audio.Music.Opened == 0, "nothing plays: the DAC isn't opened");
+                t.Audio.Music.Playing = true;
+                Check.That(loop.Until(() => times > 5) && heard.Max() > 50, "music is heard");
+                t.App.Listener.Model = null;
+                loop.For(100);
+                times = 0;
+                loop.For(300);
+                Check.Same(0, times, "only while someone looks");
             }
         }
 
@@ -544,15 +577,59 @@ namespace DacEqSwitcher.Tests
 
                 t.App.Settings.Rules[0].Notify = true;
                 lockPc(true);
-                Check.Same("Rule started: Away / EQ: No EQ", news(), "but a rule that has it on does");
+                Check.Same("Rule started: Away / EQ: No EQ", news(), "but a rule that forces it does");
                 lockPc(false);
                 news();
-                t.App.Settings.Notify = true;
-                t.App.Settings.Hotkeys[0].Notify = false;
-                t.Keyboard.Press(0, 0x7C);
-                Check.Same("", news(), "and a hotkey that has it off doesn't");
-                foreach (bool? own in new bool?[] { null, true, false })
+                foreach (bool own in new[] { true, false })
                     Check.That(Rule.FromJson((Obj)Json.Parse(Json.Write(new Rule { Name = "A", Notify = own, When = t.App.Settings.Rules[0].When, Do = t.App.Settings.Rules[0].Do }.ToJson()))).Notify == own, "stored: " + own);
+            }
+        }
+
+        /// Either Equalizer APO or the DAC's own EQ, never both.
+        static void LocalPeqs(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                Func<string> now = () => t.Sim.Peq + " " + (t.Active.Contains("Gain 3 dB") ? "Rock" : "-") + " " + (t.App.EqOn ? "on" : "off");
+                t.AddEq("Rock", 3);
+                t.App.PickEq("Rock");
+                Check.Same("0 Rock on", now(), "Equalizer APO at first");
+                t.App.Change("peq", 2.0);
+                t.Settle();
+                Check.Same("0 Rock on", now(), "and nothing turns on the other one,");
+                t.Sim.TurnedTo(0x1206, 1);
+                t.Sim.TurnedTo(0x1204, 6);
+                Check.That(loop.Until(() => t.Sim.Peq == 0), "not even the DAC's own knob");
+                t.App.UsePeq(true);
+                t.Settle();
+                Check.Same("1 - on", now(), "Local PEQ: EQ1 at first, and Equalizer APO is off");
+                t.App.Change("peq", 3.0);
+                t.App.Change("peqRoute", 1.0);
+                t.Settle();
+                Check.Same("3 - on 1", now() + " " + (t.Sim.OutputFrame(2) >> 6), "another one, and for which outputs");
+                t.App.SetEqOn(false);
+                t.Settle();
+                Check.Same("0 - off", now(), "the EQ button turns it off");
+                t.App.SetEqOn(true);
+                t.Settle();
+                Check.Same("3 - on", now(), "and on again");
+                t.Keyboard.Press(0, 0x7C);
+                t.App.SetRules(new List<Rule> { t.Rule("Away", "lock", 1.0, "peq", 2, "eq", "Rock") });
+                t.Around.True.Add("lock");
+                t.App.RunRules();
+                t.Settle();
+                Check.Same("2 - on", now(), "a rule sets it");
+                t.Around.True.Clear();
+                t.App.RunRules();
+                t.Settle();
+                Check.Same("3 - on", now(), "until it ends");
+                t.App.UsePeq(false);
+                t.Settle();
+                Check.Same("0 Rock on", now(), "back to Equalizer APO: the DAC's is off");
+                t.App.UsePeq(true);
+                t.Settle();
+                Check.Same("3 - on", now(), "and to the one that was on last");
+                Check.Same("", string.Join(", ", t.Sim.Mistakes), "nothing wrong was sent");
             }
         }
 
@@ -564,9 +641,9 @@ namespace DacEqSwitcher.Tests
                 QuickMenu.Item choice(string name, string value) => item(name).Choices.First(c => c.Name == value);
                 MenuEntry entry(string name, params QuickAction[] actions) => new MenuEntry { Name = name, Do = actions.ToList() };
                 t.AddEq("Rock", 3);
-                Check.Same("EQ profile, EQ, Scene, Output", string.Join(", ", QuickMenu.Now(t.App).Select(i => i.Name)), "what the menu has at first");
-                choice("EQ profile", "Rock").Act();
-                Check.That(t.App.Eq == "Rock" && item("EQ profile").Choices.Single(c => c.On).Name == "Rock", "picks an EQ");
+                Check.Same("EAPO profile, EQ, Scene, Output", string.Join(", ", QuickMenu.Now(t.App).Select(i => i.Name)), "what the menu has at first");
+                choice("EAPO profile", "Rock").Act();
+                Check.That(t.App.Eq == "Rock" && item("EAPO profile").Choices.Single(c => c.On).Name == "Rock", "picks an EQ");
                 item("EQ").Act();
                 Check.That(!t.App.Settings.EqOn && !item("EQ").On, "turns it off");
                 choice("Scene", "C3").Act();
@@ -729,7 +806,7 @@ namespace DacEqSwitcher.Tests
                 {
                     new AudioFile { SampleRate = 48000, Samples = new[] { samples, samples } }.Save(t.Folder[name + ".wav"]);
                     t.App.SaveEq(name, new Eq());
-                    t.App.Import(name, new[] { t.Folder[name + ".wav"] }, new List<string>(), out _);
+                    t.App.Import(name, new[] { t.Folder[name + ".wav"] }, new List<string>(), new List<App.Refused>(), out _);
                     t.App.PickEq(name);
                 }
                 int start = Environment.TickCount;
@@ -738,15 +815,19 @@ namespace DacEqSwitcher.Tests
                 Check.That(t.Active.Contains("\\B\\"), "each EQ has its own files");
                 t.App.RenameEq("B", "C");
                 Check.That(t.Active.Contains("\\C\\") && !Directory.Exists(t.SyncedFolder("B")) && Directory.GetFiles(t.SyncedFolder("C")).Length == 2, "also with a new name");
-                Check.Same(null, t.App.InvalidFiles("C"), "it fits the DAC");
+                Check.Same(0, t.App.InvalidFiles("C").Count, "it fits the DAC");
                 t.Audio.Rate = 44100;
                 t.App.Refresh();
-                Check.Same("Invalid impulse response: B.wav (48 kHz). The DAC is at 44.1 kHz.", t.App.InvalidFiles("C"), "and doesn't at another rate");
+                Check.Same("B.wav", string.Join(", ", t.App.InvalidFiles("C")), "and doesn't at another rate");
                 var notes = new List<string>();
                 t.App.SaveEq("D", new Eq { Auto = true });
-                t.App.Import("D", new[] { t.Folder["B.wav"] }, notes, out _);
-                Check.That(notes.Count == 1 && notes[0].StartsWith("Invalid"), "which importing it says");
-                Check.That(t.App.LoadEq("D").Preamp < -20, "its automatic preamp is safe in case the rate changes back");
+                var refused = new List<App.Refused>();
+                string preset = t.Folder.Write("Room.txt", "Preamp: -3 dB\nConvolution: B.wav"), fine = t.Folder.Write("Fine.txt", "Filter 1: ON PK Fc 100 Hz Gain 5 dB Q 1");
+                t.App.Import("D", new[] { t.Folder["B.wav"], preset, fine }, notes, refused, out string channel);
+                Check.Same("B.wav  48000, Room.txt B.wav 48000", string.Join(", ", refused.Select(r => r.File + " " + r.Needs + " " + r.Rate)), "a new one at another rate is refused, and what needs it");
+                Check.That(notes.Count == 0 && channel == "all" && !t.App.Eqs.HasFiles("D") && t.App.LoadEq("D").Tabs.Count == 1, "only the one that fits is added");
+                t.App.Import("D", new[] { t.Folder["B.wav"] }, notes, refused, out channel);
+                Check.Same(null, channel, "and nothing if none does");
                 t.App.DeleteEq("A");
                 Check.That(!Directory.Exists(t.SyncedFolder("A")), "and they go with it");
             }
@@ -773,14 +854,14 @@ namespace DacEqSwitcher.Tests
                 var curves = t.App.Curves(new[] { 1000.0 });
                 Check.Near(0, curves[1][0], 0.2, "graph at the peak with the preamp");
 
-                t.App.SaveEq("New EQ", new Eq { Auto = true });
+                t.App.SaveEq("New profile", new Eq { Auto = true });
                 var notes = new List<string>();
-                string name = t.App.Import("New EQ", new[] { t.Folder.Write("HD 600.txt", "Preamp: -5 dB\nFilter 1: ON PK Fc 100 Hz Gain 5 dB Q 1\nChannel: L\nFilter 2: ON PK Fc 200 Hz Gain -3 dB Q 1") }, notes, out string channel);
+                string name = t.App.Import("New profile", new[] { t.Folder.Write("HD 600.txt", "Preamp: -5 dB\nFilter 1: ON PK Fc 100 Hz Gain 5 dB Q 1\nChannel: L\nFilter 2: ON PK Fc 200 Hz Gain -3 dB Q 1") }, notes, new List<App.Refused>(), out string channel);
                 Check.Same("HD 600 all 0", name + " " + channel + " " + notes.Count, "an untouched new EQ takes the file's name");
                 var imported = t.App.LoadEq(name);
                 Check.Same("all:HD 600 L:HD 600", string.Join(" ", imported.Tabs.Select(x => x.Channel + ":" + x.Name)), "a tab in each channel the file uses");
                 Check.Same("-5 False", imported.Preamp + " " + imported.Auto, "with the file's preamp");
-                t.App.Import(name, new[] { t.Folder.Write("mix.txt", "Copy: L=R") }, notes, out channel);
+                t.App.Import(name, new[] { t.Folder.Write("mix.txt", "Copy: L=R") }, notes, new List<App.Refused>(), out channel);
                 Check.That(t.App.LoadEq("mix").Locked && notes.Count == 1, "what can't be combined becomes its own EQ");
             }
         }

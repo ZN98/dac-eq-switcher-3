@@ -62,6 +62,8 @@ namespace DacEqSwitcher
         public double? VolumeLimit => engine.VolumeLimit;
 
         /// The DAC seen last, also while it isn't connected.
+        /// What plays on the DAC, for the graph.
+        public Listener Listener { get; }
         public string ModelName => Dac.Model?.Name ?? Settings.Model;
 
         /// Anything that the window or the tray icon shows.
@@ -88,6 +90,7 @@ namespace DacEqSwitcher
             Apo = apo;
             this.around = around;
             this.audio = audio;
+            Listener = audio.Listen();
             engine = new RuleEngine(this);
             Eq = Settings.DefaultEq;
             look = new Later(RunRules);
@@ -109,13 +112,13 @@ namespace DacEqSwitcher
             if (Settings.CheckUpdates) updateCheck.Start(FirstUpdateCheckMs);
         }
 
-        /// Whether the user wants to hear about this. own: what a rule or hotkey itself says, which counts more than Settings.
-        bool Wants(string kind, bool? own = null) => own ?? Settings.Notify && Settings.NotifyAbout.Contains(kind);
+        /// Whether the user wants to hear about this. forced: the rule or hotkey notifies whatever Settings say.
+        bool Wants(string kind, bool forced = false) => forced || Settings.Notify && Settings.NotifyAbout.Contains(kind);
 
         void NotifyRules(string what, List<Rule> rules)
         {
             var names = rules.Where(r => Wants(Notices.Rules, r.Notify)).Select(r => r.Name).ToList();
-            if (names.Count > 0) Notice?.Invoke("Rule " + what + ": " + string.Join(", ", names), "EQ: " + (Settings.EqOn ? Eq : "off"));
+            if (names.Count > 0) Notice?.Invoke("Rule " + what + ": " + string.Join(", ", names), UsesPeq ? "Local PEQ: " + (EqOn ? "EQ" + Dac.State["peq"] : "off") : "EQ: " + (EqOn ? Eq : "off"));
         }
 
         void NotifyHotkey(Hotkey h)
@@ -145,6 +148,7 @@ namespace DacEqSwitcher
                     Settings.Save();
                 }
             }
+            FollowPeq();
             dacChanging = true;
             RunRules();
             dacChanging = false;
@@ -221,7 +225,7 @@ namespace DacEqSwitcher
                 case "vol": return Dac.Volume;
                 case "micMute": LookAtMic(); return MicMuted == true ? 1.0 : 0.0;
                 case "micVol": LookAtMic(); return (double?)MicVolume;
-                case "eqOn": return Settings.EqOn ? 1.0 : 0.0;
+                case "eqOn": return EqOn ? 1.0 : 0.0;
                 case "scene": return (double)Dac.Scene;
                 default: return Dac.State.Has(type) ? (object)Dac.State[type] : null;
             }
@@ -235,6 +239,7 @@ namespace DacEqSwitcher
                 case "eq": solo = null; Eq = Eqs.Exists((string)value) ? (string)value : Settings.NoEq; break;
                 case "eqDefault": Settings.DefaultEq = (string)value; Settings.Save(); break;
                 case "outs": Dac.Set(OutputKey, (double)value); break;
+                case "peq": if (UsesPeq) Dac.Set("peq", (double)value); break;
                 case "vol": Dac.FadeVolume(DacControl.Step((double)value)); break;
                 case "micMute": MuteMic((double)value == 1); break;
                 case "micVol": SetMicVolume((double)value); break;
@@ -296,6 +301,7 @@ namespace DacEqSwitcher
                 case "micVol": SetMicVolume((double)value); break;
                 case "scene": Dac.RecallScene((int)(double)value); break;
                 case "outs": if (Dac.Known) SetDac(OutputKey, (double)value); break;
+                case "peq": if (UsesPeq) SetDac("peq", (double)value); break;
                 case "vol":
                 case "optVol": if (Dac.State["fixed"] == 0) SetDac(type, (double)value); break;
                 default: SetDac(type, (double)value); break;
@@ -371,11 +377,45 @@ namespace DacEqSwitcher
 
         public void SetEqOn(bool on)
         {
-            Settings.EqOn = on;
+            if (UsesPeq) SetDac("peq", on ? Settings.LastPeq : 0);
+            else
+            {
+                Settings.EqOn = on;
+                Settings.Save();
+                appliedOnce = true;
+                ApplyEq();
+            }
+            ChangedByHand("eqOn");
+        }
+
+        // ------------------------------------------------- Equalizer APO or Local PEQ --
+        /// Only one of the two is ever on, so that no sound goes through both. The DX5 II has no PEQ this app knows.
+        public bool HasPeq => Dac.Model == null || Dac.Model.Kind == "dx1";
+        public bool UsesPeq => Settings.LocalPeq && HasPeq;
+
+        /// Whether an EQ is on, whichever it is.
+        public bool EqOn => UsesPeq ? Dac.State["peq"] > 0 : Settings.EqOn;
+
+        /// Goes over to the DAC's own EQ, to the one that was on last, or back to Equalizer APO.
+        public void UsePeq(bool local)
+        {
+            if (Settings.LocalPeq == local) return;
+            Settings.LocalPeq = local;
             Settings.Save();
+            if (UsesPeq) { solo = null; ApplyEq(); }   // first the one off, then the other on
+            if (HasPeq) Dac.Set("peq", local ? Settings.LastPeq : 0);
             appliedOnce = true;
             ApplyEq();
-            ChangedByHand("eqOn");
+            RunRules();
+        }
+
+        /// Its own knob and scenes can turn it on too.
+        void FollowPeq()
+        {
+            int peq = (int)Dac.State["peq"];
+            if (!Dac.Known || peq == 0) return;
+            if (!UsesPeq) Dac.Set("peq", 0);
+            else if (Settings.LastPeq != peq) { Settings.LastPeq = peq; Settings.Save(); }
         }
 
         // ------------------------------------------------------------------- EQs --
@@ -385,7 +425,7 @@ namespace DacEqSwitcher
         {
             appliedOnce |= Dac.Known;
             if (!appliedOnce) return;
-            string name = Settings.EqOn && Eq != Settings.NoEq ? Eq : null;
+            string name = !UsesPeq && Settings.EqOn && Eq != Settings.NoEq ? Eq : null;
             if (name == applied && !eqChanged) return;
             applied = name;
             eqChanged = false;
@@ -457,19 +497,20 @@ namespace DacEqSwitcher
         }
 
         /// Equalizer APO works at the rate Windows sends to the DAC and ignores impulse responses at any other.
-        /// Says which ones of an EQ those are, or null.
-        public string InvalidFiles(string name)
+        /// The files of an EQ that this happens to.
+        public List<string> InvalidFiles(string name)
         {
             var eq = SampleRate == 0 || !Eqs.HasFiles(name) ? null : LoadEq(name);
-            if (eq == null) return null;
-            var invalid = EqText.Lines(EqText.WriteActive(eq)).Where(l => EqText.Command(l) == "Convolution").Select(EqText.Argument).Distinct()
+            if (eq == null) return new List<string>();
+            return EqText.Lines(EqText.WriteActive(eq)).Where(l => EqText.Command(l) == "Convolution").Select(EqText.Argument).Distinct()
                 .Select(file => new { file, path = Path.Combine(Eqs.FilesOf(name), file) }).Where(f => File.Exists(f.path))
-                .Select(f => new { f.file, rate = AudioFile.RateOf(f.path) }).Where(f => f.rate > 0 && f.rate != SampleRate)
-                .Select(f => f.file + " (" + KiloHertz(f.rate) + ")").ToList();
-            return invalid.Count == 0 ? null : "Invalid impulse response: " + string.Join(", ", invalid) + ". The DAC is at " + KiloHertz(SampleRate) + ".";
+                .Where(f => !Fits(f.path)).Select(f => f.file).ToList();
         }
 
-        static string KiloHertz(int rate) => (rate / 1000.0).ToString(CultureInfo.InvariantCulture) + " kHz";
+        bool Fits(string impulse) { int rate = AudioFile.RateOf(impulse); return SampleRate == 0 || rate <= 0 || rate == SampleRate; }
+
+        /// A file that wasn't imported, because it or a file it needs is made for another sample rate.
+        public sealed class Refused { public string File, Needs; public int Rate; }
 
         public void RenameEq(string from, string to)
         {
@@ -506,10 +547,10 @@ namespace DacEqSwitcher
         }
 
         /// Adds files to an EQ. An EQ that was only just made and still has its standard name takes the first file's.
-        /// Returns the EQ's name and the channel to show; notes says what the user should know.
-        public string Import(string name, IEnumerable<string> files, List<string> notes, out string channel)
+        /// Returns the EQ's name and the channel to show (null if nothing was added); notes says what the user should know.
+        public string Import(string name, IEnumerable<string> files, List<string> notes, List<Refused> refused, out string channel)
         {
-            channel = "all";
+            channel = null;
             foreach (var file in files)
             {
                 string title = EqStore.Clean(Path.GetFileNameWithoutExtension(file));
@@ -517,10 +558,16 @@ namespace DacEqSwitcher
                 {
                     var eq = Eqs.Load(name);
                     if (eq.Locked) { notes.Add("This EQ can't be combined with others"); break; }
+                    string wrong = EqStore.Impulses(file).FirstOrDefault(f => !Fits(f));
+                    if (wrong != null)
+                    {
+                        refused.Add(new Refused { File = Path.GetFileName(file), Needs = wrong == file ? null : Path.GetFileName(wrong), Rate = AudioFile.RateOf(wrong) });
+                        continue;
+                    }
                     bool fresh = eq.Idle;
                     var added = Eqs.Import(file, name, notes);
                     if (added.Empty) { notes.Add(Path.GetFileName(file) + " has no EQ in it"); continue; }
-                    if (fresh && name.StartsWith("New EQ"))
+                    if (fresh && name.StartsWith("New profile"))
                     {
                         string better = Eqs.Unused(title);
                         RenameEq(name, better);
@@ -533,7 +580,7 @@ namespace DacEqSwitcher
                         notes.Add(title + " can't be combined, so it was added as its own EQ");
                         continue;
                     }
-                    if (added.Locked) eq = added; else channel = eq.Add(added, title);
+                    if (added.Locked) { eq = added; channel = "all"; } else channel = eq.Add(added, title);
                     SaveEq(name, eq);
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is FormatException || ex is ArgumentException)
@@ -542,8 +589,6 @@ namespace DacEqSwitcher
                     notes.Add(Path.GetFileName(file) + " couldn't be read: " + ex.Message);
                 }
             }
-            string invalid = InvalidFiles(name);
-            if (invalid != null) notes.Add(invalid);
             return name;
         }
 
@@ -628,7 +673,7 @@ namespace DacEqSwitcher
             {
                 Settings.ToldVersion = version;
                 Settings.Save();
-if (Wants(Notices.Update)) Notice?.Invoke("DAC EQ Switcher " + version, "An update is available in Settings");
+                if (Wants(Notices.Update)) Notice?.Invoke(Program.Name + " " + version, "An update is available in Settings");
             }
             Changed?.Invoke();
         }
@@ -649,6 +694,7 @@ if (Wants(Notices.Update)) Notice?.Invoke("DAC EQ Switcher " + version, "An upda
             updateCheck.Dispose();
             apoCheck.Dispose();
             around.Dispose();
+            Listener.Dispose();
             Hotkeys.Dispose();
             Dac.Dispose();
         }

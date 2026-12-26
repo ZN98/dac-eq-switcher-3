@@ -1,27 +1,25 @@
 /* Rules: when every condition holds, do these things. The app runs them; this is the list and the editor. */
 
 import {
-  actionMenu,
+  addButton,
   addMenu,
-  describe,
-  group,
   menuName,
-  notifyControl,
   number,
-  numbered,
   optionControl,
   part,
-  readNotify,
   readValue,
+  sayHtml,
   select,
   setting,
+  splitNotify,
   startValue,
   valueControl,
   valueName,
+  withNotify,
 } from './actions.js';
-import { $, $$, askName, confirm, esc, fill, icon, menu, pointer, sortable, unused } from './dom.js';
+import { $, $$, askName, confirm, deleteButton, esc, fill, icon, menu, pointer, sortable, unused } from './dom.js';
 import { call, send } from './host.js';
-import { NO_EQ, S, outputKey } from './state.js';
+import { NO_EQ, S, numbered, outputKey } from './state.js';
 
 const IS = ['is', 'is not'];
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -36,7 +34,7 @@ const CONDITIONS = {
   gain: { ...setting('gain'), start: () => S.v.gain },
   run: { name: 'Program', kind: 'program', start: () => '' },
   front: { name: 'Program in front', kind: 'program', start: () => '' },
-  full: { name: 'Full-screen program', kind: 'verb', verbs: ['is open', 'is not open'], start: () => 1 },
+  full: { name: 'Full-screen program', said: 'A full-screen program', kind: 'verb', verbs: ['is open', 'is not open'], start: () => 1 },
   time: { name: 'Time', menu: 'Time of day', kind: 'time', start: () => ['22:00', '07:00'] },
   day: { name: 'Day', kind: 'days', start: () => WORKDAYS },
   idle: { name: 'PC idle', menu: 'Idle', kind: 'minutes', verbs: ['for more than', 'for less than'], start: () => 10 },
@@ -56,17 +54,6 @@ function condition(t) {
 /** Whether a condition would hold if its setting were v. */
 const holdsWith = (c, v) => (condition(c.t).kind === 'level' ? v > c.v : v === c.v) !== !!c.op;
 
-const CONDITION_MENU = [
-  [
-    ['DAC', ['input', 'out', 'gain']],
-    ['Programs', ['run', 'full']],
-  ],
-  [
-    ['Time', ['time', 'day']],
-    ['PC', ['idle', 'lock']],
-  ],
-];
-
 /* ---- in words ---- */
 const program = (file) => file.replace(/\.exe$/i, '');
 
@@ -77,14 +64,14 @@ function days(bits) {
 }
 
 function describeCondition({ t, op, v }) {
-  const { name, kind, options, verbs } = condition(t);
+  const { name, said, kind, options, verbs } = condition(t);
   switch (kind) {
     case 'list':
       return `${name} ${IS[op]} ${options().find(([value]) => value === v)?.[1] ?? ''}`;
     case 'program':
       return `${program(v)} ${IS[op]} ${t === 'front' ? 'in front' : 'open'}`;
     case 'verb':
-      return `${name} ${verbs[op]}`;
+      return `${said ?? name} ${verbs[op]}`;
     case 'level':
       return `${name} ${verbs[op]} ${valueName(t, v)}`;
     case 'minutes':
@@ -129,19 +116,18 @@ async function remove(i) {
   return sure;
 }
 
-const lowerFirst = (text) => (/^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text);
+const lowerFirst = (text) => (/^[A-Z][a-z -]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text);
 
 function ruleHtml(rule, i) {
   const live = S.live.includes(i);
   const when = rule.when
     .map((c) => (condition(c.t).kind === 'program' || c.t === 'lock' ? describeCondition(c) : lowerFirst(describeCondition(c))))
     .join(' and ');
-  const does = rule.do.map((a) => `<span class="${S.lost[i].includes(a.t) ? 'lost' : ''}">${esc(describe(a))}</span>`).join('');
   return `<div class="rule${rule.on ? '' : ' no'}" data-i="${i}">
     <button class="open" aria-label="Edit rule: ${esc(ruleName(rule))}"></button>
-    <button class="grip" aria-label="Move rule, position ${i + 1}">${icon('grip')}</button>
+    <button class="grip" aria-label="Move rule, position ${i + 1}"><span>${i + 1}</span>${icon('grip')}</button>
     <div class="who"><b>${esc(ruleName(rule))}</b>${rule.name ? `<span>When ${esc(when)}</span>` : ''}</div>
-    <svg class="i arrow"><use href="#i-to"/></svg><div class="say">${does}</div>
+    <div class="say">${sayHtml(withNotify(rule), S.lost[i])}</div>
     <b class="live">${live ? 'Active' : ''}</b><input type="checkbox" class="sw" aria-label="Rule on"${rule.on ? ' checked' : ''}></div>`;
 }
 
@@ -166,17 +152,14 @@ export function setUp() {
     e.preventDefault();
     const i = which(e);
     if (!S.rules[i]) return;
-    menu(
-      pointer(e),
-      [
-        { label: 'Edit', act: () => edit(i) },
-        { label: 'Rename', act: () => rename(i) },
-        { label: 'Duplicate', act: () => duplicate(i) },
-        i > 0 && { label: 'Move up', act: () => move(i, i - 1) },
-        i < S.rules.length - 1 && { label: 'Move down', act: () => move(i, i + 1) },
-        { label: 'Delete', act: () => remove(i) },
-      ].filter(Boolean),
-    );
+    menu(pointer(e), [
+      { label: 'Edit', act: () => edit(i) },
+      { label: 'Rename', act: () => rename(i) },
+      { label: 'Duplicate', act: () => duplicate(i) },
+      { label: 'Move up', disabled: !i, act: () => move(i, i - 1) },
+      { label: 'Move down', disabled: i === S.rules.length - 1, act: () => move(i, i + 1) },
+      { label: 'Delete', act: () => remove(i) },
+    ]);
   };
   $('#default').onchange = (e) => send('eq.default', { name: e.target.value });
   $('#newRule').onclick = () => edit(S.rules.length);
@@ -219,6 +202,11 @@ function problem(rule, others) {
   return w.size || d.size ? 'Rule conflict' : '';
 }
 
+const dayHtml = (bits) => (name, i) => {
+  const on = (bits >> i) & 1;
+  return `<button data-v="${i}" aria-label="${name}" aria-pressed="${!!on}"${on ? ' class="on"' : ''}>${name[0]}</button>`;
+};
+
 function conditionControls({ t, op, v }) {
   const { name, kind, options, verbs = IS } = condition(t);
   const verb = select('op', 'Match', numbered(verbs), op);
@@ -230,7 +218,7 @@ function conditionControls({ t, op, v }) {
     case 'level':
       return verb + valueControl({ t, v });
     case 'minutes':
-      return `${verb}${number(name, v, { min: 1, max: 600, step: 1, unit: 'minutes' })}`;
+      return verb + number(name, v, { min: 1, max: 600, step: 1, unit: 'min' });
     case 'program':
       return (
         select(
@@ -239,13 +227,15 @@ function conditionControls({ t, op, v }) {
           numbered(['is open', 'is not open', 'is in front', 'is not in front'].slice(0, t === 'front' && op ? 4 : 3)),
           (t === 'front' ? 2 : 0) + op,
         ) +
-        (v ? `<span class="program">${esc(program(v))}</span>` : '') +
-        '<button type="button" class="btn" data-browse>Browse…</button>'
+        '<button type="button" class="text" data-browse>Browse…</button>'
       );
     case 'time':
-      return `between<input type="time" data-part="from" value="${v[0]}" aria-label="From">and<input type="time" data-part="to" value="${v[1]}" aria-label="To">`;
+      return (
+        '<span class="verb">is between</span><span class="times">' +
+        `<input type="time" data-part="from" value="${v[0]}" aria-label="From">and<input type="time" data-part="to" value="${v[1]}" aria-label="To"></span>`
+      );
     default:
-      return `is${group('Days', ['M', 'T', 'W', 'T', 'F', 'S', 'S'], (i) => (v >> i) & 1, 'days')}`;
+      return `<span class="verb">is</span><div class="group days" role="group" aria-label="Days">${DAYS.map(dayHtml(v)).join('')}</div>`;
   }
 }
 
@@ -259,6 +249,7 @@ function freeRuleName() {
 function edit(i) {
   const isNew = !S.rules[i];
   const rule = isNew ? { name: freeRuleName(), on: true, keep: false, when: [], do: [] } : structuredClone(S.rules[i]);
+  rule.do = withNotify(rule);
   rule.name = ruleName(rule);
   const others = names().toSpliced(i, 1);
   const dialog = $('#ruleDialog');
@@ -268,50 +259,56 @@ function edit(i) {
   };
 
   function addAction(button) {
-    const { usual, advanced } = actionMenu('rules');
-    const used = rule.do.map((a) => a.t);
-    const add = (t) => {
-      const own = (type) => rule.do.find((a) => a.t === type)?.v;
-      let v = startValue(t);
-      if (t === 'vol') v = Math.min(v, own('cap') ?? 0);
-      if (t === 'cap') v = Math.max(v, own('vol') ?? -99);
-      rule.do.push({ t, v });
-      refresh();
-    };
-    menu(button, addMenu(usual, used, menuName, add), undefined, addMenu(advanced, used, menuName, add));
+    const own = (type) => rule.do.find((a) => a.t === type)?.v;
+    addMenu(
+      button,
+      'rules',
+      rule.do.map((a) => a.t),
+      menuName,
+      (t) => {
+        let v = startValue(t);
+        if (t === 'vol') v = Math.min(v, own('cap') ?? 0);
+        if (t === 'cap') v = Math.max(v, own('vol') ?? -99);
+        rule.do.push({ t, v });
+        refresh();
+      },
+    );
   }
 
   function addCondition(button) {
     const used = rule.when.map((c) => c.t).filter((t) => t !== 'run'); // several programs are fine
-    const nameOf = (t) => ({ out: 'Output', input: 'Input', scene: 'Scene' })[t] ?? condition(t).menu ?? condition(t).name;
+    const nameOf = (t) => ({ out: 'Output', input: 'Input' })[t] ?? condition(t).menu ?? condition(t).name;
     const add = (t) => {
       rule.when.push({ t, op: 0, v: condition(t).start() });
       refresh();
     };
-    menu(button, addMenu(CONDITION_MENU, used, nameOf, add), undefined, addMenu(actionMenu('conditions').advanced, used, nameOf, add));
+    addMenu(button, 'conditions', used, nameOf, add, CONDITIONS);
   }
+
+  /** A program is called by its name once it is chosen. */
+  const partName = ({ t, v }) => (condition(t).kind === 'program' ? program(v) || 'Program' : condition(t).name);
 
   function refresh() {
     const scrolled = $$('section', dialog).map((section) => section.scrollTop);
     const wrong = conflicts(rule);
     dialog.innerHTML =
-      `<div class="title"><input type="text" maxlength="40" aria-label="Name" autocomplete="off" spellcheck="false" value="${esc(rule.name)}"></div><div class="sides"><section data-list="when"><h2>When</h2>` +
-      rule.when
-        .map((c, k) => part(condition(c.t).kind === 'program' ? 'Program' : condition(c.t).name, conditionControls(c), wrong.w.has(k)))
-        .join('<div class="and">and</div>') +
-      '<button class="btn" data-add aria-haspopup="menu">Add condition</button></section><section data-list="do"><h2>Do this</h2>' +
+      `<div class="title"><input type="text" maxlength="40" aria-label="Name" autocomplete="off" spellcheck="false" value="${esc(rule.name)}">` +
+      '<span class="problem" role="status"></span><button class="btn main">Save</button><button class="btn" data-cancel>Cancel</button></div>' +
+      '<div class="sides"><section data-list="when"><h2>When</h2>' +
+      rule.when.map((c, k) => part(partName(c), conditionControls(c), wrong.w.has(k), k)).join('') +
+      addButton('Add condition') +
+      '</section><section data-list="do"><h2>Do this</h2>' +
       rule.do.map((a, k) => part(setting(a.t).name, valueControl(a), wrong.d.has(k))).join('') +
-      '<button class="btn" data-add aria-haspopup="menu">Add action</button>' +
-      `<div class="after">${notifyControl(rule.notify)}<label class="opt">Restore previous settings when the rule ends<input type="checkbox" class="sw" data-restore${rule.keep ? '' : ' checked'}></label></div></section></div>` +
-      `<div class="foot row">${isNew ? '' : '<button class="btn" data-delete>Delete</button>'}<span class="push problem" role="status"></span>` +
-      `<button class="btn main">Save</button><button class="btn" data-cancel>Cancel</button></div>`;
+      addButton('Add action') +
+      `</section></div><div class="strip">${isNew ? '' : deleteButton}<label class="push">Restore previous settings when the rule ends` +
+      `<input type="checkbox" class="sw" data-restore${rule.keep ? '' : ' checked'}></label></div>`;
     $$('section', dialog).forEach((section, k) => (section.scrollTop = scrolled[k] ?? 0));
     showProblem();
   }
 
   function showProblem() {
     const why = problem(rule, others);
-    $('.problem', dialog).textContent = why;
+    $('.problem', dialog).textContent = why.trim();
     $('.main', dialog).disabled = !!why;
   }
 
@@ -332,7 +329,10 @@ function edit(i) {
     if (!button) return;
     if (button.matches('[data-cancel]')) return dialog.close();
     if (button.matches('.main') && !isNew && !S.rules[i].name && rule.name === names()[i]) rule.name = ''; // still without one
-    if (button.matches('.main')) return save(isNew ? [...S.rules, rule] : S.rules.with(i, rule));
+    if (button.matches('.main')) {
+      const ready = { ...rule, ...splitNotify(rule.do) };
+      return save(isNew ? [...S.rules, ready] : S.rules.with(i, ready));
+    }
     if (button.matches('[data-delete]')) return (await remove(i)) && dialog.close();
     if (button.matches('[data-add]'))
       return button.closest('[data-list]').dataset.list === 'when' ? addCondition(button) : addAction(button);
@@ -340,19 +340,12 @@ function edit(i) {
     const chosen = rule[side][at];
     if (button.matches('.ic')) rule[side].splice(at, 1);
     else if (button.matches('[data-browse]')) chosen.v = (await call('program')) ?? chosen.v;
-    else if (chosen.t === 'day') chosen.v ^= 1 << button.dataset.v;
-    else choose(side, chosen, button.dataset.v);
+    else chosen.v ^= 1 << button.dataset.v; // a day
     refresh();
-  };
-
-  /** Takes over what a control for one of a few choices says. */
-  const choose = (side, chosen, raw) => {
-    chosen.v = side === 'when' && CONDITIONS[chosen.t] ? CONDITIONS[chosen.t].options()[raw][0] : readValue(chosen, raw);
   };
 
   dialog.onchange = ({ target }) => {
     if (target.matches('.title input')) return void (rule.name = rule.name.trim());
-    if (target.matches('[data-notify]')) return void (rule.notify = readNotify(target.value));
     if (target.matches('[data-restore]')) return void (rule.keep = !target.checked);
     const { side, at } = partOf(target);
     const chosen = rule[side][at];
@@ -371,7 +364,8 @@ function edit(i) {
         break;
       default:
         if (chosen.t === 'idle') chosen.v = Math.max(1, Math.min(600, Math.round(+value || 0)));
-        else choose(side, chosen, value);
+        else if (side === 'when' && CONDITIONS[chosen.t]) chosen.v = CONDITIONS[chosen.t].options()[value][0];
+        else chosen.v = readValue(chosen, value);
     }
     refresh();
   };

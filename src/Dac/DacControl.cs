@@ -17,8 +17,8 @@ namespace DacEqSwitcher
         const int SceneQuietMs = 150;  // once it has started to, the scene is in when nothing came for this long
         const int ResetStartMs = 1800, ResetLookMs = 300, ResetMostMs = 12000;   // for the DAC to begin with a reset, and to be done
         static readonly string[] volumes = { "vol", "optVol", "volHp", "volLo", "volBoth" };
-        static readonly string[] outputs = { "mask", "fixed", "link", "target", "word" };
-        static readonly string[] sceneSettings = { "input", "optMode", "gain", "filter", "mask", "fixed", "link", "target", "bal", "optBal", "out" };   // volumes aside
+        static readonly string[] outputs = { "mask", "fixed", "link", "target", "peqRoute", "word" };
+        static readonly string[] sceneSettings = { "input", "optMode", "gain", "filter", "mask", "fixed", "link", "target", "peqRoute", "bal", "optBal", "out" };   // volumes aside
 
         readonly DacConnection connection;
         readonly DacState said = new DacState();

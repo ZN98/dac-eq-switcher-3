@@ -11,19 +11,19 @@ namespace DacEqSwitcher
     ///   bal, optBal   balance of the two, dB: to the left below 0, to the right above
     ///   fixed      1 = fixed 0 dB;  link  1 = both volumes move together;  target  what the knob turns: 0 vol, 1 optVol
     ///   input      0 USB, 1 optical;  optMode  optical input mode 0-1;  gain  0 low, 1 high;  filter  0-7
-    ///   mute, power, remote, dacEq (the DAC's own EQ)   0 off, 1 on
+    ///   mute, power, remote   0 off, 1 on
+    ///   peq        the Local PEQ, the DAC's own EQ: 0 off, 1-3 the one in use;  peqRoute  what it is for: 0 analog, 1 optical, 2 both
     ///   bright 0-2;  show  0 volume, 1 sample rate;  off  screen off after 5 s, 10 s, 30 s, 60 s, never
     ///   standby    after 1, 5, 10 minutes, never
     ///   arrow      remote arrows: 0 input, 1 track;  rmute  0 mute, 1 play/pause on USB
     ///   k1, k2     what a single and double press do (see KnobActions)
     ///   cycOutput, cycFixed, cycRoute, cycFilter, cycEq, cycScene   what the knob and remote step through, one bit each
-    ///              (cycRoute and cycEq belong to the DAC's own EQ)
     ///   micMute    0, 1;  micVol  its volume, percent;  micReady  1 = the microphone can be used. Only from firmware 16.19 on; before, both were up to Windows
     ///   meters     1 = it can report how loud the sound is (also from 16.19 on)
     ///   scene      the scene just recalled on the DAC;  rate  Hz;  firmware  one byte per part
     sealed class Dx1 : DacModel
     {
-        const int Connect = 0x1101, Agree = 0x1120, SampleRate = 0x1107, EqSelect = 0x110E, EqOn = 0x1204,
+        const int Connect = 0x1101, Agree = 0x1120, SampleRate = 0x1107, EqSelect = 0x110E, EqOn = 0x1204, EqInUse = 0x1206,
                   Power = 0x7100, Filter = 0x7300, Gain = 0x7500, SceneSave = 0x7700, SceneCall = 0x7800, Standby = 0x7900, Bright = 0x7A00,
                   Input = 0x7B00, OptMode = 0x7C00, ScreenOff = 0x7D00, RemoteLock = 0x8102, Firmware = 0x8105, Show = 0x8109,
                   Output = 0x810A, Balance = 0x810B, OpticalBalance = 0x810C, Cycle = 0x810D, RemoteArrow = 0x810E, RemoteMute = 0x810F, KnobSingle = 0x8200, KnobDouble = 0x8300,
@@ -61,7 +61,7 @@ namespace DacEqSwitcher
         public override string Kind => "dx1";
         public override int Scenes => 3;
 
-        const int LineOut = 1, Headphones = 2, Optical = 4;
+        const int LineOut = 1, Headphones = 2, Optical = 4, Peqs = 3;
 
         /// An output is a sum of bits, so that several can be on.
         static readonly Dictionary<double, string> outputs = new Dictionary<double, string>
@@ -78,6 +78,7 @@ namespace DacEqSwitcher
                 case "input": return Numbered("USB", "Optical");
                 case "gain": return Numbered("Low", "High");
                 case "bright": return Numbered("1", "2", "3");
+                case "peq": return Numbered("Off", "EQ1", "EQ2", "EQ3");
                 case "filter":
                     return Numbered("F-1 Minimum phase", "F-2 Linear phase fast (apodizing)", "F-3 Linear phase fast", "F-4 Linear phase fast (low ripple)",
                         "F-5 Linear phase slow", "F-6 Minimum phase fast", "F-7 Minimum phase slow", "F-8 Minimum phase slow (low dispersion)");
@@ -102,6 +103,7 @@ namespace DacEqSwitcher
             yield return Frame.Read(Output);
             yield return Frame.Read(Power);
             yield return Frame.Read(EqOn);
+            yield return Frame.Read(EqInUse);
             if (ownMic) yield return Frame.ReadChecked(MicState);
         }
 
@@ -128,14 +130,14 @@ namespace DacEqSwitcher
             return new Levels
             {
                 Left = left ? Level(data, o + 6) : 0, Right = right ? Level(data, o + 8) : 0,
-                Clips = left && (data[o + 5] & 1) != 0 || right && (data[o + 5] & 2) != 0,
+                LeftClips = left && (data[o + 5] & 1) != 0, RightClips = right && (data[o + 5] & 2) != 0,
             };
         }
 
         static double Level(byte[] data, int at)
         {
             int peak = data[at] << 8 | data[at + 1];
-            return peak == 0 ? 0 : Math.Max(0, 1 + 20 * Math.Log10(peak / 65535.0) / 60);
+            return peak == 0 ? 0 : Math.Max(0, 1 + 20 * Math.Log10(peak / 65535.0) / Levels.Range);
         }
 
         public override int PollMs(bool windowOpen) => 30000;
@@ -151,7 +153,8 @@ namespace DacEqSwitcher
                 case Balance: return ReadBalance(s, "bal", v);
                 case OpticalBalance: return ReadBalance(s, "optBal", v);
                 case RemoteLock: return s.Set("remote", v == 0 ? 1 : 0);
-                case EqOn: return s.Set("dacEq", ((v & 4) != 0 ? (v & 2) != 0 : (v & 1) != 0) ? 1 : 0);
+                case EqOn: s["peqOn"] = ((v & 4) != 0 ? (v & 2) != 0 : (v & 1) != 0) ? 1 : 0; return ReadPeq(s);
+                case EqInUse: if (v >= 0 && v < Peqs) s["peqAt"] = v; return ReadPeq(s);
                 case MicState: return ReadMic(f, s);
                 case MeterAbility:
                     meters = (f.Value & MeterMask) == MeterVersion;
@@ -162,6 +165,10 @@ namespace DacEqSwitcher
                 default: return plain.TryGetValue(f.Cmd, out string key) && s.Set(key, v);
             }
         }
+
+        /// Whether it is on and which one it is come one after the other.
+        static bool ReadPeq(DacState s) =>
+            s.Has("peqOn") && (s["peqOn"] == 0 ? s.Set("peq", 0) : s.Has("peqAt") && s.Set("peq", s["peqAt"] + 1));
 
         static bool SetChoice(DacState s, string key, int[] codes, int code)
         {
@@ -195,6 +202,7 @@ namespace DacEqSwitcher
                     changed |= s.Set("fixed", f.Value >> 3 & 1);
                     changed |= s.Set("link", f.Value >> 4 & 1);
                     changed |= s.Set("target", f.Value >> 5 & 1);
+                    changed |= s.Set("peqRoute", Math.Min(2, f.Value >> 6 & 3));
                     return ShowVolume(s) | changed;
                 case FrameHeadphones: return ReadVolume(s, "volHp", f.Value) && ShowVolume(s);
                 case FrameLine: return ReadVolume(s, "volLo", f.Value) && ShowVolume(s);
@@ -234,7 +242,8 @@ namespace DacEqSwitcher
                 case "fixed":
                 case "link":
                 case "target":
-                    s["word"] = (uint)s["word"] & ~63u | (uint)((int)s["mask"] & 7 | (int)s["fixed"] << 3 | (int)s["link"] << 4 | (int)s["target"] << 5);
+                case "peqRoute":
+                    s["word"] = (uint)s["word"] & ~255u | (uint)((int)s["mask"] & 7 | (int)s["fixed"] << 3 | (int)s["link"] << 4 | (int)s["target"] << 5 | (int)s["peqRoute"] << 6);
                     ShowVolume(s);
                     yield return Frame.Write(Output, (uint)s["word"], FrameState, OutputFrames);
                     break;
@@ -248,7 +257,12 @@ namespace DacEqSwitcher
                     yield return null;
                     yield return Frame.ReadChecked(MicState);
                     break;
-                case "dacEq": yield return Frame.Write(EqSelect, 0xFFFFFFFF); break;   // it is only ever turned off
+                case "peq":
+                    yield return v == 0 ? Frame.Write(EqSelect, 0xFFFFFFFF) : Frame.Write(EqInUse, v - 1);
+                    yield return null;
+                    yield return Frame.Read(EqOn);
+                    if (v != 0) yield return Frame.Read(EqInUse);
+                    break;
                 case "standby": yield return Frame.Write(Standby, standbyCodes[v]); break;
                 case "k1": yield return Frame.Write(KnobSingle, KnobActions[v] << 16); break;
                 case "k2": yield return Frame.Write(KnobDouble, KnobActions[v] << 16); break;
@@ -265,7 +279,7 @@ namespace DacEqSwitcher
         }
 
         // What each bit of the lists for the knob and remote stands for
-        static readonly double[] cycledOutputs = { 1, 2, 4, 3, 5, 6, 7 }, cycledFixed = { 1, 4, 5 }, cycledFilters = { 0, 1, 2, 3, 4, 5, 6, 7 }, cycledScenes = { 1, 2, 3 };
+        static readonly double[] cycledOutputs = { 1, 2, 4, 3, 5, 6, 7 }, cycledFixed = { 1, 4, 5 }, cycledFilters = { 0, 1, 2, 3, 4, 5, 6, 7 }, cycledPeqs = { 0, 1, 2, 3 }, cycledScenes = { 1, 2, 3 };
 
         public override IEnumerable<double> StepsThrough(string key, DacState s)
         {
@@ -273,6 +287,7 @@ namespace DacEqSwitcher
             {
                 case "outs": return s["fixed"] == 1 ? Ticked(s, "cycFixed", cycledFixed) : Ticked(s, "cycOutput", cycledOutputs);
                 case "filter": return Ticked(s, "cycFilter", cycledFilters);
+                case "peq": return Ticked(s, "cycEq", cycledPeqs);
                 case "scene": return Ticked(s, "cycScene", cycledScenes);
                 default: return null;
             }

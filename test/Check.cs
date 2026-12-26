@@ -108,12 +108,32 @@ namespace DacEqSwitcher.Tests
     sealed class FakeAudio : AudioDevices
     {
         public int Rate = 48000, SlowMs, Volume = 80;
+        public readonly FakeListener Music = new FakeListener();
+        public override Listener Listen() => Music;
         public bool Muted;
         public override int SampleRate(string model) { System.Threading.Thread.Sleep(SlowMs); return Rate; }
         public override bool? MicMuted(string model) => Muted;
         public override void SetMicMuted(string model, bool muted) => Muted = muted;
         public override int? MicVolume(string model) => Volume;
         public override void SetMicVolume(string model, int percent) => Volume = percent;
+    }
+
+    /// Plays a tone, if a test says so.
+    sealed class FakeListener : Listener
+    {
+        public volatile bool Playing;
+        public volatile int Opened;
+        protected override bool Plays(string name) => Playing;
+        protected override void Listen(string name, Spectrum into)
+        {
+            Opened++;
+            into.Start(48000);
+            for (int n = 0; Playing && Wanted(name); System.Threading.Thread.Sleep(EveryMs))
+            {
+                for (int i = 0; i < 1600; i++, n++) into.Add((float)(0.4 * Math.Sin(n * 2 * Math.PI * 1000 / 48000) + 0.3 * Math.Sin(n * 2 * Math.PI * 80 / 48000)));
+                Tell();
+            }
+        }
     }
 
     /// Presses the keys a test wants. Taken: keys another program has.

@@ -1,57 +1,54 @@
-/* Home: the graph, the EQ in use, the rules running now and the DAC's main controls. */
+/* Home: the DAC's main controls, and the graph with the EQ in use and the sound that plays. */
 
 import { $, $$, esc, fill, press } from './dom.js';
 import { FREQUENCIES, plot } from './graph.js';
 import { call, send } from './host.js';
-import { NO_EQ, OPTICAL, LINE, PHONES, S, hasMic, idle, inputs, isDx1, outputKey, outputs, singleOutputs } from './state.js';
-import { ruleName } from './rules.js';
+import { NO_EQ, LINE, OPTICAL, PHONES, S, hasMic, idle, inputs, isDx1, outputKey, outputs, singleOutputs } from './state.js';
+import { showSpectrum } from './spectrum.js';
 import { setOutputs, setVolume, step } from './volume.js';
 
 /* ---- graph ---- */
 let drawn;
-let curves;
 
 async function drawGraph() {
-  const wanted = JSON.stringify([S.eq, S.eqOn, S.eqVersion]);
+  const wanted = JSON.stringify([S.eq, S.eqOn, S.eqVersion, S.localPeq]);
   if (wanted === drawn) return;
   drawn = wanted;
-  const uses = S.eqOn && S.eq !== NO_EQ;
-  const answer = uses ? await call('eq.curves', { at: FREQUENCIES }) : null;
+  const uses = !S.localPeq && S.eq !== NO_EQ;
+  const curves = uses ? await call('eq.curves', { at: FREQUENCIES }) : null;
   if (wanted !== drawn) return; // it changed again meanwhile
-  curves = answer?.curves;
-  $('#invalid').textContent = answer?.invalid ?? '';
-  $('#invalid').hidden = !answer?.invalid;
-  $('#key').hidden = !curves;
   $('#cant').hidden = !uses || !!curves;
-  plot($('#graph'), curves);
+  plot($('#graph'), curves, { off: !S.eqOn || !uses, bare: S.localPeq || (uses && !curves) });
 }
 
-/* ---- volume dial ---- */
+/* ---- volume dial: a tick for every dB ---- */
 const SWEEP = 270;
+const TICKS = 100;
 const dial = $('#dial');
 let turning = null; // the volume shown while the dial is dragged
 
-/** What the dial turns: optical if it is the only output, or chosen as the target. */
-const turns = () => {
-  if (!isDx1()) return 'vol';
-  const optical = S.v.mask & OPTICAL;
-  return !(S.v.mask & (LINE | PHONES)) || (S.v.target && optical && !S.v.link) ? 'optVol' : 'vol';
-};
+/** Line out and headphones, or optical if that plays alone. */
+const turns = () => (isDx1() && !(S.v.mask & (LINE | PHONES)) ? 'optVol' : 'vol');
 
-function arc(part) {
-  const point = (p) => {
-    const angle = ((SWEEP * p - SWEEP / 2) * Math.PI) / 180;
-    return `${80 + 70 * Math.sin(angle)} ${80 - 70 * Math.cos(angle)}`;
-  };
-  return `M${point(0)}A70 70 0 ${SWEEP * part > 180 ? 1 : 0} 1 ${point(part)}`;
+function buildTicks() {
+  $('svg', dial).innerHTML = Array.from({ length: TICKS }, (_, i) => {
+    const angle = ((-SWEEP / 2 + (SWEEP * i) / (TICKS - 1)) * Math.PI) / 180;
+    const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
+    const line = (inner, extra) => `<line x1="${130 + 126 * sin}" y1="${130 - 126 * cos}" x2="${130 + inner * sin}" y2="${130 - inner * cos}"${extra}/>`;
+    return line(114, '') + line(105, ' class="at" visibility="hidden"');
+  }).join('');
 }
 
 function showVolume() {
   const key = turns();
+  const known = S.v[key] != null;
   const db = S.v.fixed ? 0 : (turning ?? S.v[key] ?? -99);
-  $('#vol').textContent = S.v[key] == null ? '–' : db;
-  $('#unit').textContent = S.v.fixed ? 'dB fixed' : key === 'optVol' ? 'dB optical' : 'dB';
-  $('#level').setAttribute('d', arc(Math.max(0.001, (db + 99) / 99)));
+  $('#vol').textContent = known ? Math.abs(db) : '–';
+  $('#vol').classList.toggle('minus', known && db < 0);
+  $('#unit').textContent = S.v.fixed ? 'dB fixed' : 'dB';
+  const at = known ? Math.round(db) + TICKS - 1 : -1;
+  $$('line:not(.at)', dial).forEach((tick, i) => tick.classList.toggle('lit', i < at));
+  $$('.at', dial).forEach((tick, i) => tick.setAttribute('visibility', i === at ? 'visible' : 'hidden'));
   dial.setAttribute('aria-valuenow', db);
   dial.setAttribute('aria-valuetext', db + ' dB');
 }
@@ -65,9 +62,7 @@ function pointed(e) {
 }
 
 function setUpDial() {
-  $('#track').setAttribute('d', arc(1));
-  $('#down').onclick = () => nudge(false);
-  $('#up').onclick = () => nudge(true);
+  buildTicks();
   dial.onkeydown = (e) => {
     const up = { ArrowUp: true, ArrowRight: true, ArrowDown: false, ArrowLeft: false }[e.key];
     if (up === undefined) return;
@@ -96,47 +91,55 @@ function setUpDial() {
   };
 }
 
-/* ---- level meter ---- */
+/* ---- levels ---- */
 const CLIP_MS = 1000; // how long clipping stays shown
 const SILENT_MS = 400; // without news
-let clipEnd;
+const clipEnds = [];
 let silence;
 
-/** How loud it is, 0 to 1. The DAC says so many times a second. */
-export function showLevels({ left, right, clips }) {
-  const meter = $('#meter');
-  [left, right].forEach((level, i) => $$('i', meter)[i].style.setProperty('--level', level));
+/** How loud each side is, 0 (-80 dBFS) to 1 (0 dBFS), and whether it clips. The DAC says so many times a second. */
+export function showLevels({ left, right, clips = [] }) {
+  const sides = $$('#meter div');
+  [left, right].forEach((level, i) => {
+    $('i', sides[i]).style.setProperty('--level', level);
+    if (!clips[i]) return;
+    sides[i].classList.add('lit');
+    clearTimeout(clipEnds[i]);
+    clipEnds[i] = setTimeout(() => sides[i].classList.remove('lit'), CLIP_MS);
+  });
   clearTimeout(silence);
   if (left || right) silence = setTimeout(showLevels, SILENT_MS, { left: 0, right: 0 });
-  if (!clips) return;
-  meter.classList.add('lit');
-  clearTimeout(clipEnd);
-  clipEnd = setTimeout(() => meter.classList.remove('lit'), CLIP_MS);
 }
+
+export const enter = () => showSpectrum(true);
+export const leave = () => showSpectrum(false);
 
 /* ---- everything else ---- */
 export function setUp() {
   setUpDial();
+  const flip = (id, key) => ($(id).onclick = () => send('set', { key, value: S.v[key] ? 0 : 1 }));
+  flip('#power', 'power');
+  flip('#mute', 'mute');
+  flip('#gain', 'gain');
   $('#mic').onclick = () => send('micMute', { value: !S.micMute });
   $('#eqPick').onchange = (e) => send('eq.pick', { name: e.target.value });
-  $('#eqOn').onchange = (e) => send('eq.on', { value: e.target.checked });
-  $('#dacEq button').onclick = () => send('set', { key: 'dacEq', value: 0 });
-  $('#power').onclick = () => send('set', { key: 'power', value: S.v.power ? 0 : 1 });
-  $('#mute').onclick = () => send('set', { key: 'mute', value: S.v.mute ? 0 : 1 });
+  $('#eqOn').onclick = () => send('eq.on', { value: !S.eqOn });
   $('#output').onchange = (e) => send('set', { key: outputKey(), value: +e.target.value });
   const chosen = (id, act) => ($(id).onclick = ({ target }) => target.closest('button') && act(+target.closest('button').dataset.v));
   chosen('#scene', (scene) => send('scene', { scene }));
   chosen('#input', (value) => send('set', { key: 'input', value }));
   chosen('#route', (bit) => setOutputs(S.v.mask ^ bit));
-  chosen('#gain', (value) => send('set', { key: 'gain', value }));
-  $('#active').onclick = (e) => e.target.closest('button') && $('[data-page=rules]').click();
-  new ResizeObserver(() => plot($('#graph'), curves)).observe($('#graph'));
 }
 
 const choices = (list, chosen) =>
   list.map(([value, name]) => `<option value="${esc(value)}"${value === chosen ? ' selected' : ''}>${esc(name)}</option>`).join('');
-const segments = (names, from = 0) => names.map((name, i) => `<button data-v="${i + from}">${name}</button>`).join('');
+
+/** Round buttons side by side: [value, short name, name]. */
+const rounds = (list) => list.map(([value, short, name]) => `<button class="round" data-v="${value}" aria-label="${name}">${short}</button>`).join('');
 const pressOne = (group, value) => $$('button', group).forEach((button) => press(button, +button.dataset.v === value));
+
+const INPUTS = { USB: 'USB', Optical: 'OPT', Coaxial: 'COAX', Bluetooth: 'BT' };
+const OUTPUTS = { [LINE]: 'LO', [PHONES]: 'HP', [OPTICAL]: 'OPT' };
 
 /** The DX1 II can play through several outputs; the DX5 II has a list of ways to combine its own. */
 function renderOutput(v) {
@@ -147,12 +150,7 @@ function renderOutput(v) {
     $('#output').value = v[outputKey()];
     return;
   }
-  fill(
-    $('#route'),
-    singleOutputs()
-      .map(([bit, name]) => `<button data-v="${bit}">${name}</button>`)
-      .join(''),
-  );
+  fill($('#route'), rounds(singleOutputs().map(([bit, name]) => [bit, OUTPUTS[bit], name])));
   for (const button of $$('#route button')) {
     const bit = +button.dataset.v;
     press(button, !!(v.mask & bit));
@@ -160,47 +158,44 @@ function renderOutput(v) {
   }
 }
 
+/** Lit while on, with another picture. */
+function showMuted(button, muted, off, on) {
+  press(button, muted);
+  $('use', button).setAttribute('href', '#i-' + (muted ? on : off));
+}
+
 export function render() {
   const { v, dac } = S;
+  const eqs = S.eqs.length ? S.eqs : [NO_EQ];
+  const names = S.eq === NO_EQ && S.eqs.length ? [...eqs, NO_EQ] : eqs; // it is only listed while nothing else is chosen
   fill(
     $('#eqPick'),
     choices(
-      [NO_EQ, ...S.eqs].map((name) => [name, name]),
+      names.map((name) => [name, name]),
       S.eq,
     ),
   );
-  $('#eqOn').checked = S.eqOn;
-  $('#dacEq').hidden = !dac.on || !v.dacEq;
+  $('#eqPick').value = S.eq;
+  $('#eqPick').disabled = S.localPeq;
+  $('#eqNow').classList.toggle('off', !S.eqOn);
   $('#meter').classList.toggle('dim', !v.meters);
   drawGraph();
-  fill($('#active'), S.live.map((i) => `<button>${esc(ruleName(S.rules[i]))}</button>`).join('') || '<span class="muted">None</span>');
 
   const controls = $('#controls');
   controls.inert = !dac.on;
   controls.classList.toggle('dim', !dac.on);
   press($('#power'), !!v.power);
-  const mute = $('#mute');
-  mute.classList.toggle('off', !!v.mute);
-  mute.setAttribute('aria-pressed', !!v.mute);
-  $('use', mute).setAttribute('href', v.mute ? '#i-muted' : '#i-speaker');
-  $('#mic').classList.toggle('off', !!S.micMute);
-  $('#mic').setAttribute('aria-pressed', !!S.micMute);
+  press($('#eqOn'), S.eqOn);
+  showMuted($('#mute'), !!v.mute, 'speaker', 'muted');
+  showMuted($('#mic'), !!S.micMute, 'microphone', 'nomicrophone');
   $('#mic').disabled = !hasMic();
-  $('#down').disabled = $('#up').disabled = !!v.fixed;
+  press($('#gain'), !!v.gain && !idle.gain(v));
+  $('#gain').disabled = idle.gain(v);
   if (turning === null) showVolume();
 
-  fill(
-    $('#scene'),
-    segments(
-      Array.from({ length: dac.scenes }, (_, i) => 'C' + (i + 1)),
-      1,
-    ),
-  );
+  fill($('#scene'), rounds(Array.from({ length: dac.scenes }, (_, i) => [i + 1, 'C' + (i + 1), 'Scene C' + (i + 1)])));
   pressOne($('#scene'), dac.scene);
-  if (fill($('#input'), isDx1() ? segments(inputs()) : segments(['USB', 'Opt', 'Coax', 'BT'])))
-    $$('#input button').forEach((b, i) => b.setAttribute('aria-label', inputs()[i]));
+  fill($('#input'), rounds(inputs().map((name, i) => [i, INPUTS[name] ?? name, name])));
   pressOne($('#input'), v.input);
   renderOutput(v);
-  pressOne($('#gain'), v.gain);
-  $$('#gain button').forEach((button) => (button.disabled = idle.gain(v)));
 }

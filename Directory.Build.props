@@ -6,7 +6,7 @@
     <LangVersion>7.3</LangVersion>
     <RootNamespace>DacEqSwitcher</RootNamespace>
     <Version>3.0.3</Version>
-    <Product>DAC EQ Switcher</Product>
+    <Product>DAC Control</Product>
     <Copyright>Copyright 2026 ZN98</Copyright>
     <Description>Controls a TOPPING DAC and switches Equalizer APO's EQ</Description>
     <EnableDefaultItems>false</EnableDefaultItems>

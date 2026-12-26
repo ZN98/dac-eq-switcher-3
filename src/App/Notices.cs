@@ -16,9 +16,6 @@ namespace DacEqSwitcher
 
         static KeyValuePair<string, string> Named(string kind, string name) => new KeyValuePair<string, string>(kind, name);
 
-        /// What a rule or hotkey itself says about notifying.
-        public static bool? Own(Obj o) => o.TryGetValue("notify", out var v) && v is bool b ? b : (bool?)null;
-
         /// Why the EQ doesn't work.
         public static string Describe(EqualizerApo.State state)
         {

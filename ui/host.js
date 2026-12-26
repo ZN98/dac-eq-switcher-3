@@ -14,10 +14,10 @@ export const call = (command, values) =>
     app.postMessage({ do: command, id: lastId, ...values });
   });
 
-export function listen(onState, onLevels) {
+export function listen(onState, others) {
   app.addEventListener('message', ({ data }) => {
     if (data.t === 'state') return onState(data);
-    if (data.t === 'levels') return onLevels(data);
+    if (others[data.t]) return others[data.t](data);
     const { resolve, reject } = waiting.get(data.re);
     waiting.delete(data.re);
     if (data.error) reject(new Error(data.error));

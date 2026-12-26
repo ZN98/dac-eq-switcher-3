@@ -2,16 +2,16 @@
    and watch() reports what the user changes. The rows themselves never change. */
 
 import { $$, esc, press } from './dom.js';
-import { MOST_BALANCE, balanceName } from './state.js';
+import { MOST_BALANCE, balanceName, numbered } from './state.js';
 
 export const row = (label, control) => `<div class="opt"><span>${esc(label)}</span>${control}</div>`;
 
 const buttons = (names) => names.map((name, i) => `<button data-v="${i}">${esc(name)}</button>`).join('');
-const choices = (names) => names.map((name, i) => `<option value="${i}">${esc(name)}</option>`).join('');
+const choices = (names) => numbered(names).map(([value, name]) => `<option value="${value}">${esc(name)}</option>`).join('');
 
 /** A few choices side by side. */
-export const segments = (key, label, names, wide = '') =>
-  row(label, `<div class="group ${wide}" role="group" aria-label="${esc(label)}" data-key="${key}">${buttons(names)}</div>`);
+export const segments = (key, label, names) =>
+  row(label, `<div class="group" role="group" aria-label="${esc(label)}" data-key="${key}">${buttons(names)}</div>`);
 
 /** Side by side too, but several can be on. The value is the sum of their bits. */
 export const several = (key, label, choices) =>
@@ -63,11 +63,14 @@ export function show(root, values, off = []) {
   }
 }
 
-/** The number beside a slider. */
+/** The number beside a slider, and the coloured part of its line: from the left, or from the middle for a balance. */
 export function showNumber(range, value) {
-  const words = range.matches('.balance') ? balanceName : (v) => v + range.dataset.unit;
+  const fromMiddle = range.matches('.balance');
+  const words = fromMiddle ? balanceName : (v) => String(v).replace('-', '−') + range.dataset.unit;
   range.nextSibling.textContent = value == null ? '' : words(value);
-  if (range.matches('.balance')) range.style.setProperty('--at', (value ?? 0) / MOST_BALANCE);
+  const at = ((value ?? range.min) - range.min) / (range.max - range.min);
+  range.style.setProperty('--from', fromMiddle ? Math.min(0.5, at) : 0);
+  range.style.setProperty('--to', fromMiddle ? Math.max(0.5, at) : at);
 }
 
 /** Calls change(name, value) for every change under root, and slide(name, value, range) while a slider is moved. */

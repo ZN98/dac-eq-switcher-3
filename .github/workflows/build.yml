@@ -46,7 +46,7 @@ jobs:
           if (-not $second.WaitForExit(10000)) { throw 'A second copy is running' }
           Start-Sleep 8
           $app.Refresh()
-          if ($app.HasExited -or $app.MainWindowTitle -ne 'DAC EQ Switcher') { throw 'Starting it again should show the window' }
+          if ($app.HasExited -or $app.MainWindowTitle -ne 'DAC Control') { throw 'Starting it again should show the window' }
           Stop-Process $app
           Get-Content "$env:APPDATA/DAC EQ Switcher 3/log.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match 'Error' } | ForEach-Object { throw $_ }
 
@@ -64,4 +64,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = ([version]([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version).ToString() -replace '\.0$', ''
-          gh release create "v$version" out/DacEqSwitcher.exe --target ${{ github.sha }} --title "DAC EQ Switcher $version" --notes-file RELEASE.md --prerelease
+          gh release create "v$version" out/DacEqSwitcher.exe --target ${{ github.sha }} --title "DAC Control $version" --notes-file RELEASE.md --prerelease

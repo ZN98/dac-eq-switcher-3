@@ -30,7 +30,7 @@ namespace DacEqSwitcher
         public string Name;
         public bool On = true;
         public bool Keep;      // leave the settings as they are when the rule ends
-        public bool? Notify;   // notifies whatever Settings say, or never; null: as they say
+        public bool Notify;    // notifies whatever Settings say
         public List<Condition> When = new List<Condition>();
         public List<RuleAction> Do = new List<RuleAction>();
 
@@ -52,11 +52,11 @@ namespace DacEqSwitcher
         /// Null if it isn't a rule this version knows.
         public static Rule FromJson(Obj o)
         {
-            var rule = new Rule { Name = o.Str("name"), On = o.Flag("on", true), Keep = o.Flag("keep"), Notify = Notices.Own(o) };
+            var rule = new Rule { Name = o.Str("name"), On = o.Flag("on", true), Keep = o.Flag("keep"), Notify = o.Flag("notify") };
             foreach (var c in o.Items("when").OfType<Obj>()) rule.When.Add(new Condition { Type = c.Str("t"), Not = c.Int("op") == 1, Value = Plain(c, "v") });
             foreach (var a in o.Items("do").OfType<Obj>()) rule.Do.Add(new RuleAction { Type = a.Str("t"), Value = Plain(a, "v") });
             bool known = rule.When.Count > 0 && rule.When.All(c => CanWaitFor(c.Type) && c.Type == "eq" == (c.Value is string && !Surroundings.Knows(c.Type)))
-                && rule.Do.Count > 0 && rule.Do.All(a => CanSet(a.Type) && (a.Type == "eq" ? a.Value is string : a.Value is double));
+                && (rule.Do.Count > 0 || rule.Notify) && rule.Do.All(a => CanSet(a.Type) && (a.Type == "eq" ? a.Value is string : a.Value is double));
             return known ? rule : null;
         }
 

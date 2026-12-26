@@ -8,7 +8,7 @@ namespace DacEqSwitcher
     {
         public int Key, Modifiers;   // as Windows numbers them
         public bool On = true;
-        public bool? Notify;         // as in Rule
+        public bool Notify;          // as in Rule
         public List<QuickAction> Do = new List<QuickAction>();
 
         public bool SameKeys(Hotkey other) => Key == other.Key && Modifiers == other.Modifiers;
@@ -25,7 +25,7 @@ namespace DacEqSwitcher
         public static Hotkey FromJson(Obj o)
         {
             var actions = QuickAction.FromJson(o.Items("do"));
-            return actions == null || o.Int("key") <= 0 ? null : new Hotkey { Key = o.Int("key"), Modifiers = o.Int("mods"), On = o.Flag("on", true), Notify = Notices.Own(o), Do = actions };
+            return actions == null || o.Int("key") <= 0 ? null : new Hotkey { Key = o.Int("key"), Modifiers = o.Int("mods"), On = o.Flag("on", true), Notify = o.Flag("notify"), Do = actions };
         }
     }
 }

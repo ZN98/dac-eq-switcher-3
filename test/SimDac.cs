@@ -11,7 +11,7 @@ namespace DacEqSwitcher.Tests
     sealed class SimDac : IDacLink
     {
         const int Output = 0x810A, Cycle = 0x810D;
-        static readonly int[] safeToRead = { Output, 0x7100, 0x1204 };
+        static readonly int[] safeToRead = { Output, 0x7100, 0x1204, 0x1206 };
 
         readonly object gate = new object();
         readonly Queue<byte[]> reports = new Queue<byte[]>();
@@ -19,7 +19,7 @@ namespace DacEqSwitcher.Tests
         readonly Dictionary<int, uint> values = new Dictionary<int, uint>
         {
             { 0x7300, 4 }, { 0x7500, 0 }, { 0x7900, 0 }, { 0x7A00, 1 }, { 0x7B00, 0 }, { 0x7C00, 0 }, { 0x7D00, 2 }, { 0x8102, 0 }, { 0x8105, 0x23071607 },
-            { 0x8109, 0 }, { 0x810E, 0 }, { 0x810F, 0 }, { 0x8200, 1 << 16 }, { 0x8300, 4 << 16 }, { 0x7100, 1 }, { 0x1204, 0 }, { 0x1107, 48000 },
+            { 0x8109, 0 }, { 0x810E, 0 }, { 0x810F, 0 }, { 0x8200, 1 << 16 }, { 0x8300, 4 << 16 }, { 0x7100, 1 }, { 0x1204, 0 }, { 0x1206, 0 }, { 0x1107, 48000 },
             { 0x810B, 0 }, { 0x810C, 0 },
         };
         readonly uint[] output = { 0, 0, 1, 590, 650, 600, 700, 0, 0, 0, 0, 0, 0 };   // by frame: state, headphones, line out, both, optical, mute
@@ -35,6 +35,7 @@ namespace DacEqSwitcher.Tests
         /// Has firmware that mutes the microphone itself and reports how loud the sound is.
         public bool Modern;
         public uint MicMuted, MicVolume = 70, MetersOn;
+        public uint Peq { get { lock (gate) return values[0x1204] == 6 ? values[0x1206] + 1 : 0; } }
 
         /// Which resets were done, in order. While it is busy with one it reports that as its state.
         public string Resets = "";
@@ -115,7 +116,7 @@ namespace DacEqSwitcher.Tests
 
         void ReportAll()
         {
-            foreach (var v in values.Where(v => v.Key != 0x1204)) Report(v.Key, v.Value);
+            foreach (var v in values.Where(v => v.Key != 0x1204 && v.Key != 0x1206)) Report(v.Key, v.Value);
             for (int i = 1; i <= 7; i++) Report(Cycle, cycle[i], i, 7);
             ReportOutput();
         }
@@ -190,7 +191,16 @@ namespace DacEqSwitcher.Tests
                 {
                     case 0x1101: connected = true; return;
                     case 0x1120: if (connected) ReportAll(); else Mistakes.Add("agreed before connecting"); return;
-                    case 0x110E: values[0x1204] = value == 0xFFFFFFFF ? 0u : 6u; return;
+                    case 0x110E:
+                        if (value != 0xFFFFFFFF) Mistakes.Add("a PEQ that way");
+                        values[0x1204] = 4;
+                        return;
+                    case 0x1206:
+                        if (value > 2) Mistakes.Add("PEQ " + value);
+                        values[0x1206] = value;
+                        values[0x1204] = 6;
+                        Report(cmd, value);
+                        return;
                     case 0x7700: StoreScene(value); return;
                     case 0x7800: RecallScene(value); return;
                     case 0x8106: Reset(cmd, "eq", 8); return;
