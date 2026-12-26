@@ -95,7 +95,6 @@ namespace DacEqSwitcher
             apoCheck = new Later(OnApoCheck);
             Dac = new DacControl(open, SynchronizationContext.Current);
             Dac.Changed += OnDacChanged;
-            Dac.ClippingChanged += () => Changed?.Invoke();
             around.Changed += RunRules;
             around.Watch(Settings.Rules);
             Hotkeys = new HotkeyRunner(this, keyboard);

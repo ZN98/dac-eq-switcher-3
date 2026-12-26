@@ -29,6 +29,17 @@ namespace DacEqSwitcher
         public void Clear() => values.Clear();
     }
 
+    /// How loud the sound is right now: 0 is -60 dB or less, 1 is as loud as it can be.
+    sealed class Levels
+    {
+        public double Left, Right;
+        public bool Clips;
+
+        /// The loudest of both.
+        public Levels With(Levels other) => other == null ? this
+            : new Levels { Left = Math.Max(Left, other.Left), Right = Math.Max(Right, other.Right), Clips = Clips || other.Clips };
+    }
+
     /// How to talk to one model of DAC.
     abstract class DacModel
     {
@@ -48,8 +59,8 @@ namespace DacEqSwitcher
         public virtual IEnumerable<byte[]> Watch() => new byte[0][];
         public virtual IEnumerable<byte[]> Unwatch() => new byte[0][];
 
-        /// Whether a report (its first byte is the report number) says that the sound is clipping.
-        public virtual bool Clips(byte[] data, int start, int length) => false;
+        /// How loud the sound is, if a report (its first byte is the report number) tells that. Otherwise null.
+        public virtual Levels ReadLevels(byte[] data, int start, int length) => null;
 
         /// Puts what the DAC said into the state. True if anything changed.
         public abstract bool Read(Frame frame, DacState state);

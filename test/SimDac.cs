@@ -32,7 +32,7 @@ namespace DacEqSwitcher.Tests
         /// Sends an empty report every millisecond when there is nothing to say, as a real one does. Windows keeps the last 512.
         public bool Chatty;
 
-        /// Has firmware that mutes the microphone itself and reports clipping.
+        /// Has firmware that mutes the microphone itself and reports how loud the sound is.
         public bool Modern;
         public uint MicMuted, MicVolume = 70, MetersOn;
 

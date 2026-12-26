@@ -47,5 +47,5 @@ listen((state) => {
   renderFoot();
   pages[current].render();
   document.body.hidden = false;
-});
+}, home.showLevels);
 send('ready');

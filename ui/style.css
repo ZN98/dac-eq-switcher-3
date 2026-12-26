@@ -15,6 +15,7 @@
   --chosen-text: #eaf1fb;
   --warn: #e0ae6a;
   --good: #7fc79a;
+  --clip: #e5635c;
 }
 
 * {
@@ -464,26 +465,49 @@ main > div {
   width: 248px;
 }
 
-#clip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: 6px;
+/* Left above right, and at the end the light for clipping */
+#meter {
+  display: grid;
+  grid-template-columns: 180px 6px;
+  gap: 3px;
+  margin-left: 10px;
 }
 
-#clip i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--line2);
+#meter.dim {
+  opacity: 0.4;
 }
 
-#clip.lit {
-  color: var(--warn);
+#meter i {
+  height: 5px;
+  border-radius: 2px;
+  background: var(--good);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.08s linear;
 }
 
-#clip.lit i {
-  background: var(--warn);
+#meter::before {
+  content: '';
+  grid-area: 1 / 1 / 3 / 2;
+  background: linear-gradient(var(--line) 5px, transparent 5px 8px, var(--line) 8px);
+}
+
+#meter i:first-child {
+  grid-area: 1 / 1;
+}
+
+#meter i + i {
+  grid-area: 2 / 1;
+}
+
+#meter b {
+  grid-area: 1 / 2 / 3 / 3;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+#meter.lit b {
+  background: var(--clip);
 }
 
 .eqSwitch {

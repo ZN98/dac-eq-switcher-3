@@ -96,6 +96,24 @@ function setUpDial() {
   };
 }
 
+/* ---- level meter ---- */
+const CLIP_MS = 1000; // how long clipping stays shown
+const SILENT_MS = 400; // without news
+let clipEnd;
+let silence;
+
+/** How loud it is, 0 to 1. The DAC says so many times a second. */
+export function showLevels({ left, right, clips }) {
+  const meter = $('#meter');
+  [left, right].forEach((level, i) => (meter.children[i].style.transform = `scaleX(${level})`));
+  clearTimeout(silence);
+  if (left || right) silence = setTimeout(showLevels, SILENT_MS, { left: 0, right: 0 });
+  if (!clips) return;
+  meter.classList.add('lit');
+  clearTimeout(clipEnd);
+  clipEnd = setTimeout(() => meter.classList.remove('lit'), CLIP_MS);
+}
+
 /* ---- everything else ---- */
 export function setUp() {
   setUpDial();
@@ -148,8 +166,7 @@ export function render() {
   );
   $('#eqOn').checked = S.eqOn;
   $('#dacEq').hidden = !dac.on || !v.dacEq;
-  $('#clip').hidden = S.clip == null;
-  $('#clip').classList.toggle('lit', !!S.clip);
+  $('#meter').classList.toggle('dim', !v.meters);
   drawGraph();
   fill($('#active'), S.live.map((i) => `<button>${esc(ruleName(S.rules[i]))}</button>`).join('') || '<span class="muted">None</span>');
 

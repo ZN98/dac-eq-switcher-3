@@ -13,7 +13,7 @@
 - Microphone volume is on DAC settings now. The microphone button on Home mutes it.
 - Settings: factory reset of the DAC.
 - The settings are in the order of the sound: input, output, volume, then the knob, remote and display.
-- Works with DX1 II firmware 16.19 and later, where the DAC mutes the microphone itself instead of Windows. Home then also has a light that shows when the sound clips.
+- Works with DX1 II firmware 16.19 and later, where the DAC mutes the microphone itself instead of Windows. Home then also has a level meter: it moves with the sound, left above right, and its end turns red when the sound clips.
 - While the side bar is closed it shows the sample rate.
 
 This is a pre-release. To update, exit the app from its icon by the clock and replace `DacEqSwitcher.exe` with this one. Your EQs, rules and settings stay.

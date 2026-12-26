@@ -15,7 +15,7 @@ namespace DacEqSwitcher
         const int PaceMs = 4;            // between two messages to the DAC
         const int PauseMs = 120;         // where a model asks for a pause
         const int WatchMs = 1000;        // while the window is open
-        const int ClipMs = 250;          // clipping is passed on this often at most
+        const int LevelMs = 40;          // how loud it is is passed on this often at most
         const int NoAnswerMs = 5000;     // this long after a question without an answer: reconnect
         const int RetryMs = 3000;        // after an error
         const int QuietAfterMs = 2000;   // the DAC may send empty reports all the time; once it has nothing to say,
@@ -34,7 +34,7 @@ namespace DacEqSwitcher
         public event Action<DacModel> Connected;
         public event Action<string> Disconnected;   // with the reason, or null if there simply is no DAC
         public event Action<List<Frame>> Received;
-        public event Action Clipped;
+        public event Action<Levels> LevelsRead;
 
         public DacConnection(Opener open, SynchronizationContext main)
         {
@@ -105,7 +105,8 @@ namespace DacEqSwitcher
         {
             var buffer = new byte[link.ReportLength * ReportsPerRead];
             SendAll(link, model.Hello());
-            int polled = Environment.TickCount, heard = polled - 1, watched = polled, clipped = polled - ClipMs;
+            int polled = Environment.TickCount, heard = polled - 1, watched = polled, levelsSent = polled;
+            Levels levels = null;
             while (!stopping && !paused)
             {
                 while (NextToSend(out var messages)) SendAll(link, messages);
@@ -130,11 +131,14 @@ namespace DacEqSwitcher
                 List<Frame> frames = null;
                 for (int at = 0; at + link.ReportLength <= count; at += link.ReportLength)
                     if (Frame.TryParse(buffer, at, link.ReportLength, out var frame)) (frames ?? (frames = new List<Frame>())).Add(frame);
-                    else if (now - clipped >= ClipMs && model.Clips(buffer, at, link.ReportLength))
-                    {
-                        clipped = now;
-                        main.Post(_ => Clipped?.Invoke(), null);
-                    }
+                    else if (windowOpen) levels = model.ReadLevels(buffer, at, link.ReportLength)?.With(levels) ?? levels;
+                if (levels != null && now - levelsSent >= LevelMs)
+                {
+                    var loudest = levels;
+                    levels = null;
+                    levelsSent = now;
+                    main.Post(_ => LevelsRead?.Invoke(loudest), null);
+                }
                 if (frames != null)
                 {
                     heard = Environment.TickCount;

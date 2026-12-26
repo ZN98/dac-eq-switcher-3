@@ -36,6 +36,7 @@ namespace DacEqSwitcher
             this.host = host;
             send = new Later(SendState);
             app.Changed += OnChanged;
+            app.Dac.LevelsRead += SendLevels;
         }
 
         /// Whether the page can be seen. Otherwise it gets nothing, and what it missed afterwards.
@@ -65,6 +66,11 @@ namespace DacEqSwitcher
             host.Post(state);
         }
 
+        void SendLevels(Levels levels)
+        {
+            if (awake) host.Post(Json.Write(new Obj { ["t"] = "levels", ["left"] = levels.Left, ["right"] = levels.Right, ["clips"] = levels.Clips }));
+        }
+
         Obj State()
         {
             var dac = app.Dac;
@@ -81,7 +87,7 @@ namespace DacEqSwitcher
                 },
                 ["v"] = values,
                 ["cap"] = app.VolumeLimit,
-                ["micMute"] = app.MicMuted, ["micVol"] = app.MicVolume, ["clip"] = dac.Clipping,
+                ["micMute"] = app.MicMuted, ["micVol"] = app.MicVolume,
                 ["eq"] = app.Eq, ["eqOn"] = settings.EqOn, ["def"] = settings.DefaultEq, ["heldEq"] = app.RuleHoldsEq, ["eqVersion"] = app.EqVersion, ["eqs"] = app.Eqs.Names(),
                 ["rules"] = settings.Rules.Select(r => r.ToJson()).ToList(),
                 ["live"] = app.LiveRules.Select(r => settings.Rules.IndexOf(r)).ToList(),
@@ -240,6 +246,7 @@ namespace DacEqSwitcher
         public void Dispose()
         {
             app.Changed -= OnChanged;
+            app.Dac.LevelsRead -= SendLevels;
             app.Hotkeys.Recording = false;
             send.Dispose();
         }

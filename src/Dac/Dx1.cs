@@ -19,7 +19,7 @@ namespace DacEqSwitcher
     ///   cycOutput, cycFixed, cycRoute, cycFilter, cycEq, cycScene   what the knob and remote step through, one bit each
     ///              (cycRoute and cycEq belong to the DAC's own EQ)
     ///   micMute    0, 1;  micVol  its volume, percent;  micReady  1 = the microphone can be used. Only from firmware 16.19 on; before, both were up to Windows
-    ///   meters     1 = it can report clipping (also from 16.19 on)
+    ///   meters     1 = it can report how loud the sound is (also from 16.19 on)
     ///   scene      the scene just recalled on the DAC;  rate  Hz;  firmware  one byte per part
     sealed class Dx1 : DacModel
     {
@@ -95,13 +95,23 @@ namespace DacEqSwitcher
 
         /// Levels come in reports of their own: 56 55, version, number, state of each channel (2 bits: 1 = playing), which of them
         /// clip (1 bit each), three levels, more, and a checksum. The channels are left, right and the microphone.
-        public override bool Clips(byte[] data, int start, int length)
+        public override Levels ReadLevels(byte[] data, int start, int length)
         {
             int o = start + 1;
-            if (length < 17 || data[o] != 0x56 || data[o + 1] != 0x55 || data[o + 2] != 2) return false;
-            int playing = data[o + 4], clip = data[o + 5];
-            bool left = (clip & 1) != 0 && (playing & 3) == 1, right = (clip & 2) != 0 && (playing >> 2 & 3) == 1;
-            return (left || right) && Frame.Crc(data, o, 14) == (data[o + 14] << 8 | data[o + 15]);
+            if (length < 17 || data[o] != 0x56 || data[o + 1] != 0x55 || data[o + 2] != 2) return null;
+            if (Frame.Crc(data, o, 14) != (data[o + 14] << 8 | data[o + 15])) return null;
+            bool left = (data[o + 4] & 3) == 1, right = (data[o + 4] >> 2 & 3) == 1;
+            return new Levels
+            {
+                Left = left ? Level(data, o + 6) : 0, Right = right ? Level(data, o + 8) : 0,
+                Clips = left && (data[o + 5] & 1) != 0 || right && (data[o + 5] & 2) != 0,
+            };
+        }
+
+        static double Level(byte[] data, int at)
+        {
+            int peak = data[at] << 8 | data[at + 1];
+            return peak == 0 ? 0 : Math.Max(0, 1 + 20 * Math.Log10(peak / 65535.0) / 60);
         }
 
         public override int PollMs(bool windowOpen) => 30000;

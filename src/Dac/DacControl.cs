@@ -13,7 +13,6 @@ namespace DacEqSwitcher
     {
         const int SettleMs = 500;
         const int FadeMs = 800, FadeStepMs = 40;
-        const int ClipShownMs = 1000;
         const int SceneMs = 700;       // for the DAC to report a scene it was told to recall
         const int SceneQuietMs = 150;  // once it has started to, the scene is in when nothing came for this long
         const int ResetStartMs = 1800, ResetLookMs = 300, ResetMostMs = 12000;   // for the DAC to begin with a reset, and to be done
@@ -23,7 +22,7 @@ namespace DacEqSwitcher
 
         readonly DacConnection connection;
         readonly DacState said = new DacState();
-        readonly Later settle, fadeStep, clipEnd, resetStep;
+        readonly Later settle, fadeStep, resetStep;
         double? fadeTo;
         double fadeFrom;
         int fadeStart;
@@ -49,10 +48,8 @@ namespace DacEqSwitcher
         /// Something changed. True if it was the DAC (its knob, remote or menu) and not this app.
         public event Action<bool> Changed;
 
-        /// The sound is clipping, or was within the last second. Null if the DAC doesn't tell. Only known while the window is open.
-        public bool? Clipping => State["meters"] == 1 ? clipping : (bool?)null;
-        public event Action ClippingChanged;
-        bool clipping;
+        /// How loud the sound is, many times a second. Only while the window is open, and if the DAC tells (meters).
+        public event Action<Levels> LevelsRead;
 
         public DacControl(DacConnection.Opener open, SynchronizationContext main)
         {
@@ -60,10 +57,9 @@ namespace DacEqSwitcher
             connection.Connected += OnConnected;
             connection.Disconnected += OnDisconnected;
             connection.Received += OnReceived;
-            connection.Clipped += () => ShowClipping(true);
+            connection.LevelsRead += levels => LevelsRead?.Invoke(levels);
             settle = new Later(Settle);
             fadeStep = new Later(FadeStep);
-            clipEnd = new Later(() => ShowClipping(false));
             resetStep = new Later(ResetStep);
         }
 
@@ -76,14 +72,6 @@ namespace DacEqSwitcher
                 connection.WindowOpen = value;
                 if (!value && Connected) connection.Send("watch", Model.Unwatch());
             }
-        }
-
-        void ShowClipping(bool on)
-        {
-            if (on) clipEnd.Start(ClipShownMs);
-            if (clipping == on) return;
-            clipping = on;
-            ClippingChanged?.Invoke();
         }
 
         public bool Paused
@@ -316,7 +304,6 @@ namespace DacEqSwitcher
         {
             settle.Dispose();
             fadeStep.Dispose();
-            clipEnd.Dispose();
             resetStep.Dispose();
             connection.Dispose();
         }

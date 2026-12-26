@@ -357,7 +357,7 @@ namespace DacEqSwitcher.Tests
             }
         }
 
-        /// From firmware 16.19 on the DAC mutes its microphone itself, and reports clipping.
+        /// From firmware 16.19 on the DAC mutes its microphone itself, and reports how loud the sound is.
         static void NewFirmware(Loop loop)
         {
             using (var t = new TestApp(loop, false))
@@ -384,16 +384,15 @@ namespace DacEqSwitcher.Tests
                 t.App.RunRules();
                 Check.That(loop.Until(() => t.Sim.MicMuted == 0 && t.Sim.MicVolume == 40), "until it ends");
 
-                Check.Same(false, t.App.Dac.Clipping, "clipping is known");
+                Levels levels = null;
+                t.App.Dac.LevelsRead += l => levels = l;
                 Check.Same(0u, t.Sim.MetersOn, "but not asked for in the background");
                 t.App.Dac.WindowOpen = true;
                 Check.That(loop.Until(() => t.Sim.MetersOn == 1), "only while the window is open");
                 t.Sim.Play(false);
-                loop.For(200);
-                Check.Same(false, t.App.Dac.Clipping, "it plays without");
+                Check.That(loop.Until(() => levels != null) && !levels.Clips && levels.Left == 1 && Math.Abs(levels.Right - 0.8) < 0.01, "how loud each side is");
                 t.Sim.Play(true);
-                Check.That(loop.Until(() => t.App.Dac.Clipping == true), "clipping shows");
-                Check.That(loop.Until(() => t.App.Dac.Clipping == false, 2000), "for a second");
+                Check.That(loop.Until(() => levels.Clips), "and that it clips");
                 t.Sim.MicMuted = 1;
                 Check.That(loop.Until(() => t.App.MicMuted == true, 2500), "muting it on the DAC shows");
                 t.App.Dac.WindowOpen = false;
@@ -404,7 +403,7 @@ namespace DacEqSwitcher.Tests
                 t.App.Refresh();
                 t.App.Dac.WindowOpen = true;
                 loop.For(300);
-                Check.That(t.App.Dac.Clipping == null && t.App.MicMuted == false, "older firmware has neither");
+                Check.That(!t.App.Dac.State.Has("meters") && t.App.MicMuted == false, "older firmware has neither");
                 t.App.MuteMic(true);
                 Check.That(t.Audio.Muted && t.App.MicMuted == true, "there Windows mutes the microphone");
                 t.App.SetMicVolume(35);
