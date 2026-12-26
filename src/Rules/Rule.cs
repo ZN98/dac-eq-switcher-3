@@ -30,6 +30,7 @@ namespace DacEqSwitcher
         public string Name;
         public bool On = true;
         public bool Keep;      // leave the settings as they are when the rule ends
+        public bool? Notify;   // notifies whatever Settings say, or never; null: as they say
         public List<Condition> When = new List<Condition>();
         public List<RuleAction> Do = new List<RuleAction>();
 
@@ -37,7 +38,7 @@ namespace DacEqSwitcher
 
         public Obj ToJson() => new Obj
         {
-            ["name"] = Name, ["on"] = On, ["keep"] = Keep,
+            ["name"] = Name, ["on"] = On, ["keep"] = Keep, ["notify"] = Notify,
             ["when"] = When.Select(c => (object)new Obj { ["t"] = c.Type, ["op"] = c.Not ? 1 : 0, ["v"] = c.Value }).ToList(),
             ["do"] = Do.Select(a => (object)new Obj { ["t"] = a.Type, ["v"] = a.Value }).ToList(),
         };
@@ -45,7 +46,7 @@ namespace DacEqSwitcher
         /// Null if it isn't a rule this version knows.
         public static Rule FromJson(Obj o)
         {
-            var rule = new Rule { Name = o.Str("name"), On = o.Flag("on", true), Keep = o.Flag("keep") };
+            var rule = new Rule { Name = o.Str("name"), On = o.Flag("on", true), Keep = o.Flag("keep"), Notify = Notices.Own(o) };
             foreach (var c in o.Items("when").OfType<Obj>()) rule.When.Add(new Condition { Type = c.Str("t"), Not = c.Int("op") == 1, Value = Plain(c, "v") });
             foreach (var a in o.Items("do").OfType<Obj>()) rule.Do.Add(new RuleAction { Type = a.Str("t"), Value = Plain(a, "v") });
             bool known = rule.When.Count > 0 && rule.When.All(c => Array.IndexOf(Conditions, c.Type) >= 0)

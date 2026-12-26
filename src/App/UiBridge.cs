@@ -95,20 +95,18 @@ namespace DacEqSwitcher
                 ["hotkeys"] = settings.Hotkeys.Select(HotkeyState).ToList(),
                 ["apo"] = app.ApoState.ToString(),
                 ["set"] = new Obj { ["start"] = Startup.On, ["notify"] = settings.Notify, ["updates"] = settings.CheckUpdates, ["repair"] = settings.RepairApo },
-                ["tray"] = Picked(QuickMenu.All, settings.TrayMenu), ["notices"] = Picked(Notices.All, settings.NotifyAbout),
+                ["tray"] = settings.TrayMenu.Select(e => e.ToJson()).ToList(),
+                ["notices"] = Notices.All.Select(a => new Obj { ["key"] = a.Key, ["name"] = a.Value, ["on"] = settings.NotifyAbout.Contains(a.Key) }).ToList(),
                 ["rate"] = app.SampleRate,
                 ["version"] = Updater.Name(Updater.Current),
                 ["update"] = app.Updater.Available == null ? null : Updater.Name(app.Updater.Available),
             };
         }
 
-        static List<Obj> Picked(KeyValuePair<string, string>[] all, List<string> picked) =>
-            all.Select(a => new Obj { ["key"] = a.Key, ["name"] = a.Value, ["on"] = picked.Contains(a.Key) }).ToList();
-
         static Obj Choices(DacModel model)
         {
             var all = new Obj();
-            foreach (var key in new[] { "outs", "input", "filter" }) all[key] = model.Choices(key).Select(c => new List<object> { c.Key, c.Value }).ToList();
+            foreach (var key in new[] { "outs", "input", "filter", "gain", "bright" }) all[key] = model.Choices(key).Select(c => new List<object> { c.Key, c.Value }).ToList();
             return all;
         }
 
@@ -181,8 +179,8 @@ namespace DacEqSwitcher
 
                 // settings
                 case "option": SetOption(c.Str("key"), c.Flag("value")); return null;
-                case "tray": app.Pick(app.Settings.TrayMenu, c.Str("key"), c.Flag("value")); return null;
-                case "notice": app.Pick(app.Settings.NotifyAbout, c.Str("key"), c.Flag("value")); return null;
+                case "tray": app.SetTrayMenu(c.Items("items").OfType<Obj>().Select(MenuEntry.FromJson).Where(e => e != null).ToList()); return null;
+                case "notice": app.NotifyAbout(c.Str("key"), c.Flag("value")); return null;
                 case "apo.fix": return await app.FixApo();
                 case "apo.selector": app.Apo.OpenDeviceSelector(); return null;
                 case "update.check": return await app.Updater.Check() ?? (app.Updater.Available == null ? "You have the latest version" : Shown());

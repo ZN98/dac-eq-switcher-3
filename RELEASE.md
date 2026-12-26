@@ -12,8 +12,8 @@
 - DAC settings: balance for line out and headphones, and for optical. On Home and DAC settings, three buttons choose which outputs play.
 - Microphone volume is on DAC settings now. The microphone button on Home mutes it.
 - Settings: factory reset of the DAC.
-- Settings: choose what the app notifies you about: rules, hotkeys, the DAC, Equalizer APO and updates. All notifications are off until you turn them on.
-- Right-click the icon by the clock to switch the EQ, scene, output and more. Settings has a switch for each thing the menu can have.
+- Settings: choose what the app notifies you about: rules, hotkeys, Equalizer APO not working and updates. All are off until you turn them on. Each rule and hotkey can also have its own notification on or off, whatever Settings say.
+- Right-click the icon by the clock to change things without opening the window. You make that menu yourself on Settings: add items, name them, put them in order. An item can open a list, such as your EQs, or do several things at once.
 - The settings are in the order of the sound: input, output, volume, then the knob, remote and display.
 - Works with DX1 II firmware 16.19 and later, where the DAC mutes the microphone itself instead of Windows. Home then also has a level meter: it moves with the sound, left above right, and its end turns red when the sound clips.
 - While the side bar is closed it shows the sample rate.

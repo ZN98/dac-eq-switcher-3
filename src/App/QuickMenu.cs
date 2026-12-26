@@ -4,10 +4,34 @@ using System.Linq;
 
 namespace DacEqSwitcher
 {
-    /// What the menu of the tray icon can have to change things without the window. The user picks which on Settings.
+    /// An item the user put in the menu of the tray icon: its name, and what it does. If one of its actions is Choose, it opens a
+    /// list, and the rest is done together with what is picked there.
+    sealed class MenuEntry
+    {
+        public string Name;
+        public List<QuickAction> Do = new List<QuickAction>();
+
+        public Obj ToJson() => new Obj { ["name"] = Name, ["do"] = Do.Select(a => (object)a.ToJson()).ToList() };
+
+        /// Null if it isn't one this version knows.
+        public static MenuEntry FromJson(Obj o)
+        {
+            var actions = QuickAction.FromJson(o.Items("do"));
+            return actions == null || string.IsNullOrWhiteSpace(o.Str("name")) ? null : new MenuEntry { Name = o.Str("name"), Do = actions };
+        }
+
+        /// An EQ got another name, or null: it was deleted. An item that is called after it follows.
+        public void RenameEq(string from, string to)
+        {
+            foreach (var a in Do) a.RenameEq(from, to);
+            if (to != null && Name.EndsWith(": " + from)) Name = Name.Substring(0, Name.Length - from.Length) + to;
+        }
+    }
+
+    /// The menu of the tray icon to change things without the window. The user makes it on Settings.
     static class QuickMenu
     {
-        /// One line: a switch, or with Choices a list to pick from.
+        /// One line: something to click, or with Choices a list to pick from.
         public sealed class Item
         {
             public string Name;
@@ -16,42 +40,55 @@ namespace DacEqSwitcher
             public List<Item> Choices;
         }
 
-        /// In the order they are shown.
-        public static readonly KeyValuePair<string, string>[] All =
+        /// What is in it until the user changes that.
+        public static List<MenuEntry> AtFirst => new List<MenuEntry>
         {
-            Named("eq", "EQ profile"), Named("eqOn", "EQ on"), Named("scene", "Scene"), Named("input", "Input"), Named("outs", "Output"),
-            Named("gain", "Headphone gain"), Named("filter", "PCM filter"), Named("mute", "Mute"), Named("micMute", "Mute microphone"),
-            Named("bright", "Brightness"), Named("power", "DAC power"),
+            One("EQ profile", "eq", How.Choose), One("EQ", "eqOn", How.Toggle), One("Scene", "scene", How.Choose), One("Output", "outs", How.Choose),
         };
 
-        public static readonly string[] AtFirst = { "eq", "eqOn", "scene", "outs" };
+        static MenuEntry One(string name, string type, How how) => new MenuEntry { Name = name, Do = { new QuickAction { Type = type, How = how, Value = 1.0 } } };
 
-        static KeyValuePair<string, string> Named(string type, string name) => new KeyValuePair<string, string>(type, name);
+        /// The items as they are now.
+        public static List<Item> Now(App app) => app.Settings.TrayMenu.Select(e => Build(app, e)).ToList();
 
-        /// The ones the user picked, as they are now.
-        public static List<Item> Now(App app) => All.Where(a => app.Settings.TrayMenu.Contains(a.Key)).Select(a => Build(app, a.Key, a.Value)).ToList();
-
-        /// How something is now, in words. Null if the menu can't have it.
-        public static string Describe(App app, string type)
+        static Item Build(App app, MenuEntry entry)
         {
-            string name = All.FirstOrDefault(a => a.Key == type).Value;
-            if (name == null) return null;
-            if (type == "eqOn") return app.Settings.EqOn ? "EQ on" : "EQ off";
-            var item = Build(app, type, name);
-            return item.Choices == null ? name + ": " + (item.On ? "on" : "off") : item.Choices.Where(c => c.On).Select(c => name + ": " + c.Name).FirstOrDefault();
+            var list = entry.Do.FirstOrDefault(a => a.How == How.Choose);
+            if (list == null)
+                return new Item { Name = entry.Name, Enabled = entry.Do.Any(a => Works(app, a.Type)), On = entry.Do.All(a => IsOn(app, a)), Act = () => Run(app, entry.Do) };
+            var item = new Item { Name = entry.Name, Enabled = Works(app, list.Type), Choices = new List<Item>() };
+            if (!item.Enabled) return item;
+            object now = app.Get(list.Type);
+            foreach (var c in Choices(app, list.Type).Where(c => list.Among == null || list.Among.Contains(c.Key)))
+            {
+                var picked = entry.Do.Where(a => a != list).Concat(new[] { new QuickAction { Type = list.Type, How = How.Set, Value = c.Key } });
+                item.Choices.Add(new Item { Name = c.Value, Enabled = true, On = c.Key.Equals(now), Act = () => Run(app, picked) });
+            }
+            return item;
         }
 
-        static Item Build(App app, string type, string name)
+        static void Run(App app, IEnumerable<QuickAction> actions)
         {
-            var item = new Item { Name = name, Enabled = Works(app, type) };
-            var now = item.Enabled ? app.Get(type) : null;
-            if (type == "eqOn" || type == "mute" || type == "micMute" || type == "power")
-            {
-                item.On = 1.0.Equals(now);
-                item.Act = () => app.Change(type, item.On ? 0.0 : 1.0);
-            }
-            else item.Choices = item.Enabled ? Choices(app, type).Select(c => new Item { Name = c.Value, Enabled = true, On = c.Key.Equals(now), Act = () => app.Change(type, c.Key) }).ToList() : new List<Item>();
-            return item;
+            foreach (var a in actions.OrderBy(a => ChangeOrder.Of(a.Type)).ToList()) a.Run(app);
+        }
+
+        static bool IsOn(App app, QuickAction a) =>
+            Works(app, a.Type) && (a.How == How.Toggle && 1.0.Equals(app.Get(a.Type)) || a.How == How.Set && a.Value.Equals(app.Get(a.Type)));
+
+        static readonly Dictionary<string, string> names = new Dictionary<string, string>
+        {
+            { "eq", "EQ profile" }, { "eqOn", "EQ" }, { "scene", "Scene" }, { "input", "Input" }, { "outs", "Output" }, { "gain", "Headphone gain" },
+            { "filter", "PCM filter" }, { "mute", "Mute" }, { "micMute", "Microphone mute" }, { "bright", "Brightness" }, { "power", "DAC power" },
+        };
+
+        /// How something is now, in words. Null if there are none for it.
+        public static string Describe(App app, string type)
+        {
+            if (!names.TryGetValue(type, out string name) || !Works(app, type)) return null;
+            object now = app.Get(type);
+            if (type == "eqOn" || type == "mute" || type == "micMute" || type == "power") return name + ": " + (1.0.Equals(now) ? "on" : "off");
+            string value = Choices(app, type).FirstOrDefault(c => c.Key.Equals(now)).Value;
+            return value == null ? null : name + ": " + value;
         }
 
         static IEnumerable<KeyValuePair<object, string>> Choices(App app, string type)
@@ -67,7 +104,8 @@ namespace DacEqSwitcher
         {
             if (type == "eq" || type == "eqOn") return true;
             if (!app.Dac.Known) return false;
-            if (type == "micMute") { app.Get(type); return app.MicMuted != null; }
+            if (type == "micMute") { app.Get(type); return app.MicMuted != null; }   // Get looks first
+            if (app.Get(type) == null) return false;
             return type != "gain" || app.Dac.Model.Kind != "dx1" || ((int)app.Dac.State["mask"] & 2) != 0;
         }
     }

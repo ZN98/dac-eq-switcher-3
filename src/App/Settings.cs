@@ -21,7 +21,7 @@ namespace DacEqSwitcher
         public bool Notify;                   // whether it notifies at all,
         public List<string> NotifyAbout = new List<string>();   // and about what
         public bool RepairApo = true;         // put Equalizer APO back when Windows removes it
-        public List<string> TrayMenu = QuickMenu.AtFirst.ToList();   // what its menu has to change things with
+        public List<MenuEntry> TrayMenu = QuickMenu.AtFirst;
         public string ApoSetup;               // how it was set up on the DAC
         public string Model;                  // the DAC seen last
         public string Firmware;
@@ -44,7 +44,7 @@ namespace DacEqSwitcher
                 s.Notify = o.Flag("notifications");
                 s.NotifyAbout = o.Items("notifyAbout").OfType<string>().ToList();
                 s.RepairApo = o.Flag("repairApo", true);
-                if (o.ContainsKey("trayMenu")) s.TrayMenu = o.Items("trayMenu").OfType<string>().ToList();
+                if (o.ContainsKey("trayMenu")) s.TrayMenu = o.Items("trayMenu").OfType<Obj>().Select(MenuEntry.FromJson).Where(e => e != null).ToList();
                 s.ApoSetup = o.Str("apoSetup");
                 s.Model = o.Str("model");
                 s.Firmware = o.Str("firmware");
@@ -67,7 +67,7 @@ namespace DacEqSwitcher
                     ["rules"] = Rules.Select(r => (object)r.ToJson()).ToList(),
                     ["hotkeys"] = Hotkeys.Select(h => (object)h.ToJson()).ToList(),
                     ["defaultEq"] = DefaultEq, ["eqOn"] = EqOn, ["checkUpdates"] = CheckUpdates, ["notifications"] = Notify, ["notifyAbout"] = NotifyAbout.Cast<object>().ToList(), ["repairApo"] = RepairApo,
-                    ["trayMenu"] = TrayMenu.Cast<object>().ToList(), ["apoSetup"] = ApoSetup, ["model"] = Model, ["firmware"] = Firmware, ["toldVersion"] = ToldVersion,
+                    ["trayMenu"] = TrayMenu.Select(e => (object)e.ToJson()).ToList(), ["apoSetup"] = ApoSetup, ["model"] = Model, ["firmware"] = Firmware, ["toldVersion"] = ToldVersion,
                 }));
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Write("Settings couldn't be saved: " + ex.Message); }

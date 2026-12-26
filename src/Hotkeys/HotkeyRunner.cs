@@ -4,14 +4,6 @@ using System.Linq;
 
 namespace DacEqSwitcher
 {
-    /// What hotkeys look at and change. A change counts as made by hand.
-    interface IHotkeyTarget
-    {
-        object Get(string type);              // null if there is no such setting now
-        void Change(string type, object value);
-        List<object> Among(string type);      // what there is to go through, for a key without a list of its own
-    }
-
     /// Runs the hotkeys. Everything a key does happens once when it is pressed; volume steps go on while it is held,
     /// and what only lasts while it is held is undone when it is let go.
     sealed class HotkeyRunner : IDisposable
@@ -24,7 +16,7 @@ namespace DacEqSwitcher
             public object Was, Became, Output;
         }
 
-        readonly IHotkeyTarget target;
+        readonly IActionTarget target;
         readonly IKeyboard keyboard;
         readonly Later release;
         readonly Stack<Held> held = new Stack<Held>();
@@ -33,7 +25,7 @@ namespace DacEqSwitcher
         Hotkey down;                // only known for keys that repeat or hold something
         bool recording;
 
-        public HotkeyRunner(IHotkeyTarget target, IKeyboard keyboard)
+        public HotkeyRunner(IActionTarget target, IKeyboard keyboard)
         {
             this.target = target;
             this.keyboard = keyboard;
@@ -104,39 +96,11 @@ namespace DacEqSwitcher
             release.Start(ReleaseMs);
         }
 
-        void Run(HotkeyAction a)
+        void Run(QuickAction a)
         {
-            object now = target.Get(a.Type);
-            if (now == null) return;
-            switch (a.How)
-            {
-                case How.Set: target.Change(a.Type, a.Value); break;
-                case How.Toggle: target.Change(a.Type, now.Equals(0.0) ? 1.0 : 0.0); break;
-                case How.Next: Move(a, now, 1); break;
-                case How.Previous: Move(a, now, -1); break;
-                case How.Up: target.Change(a.Type, Moved(a.Type, (double)now, (double)a.Value)); break;
-                case How.Down: target.Change(a.Type, Moved(a.Type, (double)now, -(double)a.Value)); break;
-                case How.Hold:
-                    target.Change(a.Type, a.Value);
-                    held.Push(new Held { Type = a.Type, Was = now, Became = target.Get(a.Type), Output = target.Get("outs") });
-                    break;
-            }
-        }
-
-        /// The DAC doesn't have every half dB, but a step always goes somewhere.
-        static double Moved(string type, double from, double by)
-        {
-            double to = DacControl.Nearest(type, from + by);
-            return to == from ? DacControl.Nearest(type, from + Math.Sign(by)) : to;
-        }
-
-        /// The next one in the list, and after the last the first again.
-        void Move(HotkeyAction a, object now, int by)
-        {
-            var list = a.Among ?? target.Among(a.Type);
-            if (list.Count == 0) return;
-            int at = list.IndexOf(now);
-            target.Change(a.Type, list[at < 0 ? (by > 0 ? 0 : list.Count - 1) : (at + by + list.Count) % list.Count]);
+            object before = target.Get(a.Type);
+            a.Run(target);
+            if (a.How == How.Hold && before != null) held.Push(new Held { Type = a.Type, Was = before, Became = target.Get(a.Type), Output = target.Get("outs") });
         }
 
         void LookForRelease()

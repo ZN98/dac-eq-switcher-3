@@ -1,7 +1,7 @@
 /* What rules and hotkeys can change. Each setting is listed once: its name, its kind and its choices. The kind decides
    how it is chosen and put in words. An action is { t: setting, v: value }; a hotkey's also has how, and among which values. */
 
-import { esc, icon, iconButton } from './dom.js';
+import { $$, esc, icon, iconButton, menu } from './dom.js';
 import { DX1_OPTIONS, MOST_BALANCE, NO_EQ, S, balanceName, filters, inputs, isDx1, outputKey, outputs } from './state.js';
 import { snap } from './volume.js';
 
@@ -93,6 +93,7 @@ const SET_ONCE = ['bal', 'optBal', 'optMode', 'standby', 'k1', 'k2', 'remote', '
    advanced: what is usually set once and left alone. */
 const FOR = {
   hotkeys: { without: ['cap'], advanced: [...SET_ONCE, 'off'] },
+  tray: { without: ['cap'], advanced: [...SET_ONCE, 'off'] },
   rules: { without: ['scene', 'eqOn'], advanced: [...SET_ONCE, 'show', 'home'] },
 };
 
@@ -111,7 +112,7 @@ function spread(groups) {
   return columns;
 }
 
-/** The menu for 'rules' or 'hotkeys', as columns for addMenu: the usual settings and the advanced ones. */
+/** The menu for 'rules', 'hotkeys' or 'tray' (the menu of the tray icon), as columns for addMenu: the usual settings and the advanced ones. */
 export function actionMenu(where) {
   const { without, advanced } = FOR[where];
   const rest = isDx1() ? [] : dx5Rest();
@@ -169,6 +170,8 @@ export function describe(action) {
       if (!some) return `${name}: ${how}`;
       return `${name}: ${how} of ` + (among.length > 3 ? among.length : among.map((a) => valueName(t, a)).join(', '));
     }
+    case 'choose':
+      return `${name}: choose from a list`;
     case 'up':
     case 'down': {
       const [, , words] = HOWS[kind].find(([h]) => h === how);
@@ -189,6 +192,12 @@ export const group = (label, names, isOn, extra = '') =>
 /** unit is shown behind it. */
 export const number = (label, v, { min, max, step, unit }) =>
   `<input type="number" data-part="v" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${v}">${unit.trim()}`;
+
+/* Whether a rule or hotkey notifies: as Settings says (null), or whatever that says always or never. */
+const NOTIFY = [null, true, false];
+export const notifyControl = (value) =>
+  `<label class="opt">Notification<select data-notify>${['As in Settings', 'On', 'Off'].map((name, i) => `<option value="${i}"${NOTIFY[i] === (value ?? null) ? ' selected' : ''}>${name}</option>`).join('')}</select></label>`;
+export const readNotify = (raw) => NOTIFY[raw];
 
 /** One condition or action in an editor. */
 export const part = (label, controls, bad) =>
@@ -220,7 +229,7 @@ export function readValue({ t }, raw) {
 
 /* Next and previous can go through what the DAC's own knob does: "Options to cycle through" on DAC settings. */
 const CYCLED = ['scene', 'outs', 'filter'];
-const followsDac = ({ t, among }) => among === null && t !== 'eq';
+const followsDac = ({ t, how, among }) => among === null && t !== 'eq' && how !== 'choose';
 
 /** What the DAC steps through for a setting. */
 function cycled(t) {
@@ -240,7 +249,7 @@ const numberHows = (by, up = 'Increase by', down = 'Decrease by') => [
   ['hold', null, 'While held'],
 ];
 
-/* How a key can change each kind of setting: [how, value if that is fixed, words]. */
+/* How a hotkey or an item of the tray menu can change each kind of setting: [how, value if that is fixed, words]. */
 const HOWS = {
   switch: [
     ['toggle', 1, 'Toggle'],
@@ -259,37 +268,45 @@ const HOWS = {
   percent: numberHows(5),
   balance: numberHows(1, 'Move right by', 'Move left by'),
 };
-// no scene to go back to when the key is let go
-const hows = (t) => HOWS[setting(t).kind].filter(([how]) => !(t === 'scene' && how === 'hold'));
+const CHOOSE = ['choose', null, 'Choose from a list'];
+
+/** The ways there are. where: 'hotkeys' or 'tray'. chooses: another action of the same item opens a list already. */
+function hows(t, where, chooses) {
+  const all = HOWS[setting(t).kind];
+  // no scene to go back to when the key is let go
+  if (where === 'hotkeys') return all.filter(([how]) => !(t === 'scene' && how === 'hold'));
+  const lists = !chooses && (t === 'eq' || t === 'scene' || t in S.dac.choices);
+  return [...(lists ? [CHOOSE] : []), ...all.filter(([how]) => how !== 'hold')];
+}
 
 const isStep = (how) => how === 'up' || how === 'down';
-const isMove = (how) => how === 'next' || how === 'previous';
+const isMove = (how) => how === 'next' || how === 'previous' || how === 'choose'; // goes through several values
 
 /** What an action starts as when the user picks one of the ways a key can change its setting. */
-export function withHow(action, index) {
+function withHow(action, index, list) {
   const { t } = action;
-  const [how, fixed] = hows(t)[index];
+  const [how, fixed] = list[index];
   // a value that still makes sense stays
   const keeps = fixed === null && action.v != null && !isStep(action.how) && !isMove(action.how);
   const steps = isStep(how) && isStep(action.how);
   const next = { t, how, v: steps || keeps ? action.v : (fixed ?? startValue(t)) };
-  // null goes through every EQ, also ones that are made later
-  if (isMove(how))
-    next.among = isMove(action.how)
-      ? action.among
-      : t === 'eq'
+  if (isMove(how)) {
+    // null: every one, also EQs that are made later; for next and previous of anything else, what the DAC goes through
+    const every =
+      t === 'eq' || how === 'choose'
         ? null
         : setting(t)
             .options()
             .map(([value]) => value);
+    const alike = isMove(action.how) && (how === 'choose') === (action.how === 'choose');
+    next.among = alike ? action.among : (action.among ?? every);
+  }
   return next;
 }
-export const newHotkeyAction = (t) => withHow({ t }, 0);
 
-export function hotkeyControls(action) {
+function howControls(action, list) {
   const { t, how, v } = action;
   const { name, kind } = setting(t);
-  const list = hows(t);
   const chosen = list.findIndex(([h, fixed]) => h === how && (kind !== 'switch' || how === 'toggle' || fixed === v));
   const way = select('how', `How ${name} changes`, numbered(list.map(([, , words]) => words)), chosen);
   if (kind === 'switch') return way;
@@ -298,7 +315,7 @@ export function hotkeyControls(action) {
   return `${way}<button type="button" class="btn among" aria-haspopup="menu">${amongLabel(action)}${icon('down')}</button>`;
 }
 
-export function amongLabel(action) {
+function amongLabel(action) {
   const { t, among } = action;
   if (followsDac(action)) return 'Same as DAC';
   const all = setting(t).options().length;
@@ -309,12 +326,13 @@ export function amongLabel(action) {
  * The menu for the values a key goes through. At least two stay ticked. Some can follow the DAC instead; the ticks then
  * show what it goes through now. changed: called after every change; again: opens the menu anew.
  */
-export function amongMenu(action, changed, again) {
+function amongMenu(action, changed, again) {
   const { t } = action;
   const options = setting(t).options();
   const values = options.map(([value]) => value);
   const follows = followsDac(action);
-  const every = t === 'eq' ? S.eqs : follows ? cycled(t) : values;
+  const chooses = action.how === 'choose';
+  const every = chooses ? values : t === 'eq' ? S.eqs : follows ? cycled(t) : values;
   const ticks = options.map(([value, name]) => ({
     label: name,
     checked: (action.among ?? every).includes(value),
@@ -324,12 +342,13 @@ export function amongMenu(action, changed, again) {
       const on = !now.includes(value);
       if (!on && now.length < 3) return true;
       const next = values.filter((other) => (other === value ? on : now.includes(other)));
-      action.among = t === 'eq' && next.length === every.length && !next.includes(NO_EQ) ? null : next;
+      const all = chooses || (t === 'eq' && !next.includes(NO_EQ));
+      action.among = all && next.length === every.length ? null : next;
       changed();
       return on;
     },
   }));
-  if (!isDx1() || !CYCLED.includes(t)) return ticks;
+  if (chooses || !isDx1() || !CYCLED.includes(t)) return ticks;
   const follow = {
     label: 'Same as "Options to cycle through"',
     checked: follows,
@@ -343,7 +362,7 @@ export function amongMenu(action, changed, again) {
   return [[{ items: [follow] }, { items: ticks }]];
 }
 
-export function readStep({ t }, raw) {
+function readStep({ t }, raw) {
   const { min, max, step } = STEPS[setting(t).kind];
   return Math.max(min, Math.min(max, Math.round((+raw || 1) / step) * step));
 }
@@ -360,3 +379,60 @@ export const addMenu = (columns, used, nameOf, add) =>
         })),
     )
     .filter((column) => column.length);
+
+/**
+ * The list of actions in the editor of a hotkey or an item of the tray menu (where). actions is changed in place.
+ * html: the list; click and change: what happened in it, false if it wasn't for this. refresh shows the editor anew.
+ */
+export function actionEditor(where, actions, dialog, refresh) {
+  const waysOf = (action) =>
+    hows(
+      action.t,
+      where,
+      actions.some((other) => other !== action && other.how === 'choose'),
+    );
+  const at = (element) => $$('[data-list=do] .part', dialog).indexOf(element.closest('.part'));
+
+  function add(button) {
+    const { usual, advanced } = actionMenu(where);
+    const used = actions.map((a) => a.t);
+    const added = (t) => {
+      const action = { t };
+      actions.push(withHow(action, 0, waysOf(action)));
+      refresh();
+    };
+    menu(button, addMenu(usual, used, menuName, added), undefined, addMenu(advanced, used, menuName, added));
+  }
+
+  // the ticks change only the button's own words
+  function chooseAmong(button, action) {
+    const showLabel = () => (button.firstChild.textContent = amongLabel(action));
+    menu(
+      button,
+      amongMenu(action, showLabel, () => chooseAmong(button, action)),
+    );
+  }
+
+  return {
+    html: () =>
+      actions.map((a) => part(setting(a.t).name, howControls(a, waysOf(a)))).join('') +
+      '<button class="btn" data-add aria-haspopup="menu">Add action</button>',
+    click(button) {
+      if (button.matches('[data-add]')) return add(button);
+      const place = at(button);
+      if (place < 0) return false;
+      if (button.matches('.among')) return chooseAmong(button, actions[place]);
+      if (button.matches('.ic')) actions.splice(place, 1);
+      else actions[place].v = readValue(actions[place], button.dataset.v);
+      refresh();
+    },
+    change(target) {
+      const place = at(target);
+      if (place < 0) return false;
+      const action = actions[place];
+      if (target.dataset.part === 'how') actions[place] = withHow(action, +target.value, waysOf(action));
+      else action.v = isStep(action.how) ? readStep(action, target.value) : readValue(action, target.value);
+      refresh();
+    },
+  };
+}

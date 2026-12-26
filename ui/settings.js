@@ -4,6 +4,7 @@ import { row, show, toggle, watch } from './controls.js';
 import { $, choose, fill, note } from './dom.js';
 import { call, send } from './host.js';
 import { S } from './state.js';
+import { setUpTray, trayHtml } from './tray.js';
 
 /* What is wrong with Equalizer APO: beside the pages, in Settings, and the button that solves it. */
 const APO = {
@@ -18,14 +19,11 @@ const page = $('#p-set');
 const button = (act, label, off) => `<button class="btn" data-act="${act}"${off ? ' disabled' : ''}>${label}</button>`;
 const card = (title, rows) => `<section class="card"><div class="head"><h2>${title}</h2></div>${rows}</section>`;
 
-/* A list the user picks from: a switch for each. Their values, by the same names. */
-const picks = (list, all) => all.map(({ key, name }) => toggle(`${list}.${key}`, name)).join('');
-const picked = (list, all) => Object.fromEntries(all.map(({ key, on }) => [`${list}.${key}`, on]));
-
 export function setUp() {
+  setUpTray(page);
   watch(page, (key, value) => {
-    const [list, item] = key.split('.');
-    send(item ? list : 'option', { key: item ?? key, value: !!value });
+    const [, kind] = key.split('notice.');
+    send(kind ? 'notice' : 'option', { key: kind ?? key, value: !!value });
   });
   page.addEventListener('click', async ({ target }) => {
     const act = target.dataset.act;
@@ -59,6 +57,7 @@ export function renderStatus() {
 }
 
 export function render() {
+  if (page.querySelector('.drag')) return;
   const wrong = APO[S.apo];
   const version = S.update
     ? row(`Version ${S.update} is available`, button('update.install', 'Install'))
@@ -80,11 +79,14 @@ export function render() {
           row('Device Selector', button('apo.selector', 'Open')) +
           toggle('repair', 'Restore if Windows removes it'),
       ) +
-      card('Notifications', toggle('notify', 'Allow notifications') + picks('notice', S.notices)) +
+      card(
+        'Notifications',
+        toggle('notify', 'Allow notifications') + S.notices.map(({ key, name }) => toggle('notice.' + key, name)).join(''),
+      ) +
       '</div><div class="col">' +
-      card('Right-click menu', picks('tray', S.tray)) +
+      trayHtml() +
       '</div>',
   );
-  const notices = picked('notice', S.notices);
-  show(page, { ...S.set, ...notices, ...picked('tray', S.tray) }, S.set.notify ? [] : Object.keys(notices));
+  const notices = Object.fromEntries(S.notices.map(({ key, on }) => ['notice.' + key, on]));
+  show(page, { ...S.set, ...notices }, S.set.notify ? [] : Object.keys(notices));
 }

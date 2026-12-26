@@ -6,17 +6,19 @@ import {
   describe,
   group,
   menuName,
+  notifyControl,
   number,
   numbered,
   optionControl,
   part,
+  readNotify,
   readValue,
   select,
   setting,
   startValue,
   valueControl,
 } from './actions.js';
-import { $, $$, askName, confirm, esc, fill, icon, menu, pointer, unused } from './dom.js';
+import { $, $$, askName, confirm, esc, fill, icon, menu, pointer, sortable, unused } from './dom.js';
 import { call, send } from './host.js';
 import { NO_EQ, S, outputKey } from './state.js';
 
@@ -137,47 +139,13 @@ export function render() {
   $('#defaultLive').textContent = S.heldEq ? '' : 'Active';
 }
 
-/** Moves a rule along with the mouse, and stores the new order when it is let go. */
-function drag(rule) {
-  rule.classList.add('drag');
-  const over = (e) => {
-    const other = [...list.children].find(
-      (r) => r !== rule && e.clientY > r.getBoundingClientRect().top && e.clientY < r.getBoundingClientRect().bottom,
-    );
-    if (!other) return;
-    const { top, height } = other.getBoundingClientRect();
-    const down = rule.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING;
-    if (down && e.clientY > top + height / 2) other.after(rule);
-    if (!down && e.clientY < top + height / 2) other.before(rule);
-  };
-  const stop = () => {
-    removeEventListener('pointermove', over);
-    rule.classList.remove('drag');
-    list.filled = null; // the page moved it itself
-    change([...list.children].map((r) => S.rules[r.dataset.i]));
-  };
-  addEventListener('pointermove', over);
-  addEventListener('pointerup', stop, { once: true });
-}
-
 export function setUp() {
   const which = (e) => +e.target.closest('.rule')?.dataset.i;
   list.onclick = (e) => {
     if (e.target.closest('.open')) edit(which(e));
     else if (e.target.closest('.sw')) change(S.rules.map((rule, k) => (k === which(e) ? { ...rule, on: e.target.checked } : rule)));
   };
-  list.onpointerdown = (e) => {
-    if (!e.target.closest('.grip') || e.button) return;
-    e.preventDefault();
-    drag(e.target.closest('.rule'));
-  };
-  list.onkeydown = (e) => {
-    const to = which(e) + { ArrowUp: -1, ArrowDown: 1 }[e.key];
-    if (!e.target.closest('.grip') || !S.rules[to]) return;
-    e.preventDefault();
-    move(which(e), to);
-    list.children[to].querySelector('.grip').focus();
-  };
+  sortable(list, '.rule', (order) => change(order.map((k) => S.rules[k])));
   list.oncontextmenu = (e) => {
     e.preventDefault();
     const i = which(e);
@@ -317,7 +285,7 @@ function edit(i) {
       '<button class="btn" data-add aria-haspopup="menu">Add condition</button></section><section data-list="do"><h2>Do this</h2>' +
       rule.do.map((a, k) => part(setting(a.t).name, valueControl(a), wrong.d.has(k))).join('') +
       '<button class="btn" data-add aria-haspopup="menu">Add action</button>' +
-      `<label class="opt">Restore previous settings when the rule ends<input type="checkbox" class="sw" data-restore${rule.keep ? '' : ' checked'}></label></section></div>` +
+      `<div class="after">${notifyControl(rule.notify)}<label class="opt">Restore previous settings when the rule ends<input type="checkbox" class="sw" data-restore${rule.keep ? '' : ' checked'}></label></div></section></div>` +
       `<div class="foot row">${isNew ? '' : '<button class="btn" data-delete>Delete</button>'}<span class="push problem" role="status"></span>` +
       `<button class="btn main">Save</button><button class="btn" data-cancel>Cancel</button></div>`;
     $$('section', dialog).forEach((section, k) => (section.scrollTop = scrolled[k] ?? 0));
@@ -367,6 +335,7 @@ function edit(i) {
 
   dialog.onchange = ({ target }) => {
     if (target.matches('.title input')) return void (rule.name = rule.name.trim());
+    if (target.matches('[data-notify]')) return void (rule.notify = readNotify(target.value));
     if (target.matches('[data-restore]')) return void (rule.keep = !target.checked);
     const { side, at } = partOf(target);
     const chosen = rule[side][at];

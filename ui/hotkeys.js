@@ -1,21 +1,7 @@
 /* Hotkeys: when a key is pressed, do these things. The app runs them; this is the list and the editor. */
 
-import {
-  actionMenu,
-  addMenu,
-  amongLabel,
-  amongMenu,
-  describe,
-  hotkeyControls,
-  menuName,
-  newHotkeyAction,
-  part,
-  readStep,
-  readValue,
-  setting,
-  withHow,
-} from './actions.js';
-import { $, $$, confirm, esc, fill, menu, pointer } from './dom.js';
+import { actionEditor, describe, notifyControl, readNotify } from './actions.js';
+import { $, confirm, esc, fill, menu, pointer } from './dom.js';
 import { call, send } from './host.js';
 import { S } from './state.js';
 
@@ -100,6 +86,7 @@ function edit(i) {
   let keysProblem = null;
   let stop = null; // while keys are being chosen
 
+  const editor = actionEditor('hotkeys', hotkey.do, dialog, () => refresh());
   const save = (hotkeys) => {
     change(hotkeys);
     dialog.close();
@@ -133,38 +120,16 @@ function edit(i) {
     showState();
   }
 
-  function addAction(button) {
-    const { usual, advanced } = actionMenu('hotkeys');
-    const used = hotkey.do.map((a) => a.t);
-    const add = (t) => {
-      hotkey.do.push(newHotkeyAction(t));
-      refresh();
-    };
-    menu(button, addMenu(usual, used, menuName, add), undefined, addMenu(advanced, used, menuName, add));
-  }
-
-  // the ticks change only the button's own words
-  function chooseAmong(button, action) {
-    const showLabel = () => (button.firstChild.textContent = amongLabel(action));
-    menu(
-      button,
-      amongMenu(action, showLabel, () => chooseAmong(button, action)),
-    );
-  }
-
   function refresh() {
     const scrolled = $('[data-list=do]', dialog)?.scrollTop ?? 0;
     dialog.innerHTML =
       `<h2 class="title">${isNew ? 'New hotkey' : 'Hotkey'}</h2><div class="sides"><section><h2>When pressed</h2><button id="keys"></button></section>` +
-      `<section data-list="do"><h2>Do this</h2>${hotkey.do.map((a) => part(setting(a.t).name, hotkeyControls(a))).join('')}` +
-      '<button class="btn" data-add aria-haspopup="menu">Add action</button>' +
+      `<section data-list="do"><h2>Do this</h2>${editor.html()}<div class="after">${notifyControl(hotkey.notify)}</div>` +
       `</section></div><div class="foot row">${isNew ? '' : '<button class="btn" data-delete>Delete</button>'}<span class="push"></span>` +
       '<button class="btn main">Save</button><button class="btn" data-cancel>Cancel</button></div>';
     $('[data-list=do]', dialog).scrollTop = scrolled;
     showState();
   }
-
-  const placeOf = (element) => $$('.part', dialog).indexOf(element.closest('.part'));
 
   dialog.onclick = async ({ target }) => {
     const button = target.closest('button');
@@ -173,24 +138,13 @@ function edit(i) {
     if (button.matches('[data-cancel]')) return dialog.close();
     if (button.matches('.main')) return save(isNew ? [...S.hotkeys, hotkey] : S.hotkeys.with(i, hotkey));
     if (button.matches('[data-delete]')) return (await remove(i)) && dialog.close();
-    if (button.matches('[data-add]')) return addAction(button);
-    const at = placeOf(button);
-    const action = hotkey.do[at];
-    if (button.matches('.among')) return chooseAmong(button, action);
-    if (button.matches('.ic')) hotkey.do.splice(at, 1);
-    else action.v = readValue(action, button.dataset.v);
-    refresh();
+    editor.click(button);
   };
 
   dialog.onchange = ({ target }) => {
-    const at = placeOf(target);
-    const action = hotkey.do[at];
-    if (target.dataset.part === 'how') hotkey.do[at] = withHow(action, +target.value);
-    else if (action.how === 'up' || action.how === 'down') action.v = readStep(action, target.value);
-    else action.v = readValue(action, target.value);
-    refresh();
+    if (target.matches('[data-notify]')) hotkey.notify = readNotify(target.value);
+    else editor.change(target);
   };
-
   dialog.onclose = () => stop?.();
   refresh();
   dialog.autofocus = true;

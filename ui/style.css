@@ -1471,6 +1471,42 @@ kbd {
   padding-left: 16px;
 }
 
+/* An item of the tray icon's menu */
+#tray {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#tray .btn {
+  width: 104px;
+  padding: 0;
+}
+
+#tray .list {
+  flex: 1;
+  margin: 8px -8px 10px 0;
+  padding-right: 8px;
+}
+
+.entry {
+  grid-template-columns: 26px auto minmax(0, 1fr);
+  min-height: 44px;
+  margin-bottom: 6px;
+}
+
+.entry b {
+  font-weight: 600;
+}
+
+.entry span {
+  overflow: hidden;
+  font-size: 13px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .otherwise {
   flex: none;
   margin-top: auto;
@@ -1755,7 +1791,19 @@ dialog:has(.wide) {
   width: 1080px;
 }
 
-#ruleDialog .title input {
+#trayDialog {
+  width: 760px;
+}
+
+#trayDialog .sides {
+  grid-template-columns: 1fr;
+}
+
+#trayDialog section {
+  height: 420px;
+}
+
+:is(#ruleDialog, #trayDialog) .title input {
   width: 340px;
   margin: 0;
   font-weight: 600;
@@ -1903,14 +1951,18 @@ dialog:has(.wide) {
   grid-auto-flow: column;
 }
 
-.sides label.opt {
+/* Below the actions, always in view */
+.sides .after {
   position: sticky;
   bottom: -20px;
-  height: auto;
   margin: auto 0 -20px;
-  padding: 14px 0 20px;
+  padding-bottom: 8px;
   border-top: 1px solid var(--line);
   background: var(--card);
+}
+
+.after select {
+  width: 160px;
 }
 
 /* A hotkey */
@@ -1918,7 +1970,7 @@ dialog:has(.wide) {
   grid-template-columns: 360px 1fr;
 }
 
-#hotkeyDialog [data-list='do'] .part > div {
+:is(#hotkeyDialog, #trayDialog) [data-list='do'] .part > div {
   width: 440px;
 }
 

@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 namespace DacEqSwitcher
 {
     /// Brings everything together: the DAC, the EQs, Equalizer APO and the rules. Everything here runs on the main thread.
-    sealed class App : IRuleTarget, IHotkeyTarget, IDisposable
+    sealed class App : IRuleTarget, IActionTarget, IDisposable
     {
         public static string DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DAC EQ Switcher 3");
         public static string ExePath => Assembly.GetEntryAssembly().Location;
@@ -98,7 +98,7 @@ namespace DacEqSwitcher
             around.Changed += RunRules;
             around.Watch(Settings.Rules);
             Hotkeys = new HotkeyRunner(this, keyboard);
-            Hotkeys.Used += h => Notify(Notices.Hotkeys, () => "Hotkey: " + string.Join(" + ", Keys.Names(h.Modifiers, h.Key)), () => Notices.Describe(this, h));
+            Hotkeys.Used += NotifyHotkey;
         }
 
         public void Start()
@@ -109,23 +109,29 @@ namespace DacEqSwitcher
             if (Settings.CheckUpdates) updateCheck.Start(FirstUpdateCheckMs);
         }
 
-        /// Notifies if the user wants to hear about this.
-        void Notify(string kind, Func<string> title, Func<string> text)
+        /// Whether the user wants to hear about this. own: what a rule or hotkey itself says, which counts more than Settings.
+        bool Wants(string kind, bool? own = null) => own ?? Settings.Notify && Settings.NotifyAbout.Contains(kind);
+
+        void NotifyRules(string what, List<Rule> rules)
         {
-            if (Settings.Notify && Settings.NotifyAbout.Contains(kind)) Notice?.Invoke(title(), text());
+            var names = rules.Where(r => Wants(Notices.Rules, r.Notify)).Select(r => r.Name).ToList();
+            if (names.Count > 0) Notice?.Invoke("Rule " + what + ": " + string.Join(", ", names), "EQ: " + (Settings.EqOn ? Eq : "off"));
         }
 
-        /// The first time it is found isn't news, nor is what pausing does.
-        void NotifyDac()
+        void NotifyHotkey(Hotkey h)
         {
-            if (Dac.Paused) dacWasThere = null;
-            else if (Dac.Known != dacWasThere)
-            {
-                if (dacWasThere != null) Notify(Notices.Dac, () => ModelName + (Dac.Known ? " connected" : " disconnected"), () => "EQ: " + (Settings.EqOn ? Eq : "off"));
-                if (Dac.Known || dacWasThere != null) dacWasThere = Dac.Known;
-            }
+            if (Wants(Notices.Hotkeys, h.Notify)) Notice?.Invoke("Hotkey: " + string.Join(" + ", Keys.Names(h.Modifiers, h.Key)), Notices.Describe(this, h));
         }
-        bool? dacWasThere;
+
+        /// Tells once that Equalizer APO doesn't work, until it did again or something else is wrong.
+        void NotifyApo()
+        {
+            if (apoTold == ApoState) return;
+            apoTold = ApoState;
+            if (ApoState != EqualizerApo.State.Ready && Wants(Notices.Apo)) Notice?.Invoke("Equalizer APO isn't working", Notices.Describe(ApoState));
+        }
+        EqualizerApo.State apoTold;
+        bool repairing;
 
         void OnDacChanged(bool byDac)
         {
@@ -142,7 +148,6 @@ namespace DacEqSwitcher
             dacChanging = true;
             RunRules();
             dacChanging = false;
-            NotifyDac();
             if (!byDac || !Dac.Known || dacRate == Dac.State["rate"]) return;
             dacRate = Dac.State["rate"];
             if (CheckRate()) Changed?.Invoke();   // after the rules: Windows can take a while to answer
@@ -161,11 +166,10 @@ namespace DacEqSwitcher
                 if (Environment.TickCount - looked > LookMs || !dacChanging) { around.Look(); looked = Environment.TickCount; }
                 var before = engine.Live;
                 var started = engine.Run(Settings.Rules);
-                var ended = before.Where(r => !engine.Live.Contains(r) && Settings.Rules.Contains(r)).Select(r => r.Name).ToList();
                 Dac.Ceiling = engine.VolumeLimit;
                 if (started.Count > 0) Log.Write("Rule: " + string.Join(", ", started));
-                if (started.Count + ended.Count > 0)
-                    Notify(Notices.Rules, () => started.Count > 0 ? "Rule started: " + string.Join(", ", started) : "Rule ended: " + string.Join(", ", ended), () => "EQ: " + (Settings.EqOn ? Eq : "off"));
+                NotifyRules("ended", before.Where(r => !engine.Live.Contains(r) && Settings.Rules.Contains(r)).ToList());
+                NotifyRules("started", engine.Live.Where(r => !before.Contains(r)).ToList());
                 int next = around.NextLook();
                 if (next > 0) look.Start(next); else look.Stop();
                 ApplyEq();
@@ -287,11 +291,18 @@ namespace DacEqSwitcher
         public List<object> Among(string type) =>
             type == "eq" ? Eqs.Names().ToList<object>() : (Dac.Model?.StepsThrough(type, Dac.State) ?? new double[0]).Cast<object>().ToList();
 
-        /// Adds something to one of the lists the user makes on Settings (TrayMenu, NotifyAbout), or takes it out.
-        public void Pick(List<string> list, string what, bool on)
+        /// Turns notifying about something on or off.
+        public void NotifyAbout(string kind, bool on)
         {
-            list.Remove(what);
-            if (on) list.Add(what);
+            Settings.NotifyAbout.Remove(kind);
+            if (on) Settings.NotifyAbout.Add(kind);
+            Settings.Save();
+            Changed?.Invoke();
+        }
+
+        public void SetTrayMenu(List<MenuEntry> entries)
+        {
+            Settings.TrayMenu = entries;
             Settings.Save();
             Changed?.Invoke();
         }
@@ -470,7 +481,9 @@ namespace DacEqSwitcher
         {
             foreach (var a in Settings.Rules.SelectMany(r => r.Do).Where(a => a.Type == "eq" && from.Equals(a.Value))) a.Value = to;
             engine.RenameEq(from, to);
-            foreach (var hotkey in Settings.Hotkeys) hotkey.RenameEq(from, Eqs.Exists(to) ? to : null);
+            string now = Eqs.Exists(to) ? to : null;
+            foreach (var action in Settings.Hotkeys.SelectMany(h => h.Do)) action.RenameEq(from, now);
+            foreach (var entry in Settings.TrayMenu) entry.RenameEq(from, now);
             if (Settings.DefaultEq == from) Settings.DefaultEq = to;
             if (Eq == from) Eq = to;
             Settings.Save();
@@ -551,13 +564,16 @@ namespace DacEqSwitcher
                 repairTried = true;
                 RepairApo();
             }
+            if (!repairing) NotifyApo();
             if (ApoState != before) Changed?.Invoke();
         }
 
         async void RepairApo()
         {
-            string problem = await FixApo();
-            Notify(Notices.Apo, () => problem == null ? "Equalizer APO is back on the " + ModelName : "Equalizer APO", () => problem ?? "The EQ works again");
+            repairing = true;
+            try { await FixApo(); }
+            finally { repairing = false; }
+            NotifyApo();
         }
 
         /// Does what the current state of Equalizer APO needs. Returns what went wrong, or null.
@@ -596,7 +612,7 @@ namespace DacEqSwitcher
             {
                 Settings.ToldVersion = version;
                 Settings.Save();
-                Notify(Notices.Update, () => "DAC EQ Switcher " + version, () => "An update is available in Settings");
+if (Wants(Notices.Update)) Notice?.Invoke("DAC EQ Switcher " + version, "An update is available in Settings");
             }
             Changed?.Invoke();
         }

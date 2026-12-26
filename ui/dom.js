@@ -191,3 +191,50 @@ export function unused(name, taken) {
   for (let i = 2; taken.some((other) => same(other, free)); i++) free = `${name} (${i})`;
   return free;
 }
+
+/** Lets rows be moved by their grip, with the mouse or the arrow keys. reorder gets the old places (data-i) in the new order. */
+export function sortable(area, selector, reorder) {
+  const orderOf = (rows) => rows.map((row) => +row.dataset.i);
+
+  function drag(row) {
+    const list = row.parentNode;
+    const rows = () => $$(selector, list);
+    row.classList.add('drag');
+    const over = ({ clientY }) => {
+      const box = (other) => other.getBoundingClientRect();
+      const other = rows().find((r) => r !== row && clientY > box(r).top && clientY < box(r).bottom);
+      if (!other) return;
+      const middle = box(other).top + box(other).height / 2;
+      const down = row.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING;
+      if (down && clientY > middle) other.after(row);
+      if (!down && clientY < middle) other.before(row);
+    };
+    const stop = () => {
+      removeEventListener('pointermove', over);
+      row.classList.remove('drag');
+      area.filled = null; // the page moved it itself
+      reorder(orderOf(rows()));
+    };
+    addEventListener('pointermove', over);
+    addEventListener('pointerup', stop, { once: true });
+  }
+
+  area.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('.grip') || e.button) return;
+    e.preventDefault();
+    drag(e.target.closest(selector));
+  });
+  area.addEventListener('keydown', (e) => {
+    const row = e.target.closest('.grip')?.closest(selector);
+    const by = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    if (!row || !by) return;
+    const rows = $$(selector, row.parentNode);
+    const from = rows.indexOf(row);
+    if (!rows[from + by]) return;
+    e.preventDefault();
+    const order = orderOf(rows);
+    order.splice(from + by, 0, ...order.splice(from, 1));
+    reorder(order);
+    rows[from + by].querySelector('.grip').focus();
+  });
+}
