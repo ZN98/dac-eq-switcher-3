@@ -3,9 +3,9 @@
 const STEPS = 480;
 const LOWEST = 20;
 const HIGHEST = 20000;
-const WHITE = '#fff';
-const RIGHT = '#ff8a61'; // the right side, where it differs from the left
-const SHARED = '#a89f9a'; // what both sides have in common, while they differ
+const ALL = '#fff';
+const LEFT = '#4d9dff';
+const RIGHT = '#ff4242';
 const OFF = 'rgb(255 255 255 / 22%)';
 
 /** Where the graph is on the page, and how far down the sound's own scale goes, in dBFS. */
@@ -56,7 +56,7 @@ export function plot(svg, curves, { off = false, bare = false } = {}) {
   }
 
   /** A line through the points where wanted(i) is true. */
-  const curve = (values, color, wanted = () => true, extra = '') => {
+  const curve = (values, color, width, wanted = () => true, extra = '') => {
     const at = (i) => `${x(FREQUENCIES[i]).toFixed(1)} ${y(values[i]).toFixed(1)}`;
     let path = '';
     let drawing = false;
@@ -64,20 +64,19 @@ export function plot(svg, curves, { off = false, bare = false } = {}) {
       if (wanted(i)) path += (drawing ? 'L' : `M${at(i - 1)}L`) + at(i);
       drawing = wanted(i);
     }
-    return `<path d="${path}" fill="none" stroke="${off ? OFF : color}" stroke-width="1.6" stroke-linejoin="round"${extra}/>`;
+    return `<path d="${path}" fill="none" stroke="${off ? OFF : color}" stroke-width="${width}" stroke-linejoin="round"${extra}/>`;
   };
 
-  if (bare) picture += '';
-  else if (same) picture += curve(left, WHITE);
-  else {
+  if (!bare && !same) {
     // where left and right run together for a while, their colours take turns
     const together = joined(left, right);
     const apart = (i) => !together[i];
     const shared = (i) => together[i];
-    if (both) picture += curve(both, SHARED);
-    picture += curve(left, WHITE, apart) + curve(right, RIGHT, apart);
-    picture += curve(left, WHITE, shared) + curve(left, RIGHT, shared, ' stroke-dasharray="12 12" stroke-dashoffset="-12"');
+    picture += curve(left, LEFT, 1.6, apart) + curve(right, RIGHT, 1.6, apart);
+    picture += curve(left, LEFT, 1.6, shared) + curve(left, RIGHT, 1.6, shared, ' stroke-dasharray="12 12" stroke-dashoffset="-12"');
   }
+  // what both sides have in common stays on top
+  if (!bare && both) picture += curve(both, ALL, 2.4);
   svg.innerHTML = picture;
 }
 
