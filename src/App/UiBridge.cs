@@ -62,7 +62,7 @@ namespace DacEqSwitcher
                 ["dac"] = new Obj
                 {
                     ["name"] = app.ModelName, ["kind"] = dac.Model?.Kind ?? "dx1", ["scenes"] = dac.Model?.Scenes ?? 3, ["settings"] = dac.Model?.Describe()?.ToList(),
-                    ["on"] = dac.Known, ["paused"] = dac.Paused, ["problem"] = dac.Problem, ["busy"] = dac.Busy, ["scene"] = dac.Scene, ["firmware"] = settings.Firmware,
+                    ["on"] = dac.Known, ["paused"] = dac.Paused, ["problem"] = dac.Problem, ["scene"] = dac.Scene, ["firmware"] = settings.Firmware,
                 },
                 ["v"] = values,
                 ["cap"] = app.VolumeLimit,
@@ -112,8 +112,7 @@ namespace DacEqSwitcher
                 case "mic": app.SetMicVolume(Math.Max(0, Math.Min(100, c.Int("value")))); return null;
                 case "micMute": app.MuteMic(c.Flag("value")); return null;
                 case "scene": app.Dac.RecallScene(c.Int("scene")); return null;
-                case "scene.read": return Values(await app.Dac.ReadScene(c.Int("scene")));
-                case "scene.save": return await app.Dac.SaveScene(c.Int("scene"), FromValues(c.Sub("values"))) != null;
+                case "scene.save": app.Dac.SaveScene(c.Int("scene")); return null;
 
                 // EQs
                 case "eq.pick": app.PickEq(name); return null;
@@ -148,21 +147,6 @@ namespace DacEqSwitcher
         {
             OnChanged();
             return null;
-        }
-
-        static Obj Values(DacState state)
-        {
-            if (state == null) return null;
-            var o = new Obj();
-            foreach (var v in state.All) o[v.Key] = v.Value;
-            return o;
-        }
-
-        static DacState FromValues(Obj o)
-        {
-            var state = new DacState();
-            foreach (var key in o.Keys) state[key] = o.Num(key);
-            return state;
         }
 
         /// Returns the preamp, which the app works out if it is automatic.

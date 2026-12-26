@@ -137,7 +137,7 @@ namespace DacEqSwitcher
                 case "fixed":
                 case "link":
                 case "target":
-                    SetWord(s);
+                    s["word"] = (uint)s["word"] & ~63u | (uint)((int)s["mask"] & 7 | (int)s["fixed"] << 3 | (int)s["link"] << 4 | (int)s["target"] << 5);
                     ShowVolume(s);
                     yield return Frame.Write(Output, (uint)s["word"], FrameState, OutputFrames);
                     break;
@@ -159,9 +159,6 @@ namespace DacEqSwitcher
             }
         }
 
-        static void SetWord(DacState s) =>
-            s["word"] = (uint)s["word"] & ~63u | (uint)((int)s["mask"] & 7 | (int)s["fixed"] << 3 | (int)s["link"] << 4 | (int)s["target"] << 5);
-
         public override IEnumerable<byte[]> RecallScene(int scene)
         {
             yield return Frame.Write(SceneCall, scene);
@@ -172,27 +169,6 @@ namespace DacEqSwitcher
         public override IEnumerable<byte[]> SaveScene(int scene)
         {
             yield return Frame.Write(SceneSave, scene);
-            yield return null;
-        }
-
-        /// What a scene holds besides volumes. word has the outputs, fixed 0 dB, link and target.
-        public override string[] SceneKeys => new[] { "input", "optMode", "gain", "filter", "word", "volHp", "volLo", "volBoth", "optVol", "dacEq", "eqSlot" };
-
-        public override void Compose(DacState s)
-        {
-            SetWord(s);
-            s[VolumeSlot(s)] = s["vol"];
-        }
-
-        public override IEnumerable<byte[]> WriteScene(DacState s)
-        {
-            foreach (var key in new[] { "input", "optMode", "gain", "filter" }) foreach (var f in Write(key, s)) yield return f;
-            yield return Frame.Write(Output, (uint)s["word"], FrameState, OutputFrames);
-            yield return Volume(FrameHeadphones, s["volHp"]);
-            yield return Volume(FrameLine, s["volLo"]);
-            yield return Volume(FrameBoth, s["volBoth"]);
-            yield return Volume(FrameOptical, s["optVol"]);
-            yield return Frame.Write(EqSelect, s["dacEq"] == 0 ? 0xFFFFFFFF : (long)s["eqSlot"]);
             yield return null;
         }
     }

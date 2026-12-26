@@ -63,7 +63,7 @@ export const outputName = (value) => outputs().find(([v]) => v === value)?.[1] ?
 export const inputs = () => (isDx1() ? ['USB', 'Optical'] : options('input'));
 export const filters = () => (isDx1() ? FILTERS : options('filter'));
 
-/* Which settings do nothing at the moment. v: the DAC's settings or a scene's. */
+/* Which settings do nothing at the moment. v: the DAC's settings. */
 const both = (v) => (v.mask & (LINE | PHONES)) !== 0 && (v.mask & OPTICAL) !== 0;
 export const idle = {
   gain: (v) => isDx1() && !(v.mask & PHONES),

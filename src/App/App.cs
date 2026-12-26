@@ -127,7 +127,7 @@ namespace DacEqSwitcher
         /// Checks the rules and does what follows. Rules rest while the DAC is away: the last EQ stays.
         public void RunRules()
         {
-            if (Dac.Known && !Dac.Busy)
+            if (Dac.Known)
             {
                 // turning the knob gets here many times a second; the PC doesn't have to be looked at each time
                 if (Environment.TickCount - looked > LookMs || !dacChanging) { around.Look(); looked = Environment.TickCount; }

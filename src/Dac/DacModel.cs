@@ -60,15 +60,10 @@ namespace DacEqSwitcher
         /// The messages that change a setting. The state already holds the new value.
         public abstract IEnumerable<byte[]> Write(string key, DacState state);
 
-        /// The scenes the DAC has, and the messages to recall and save one (from 1).
+        /// The scenes the DAC has, and the messages to recall one and to store the DAC's settings as one (from 1).
         public abstract int Scenes { get; }
         public abstract IEnumerable<byte[]> RecallScene(int scene);
-
-        /// For models whose scenes can be edited: saving the DAC's settings as a scene, what a scene holds, and setting all of that at once.
         public virtual IEnumerable<byte[]> SaveScene(int scene) => throw new NotSupportedException();
-        public virtual string[] SceneKeys => new string[0];
-        public virtual void Compose(DacState scene) { }   // after changing a scene's settings by name
-        public virtual IEnumerable<byte[]> WriteScene(DacState state) => throw new NotSupportedException();
 
         /// The model for a USB product name, or null if it isn't supported.
         public static DacModel For(string product)

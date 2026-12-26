@@ -158,26 +158,18 @@ namespace DacEqSwitcher.Tests
                 Check.Same(0, t.App.Dac.Scene, "another setting does");
                 t.Settle();
 
-                var read = t.App.Dac.ReadScene(3);
-                Check.That(t.App.Dac.Busy && t.Loop.Until(() => t.Sim.OutputFrame(7) == 3), "muted while a scene is read");
-                loop.Until(() => read.IsCompleted);
-                Check.Same(4.0, read.Result["mask"], "what C3 holds");
+                t.App.SetDac("filter", 7);
+                t.App.Dac.SaveScene(3);   // right after a change, which has to be in it
+                Check.Same("3 -50 0", t.App.Dac.Scene + " " + t.App.Dac.State["vol"] + " " + t.App.Dac.State["mute"], "saving changes nothing that is heard");
                 t.Settle();
-                Check.Same("2 1 -50 0", t.App.Dac.State["mask"] + " " + t.App.Dac.State["gain"] + " " + t.App.Dac.State["vol"] + " " + t.App.Dac.State["mute"], "everything is back afterwards");
-                Check.Same(0u, t.Sim.OutputFrame(7), "and not muted");
-
-                var scene = read.Result;
-                scene["mask"] = 1;
-                scene["vol"] = -42;
-                scene["filter"] = 7;
-                var saved = t.App.Dac.SaveScene(3, scene);
-                loop.Until(() => saved.IsCompleted);
+                Check.Same(0u, t.Sim.OutputFrame(7), "and doesn't mute");
+                t.App.SetDac("filter", 1);
+                t.App.SetDac("mask", 1);
                 t.Settle();
-                Check.Same(2.0, t.App.Dac.State["mask"], "saving a scene doesn't switch to it");
                 t.App.Dac.RecallScene(3);
                 t.Settle();
                 t.Settle();
-                Check.Same("1 -42 7", t.App.Dac.State["mask"] + " " + t.App.Dac.State["vol"] + " " + t.App.Dac.State["filter"], "the scene was stored");
+                Check.Same("2 1 7 -50", string.Join(" ", new[] { "mask", "gain", "filter", "vol" }.Select(k => t.App.Dac.State[k])), "C3 has the settings it was saved with");
             }
         }
 

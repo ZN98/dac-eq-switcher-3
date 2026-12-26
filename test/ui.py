@@ -264,18 +264,12 @@ def dac_settings(app, shots):
     check(page.is_disabled('[data-cycle=cycOutput] label:last-of-type input'), 'the last tick is locked')
     app.do(lambda p: p.click('#dialog .main'))
 
-    app.do(lambda p: p.click('[data-scene="2"]'), 2200)
-    check(page.is_visible('#sceneDialog') and page.input_value('#sceneDialog [data-key=mask]') == '2', 'a scene opens with what it holds')
-    snap(app, shots, 'scene')
-    app.do(lambda p: p.select_option('#sceneDialog [data-key=mask]', '1'))
-    app.do(lambda p: p.fill('#sceneDialog [data-key=vol]', '-5'))
-    app.do(lambda p: p.click('#sceneDialog .main'))
-    check('Save C2 with Line out at -5 dB?' in page.inner_text('#dialog'), 'a loud scene is asked about')
-    app.do(lambda p: p.click('#dialog .main'), 2200)
-    check(page.input_value('#p-dac [data-key=mask]') == '7', 'the DAC is as it was')
+    app.do(lambda p: p.click('[data-scene="2"]'))
+    check(page.inner_text('#note') == 'Saved to C2', 'the settings are stored as a scene')
+    app.do(lambda p: p.select_option('#p-dac [data-key=mask]', '1'), 700)
     go(app, 'home')
     app.do(lambda p: p.click('#scene [data-v="2"]'), 1000)
-    check(page.is_hidden('#dialog') and page.inner_text('#vol') == '-5', 'recalling it asks nothing')
+    check(page.input_value('#output') == '7', 'and come back with it')
     check(app.ask()['mistakes'] == '', 'nothing wrong was sent to the DAC')
 
 

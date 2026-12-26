@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
-using System.Threading.Tasks;
 
 namespace DacEqSwitcher
 {
@@ -26,7 +25,7 @@ namespace DacEqSwitcher
         double fadeFrom;
         int fadeStart;
         readonly HashSet<string> own = new HashSet<string>();   // settings this app is changing
-        bool sceneComing, sceneSaid, sceneBusy, unmuteNext;
+        bool sceneComing, sceneSaid;
         string sceneMark;              // the settings right after a recall; null until they are in
 
         /// The settings now. Empty while there is no DAC.
@@ -37,7 +36,7 @@ namespace DacEqSwitcher
         /// Why there is no connection, if it isn't simply that no DAC is plugged in.
         public string Problem { get; private set; }
 
-        /// The scene in use: the one last recalled, until one of its settings other than a volume changes. 0: none.
+        /// The scene in use: the one last recalled or saved, until one of its settings other than a volume changes. 0: none.
         public int Scene { get; private set; }
 
         /// The most line out and headphones may be set to. The DAC has no such limit itself, so when its knob or remote
@@ -70,10 +69,6 @@ namespace DacEqSwitcher
         /// The DAC has told its settings.
         public bool Known => Connected && State.Has("vol") && State.Has("power");
 
-        /// A scene is being read or stored: settings can't be changed for a moment.
-        public bool Busy => sceneBusy;
-        bool Ready => Known && !sceneBusy;
-
         void OnConnected(DacModel model)
         {
             Model = model;
@@ -105,7 +100,7 @@ namespace DacEqSwitcher
                 if (Model.Read(f, said)) any = true;
                 if (said["scene"] != 0) { recalled = (int)said["scene"]; said["scene"] = 0; }   // it says so each time
             }
-            if (!any || sceneBusy) return;
+            if (!any) return;
             if (recalled != 0) ShowScene(recalled, SceneQuietMs);
             else if (sceneComing && sceneSaid) settle.Start(SceneQuietMs);
             if (Ceiling != null && said["vol"] > Ceiling && Known)
@@ -120,7 +115,7 @@ namespace DacEqSwitcher
         {
             own.Clear();
             sceneComing = false;
-            if (Connected && !sceneBusy) Accept();
+            if (Connected) Accept();
         }
 
         /// Takes over what the DAC says.
@@ -133,7 +128,6 @@ namespace DacEqSwitcher
             }
             bool any = false;
             foreach (var s in said.All.ToList()) if (!own.Contains(s.Key)) any |= State.Set(s.Key, s.Value);
-            if (unmuteNext && Ready) { unmuteNext = false; Set("mute", 0); }
             CheckScene();
             if (any) Changed?.Invoke(true);
         }
@@ -142,7 +136,7 @@ namespace DacEqSwitcher
         /// Changes a setting. Does nothing if it already has that value.
         public void Set(string key, double value)
         {
-            if (!Ready) return;
+            if (!Known) return;
             if (key == "vol" || key == "mask" || key == "fixed" || key == "power") StopFade();
             double move = value - State[key];
             if (!State.Set(key, value)) return;
@@ -178,7 +172,7 @@ namespace DacEqSwitcher
         /// Goes up gradually, so that a rule doesn't startle anyone. Going down is done at once.
         public void FadeVolume(double to)
         {
-            if (!Ready) return;
+            if (!Known) return;
             StopFade();
             if (to <= State["vol"] || State["mute"] == 1 || State["power"] == 0) { Set("vol", to); return; }
             fadeTo = to;
@@ -189,7 +183,7 @@ namespace DacEqSwitcher
 
         void FadeStep()
         {
-            if (fadeTo == null || !Ready) { StopFade(); return; }
+            if (fadeTo == null || !Known) { StopFade(); return; }
             double to = fadeTo.Value, part = (Environment.TickCount - fadeStart) / (double)FadeMs;
             if (part >= 1) { Set("vol", to); return; }
             if (State.Set("vol", Step(fadeFrom + (to - fadeFrom) * part))) { Send("vol"); Changed?.Invoke(false); }
@@ -212,7 +206,7 @@ namespace DacEqSwitcher
         // ---------------------------------------------------------------- scenes --
         public void RecallScene(int scene)
         {
-            if (!Ready || scene < 1 || scene > Model.Scenes) return;
+            if (!Known || scene < 1 || scene > Model.Scenes) return;
             StopFade();
             connection.Send("scene", Model.RecallScene(scene));
             ShowScene(scene, SceneMs);
@@ -236,51 +230,15 @@ namespace DacEqSwitcher
             else if (mark != sceneMark) Scene = 0;
         }
 
-        /// Finds out what a scene holds. The DAC can't tell, so the scene is recalled for a moment with the sound muted.
-        public Task<DacState> ReadScene(int scene) => WithScene(async () =>
+        /// Stores the settings as they are now. The sound isn't touched.
+        public void SaveScene(int scene)
         {
-            connection.Send("scene", Model.RecallScene(scene));
-            await Task.Delay(SceneMs);
-            return said.Copy(said.All.Select(s => s.Key).ToList());
-        });
-
-        /// Stores a scene. The DAC can only store the settings it has, so they are set for a moment with the sound muted.
-        public Task<DacState> SaveScene(int scene, DacState content) => WithScene(async () =>
-        {
-            Model.Compose(content);
-            connection.Send("scene", Model.WriteScene(content).Concat(Model.SaveScene(scene)));
-            await Task.Delay(SceneMs);
-            return content;
-        });
-
-        async Task<DacState> WithScene(Func<Task<DacState>> work)
-        {
-            if (!Ready) return null;
-            StopFade();
-            var before = State.Copy(Model.SceneKeys);
-            bool muted = State["mute"] == 1;
-            State["mute"] = 1;
-            connection.Send("mute", Model.Write("mute", State));
-            sceneBusy = unmuteNext = true;   // unmuteNext: if the DAC goes away now, it is unmuted when it's back
-            try
-            {
-                var result = await work();
-                if (!Connected) return null;
-                connection.Send("scene", Model.WriteScene(before));
-                await Task.Delay(SceneMs);
-                return Connected ? result : null;
-            }
-            finally
-            {
-                sceneBusy = false;
-                if (Connected)
-                {
-                    unmuteNext = false;
-                    State["mute"] = muted ? 1 : 0;
-                    Send("mute");
-                }
-                if (muted) unmuteNext = false;
-            }
+            if (!Known || scene < 1 || scene > Model.Scenes) return;
+            connection.Send("scene.save", Model.SaveScene(scene));   // after every change that is still to be sent
+            Scene = scene;
+            sceneMark = null;
+            CheckScene();
+            Changed?.Invoke(false);
         }
 
         public void Dispose()

@@ -626,23 +626,18 @@ main > div {
 }
 
 .choices .group,
-.sheet .group,
-#sceneDialog .group {
+.sheet .group {
   display: grid;
   grid-auto-columns: 1fr;
   grid-auto-flow: column;
 }
 
 /* ---- DAC settings and Settings ----
-   Every title row is 40 high and every setting 48, so that both columns end level with the other pages. */
+   Every title row is 41 high and every setting 48, so that both columns end level with the other pages. */
 .sheet {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 14px 16px;
-}
-
-#p-dac {
-  grid-template-rows: auto 1fr;
 }
 
 .col {
@@ -663,12 +658,20 @@ main > div {
   flex: 1;
 }
 
-.sheet .strip {
-  flex-direction: row;
-  grid-column: 1 / -1;
-  align-items: center;
-  height: 54px;
-  padding: 0 20px;
+/* What a scene holds: its cards in a frame, with the buttons that store it on top */
+.scene {
+  gap: 14px;
+  padding: 0 10px 10px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--side);
+}
+
+.scene > .row {
+  flex: none;
+  height: 53px;
+  margin-bottom: -14px;
+  padding: 0 21px;
 }
 
 .scenes {
@@ -682,29 +685,29 @@ main > div {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 40px;
+  height: 41px;
 }
 
-:is(.sheet, #sceneDialog) :is(select, .opt .group, .slide),
+.sheet :is(select, .opt .group, .slide),
 .scenes {
   width: 270px;
 }
 
-:is(.sheet, #sceneDialog) .group button {
+.sheet .group button {
   height: 24px;
   padding: 0 6px;
 }
 
-:is(.sheet, #sceneDialog) .group.uneven {
+.sheet .group.uneven {
   grid-template-columns: auto 1fr;
 }
 
-:is(.sheet, #sceneDialog) .uneven button {
+.sheet .uneven button {
   padding: 0 14px;
 }
 
 .sheet .btn,
-:is(.sheet, #sceneDialog) select {
+.sheet select {
   height: 30px;
 }
 
@@ -1541,36 +1544,6 @@ dialog:has(.wide) {
   height: 16px;
   margin: 0;
   accent-color: #5b86c4;
-}
-
-/* A scene */
-#sceneDialog {
-  width: 540px;
-}
-
-#sceneDialog .body {
-  padding: 12px 24px 4px;
-}
-
-#sceneDialog h3 {
-  height: 33px;
-  margin: 4px 0 0;
-  padding-top: 11px;
-  border-top: 1px solid var(--line2);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 22px;
-}
-
-#sceneDialog h3:first-child {
-  height: 22px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-#sceneDialog .opt {
-  height: 42px;
 }
 
 /* A rule */
