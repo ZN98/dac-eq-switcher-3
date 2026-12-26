@@ -136,11 +136,20 @@ export function menu(opener, list, current, advanced = []) {
     };
   }
   element.onkeydown = (e) => {
-    const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-    if (!move) return;
-    e.preventDefault();
     const shown = $$('button:enabled, summary', element).filter((control) => control.checkVisibility());
-    shown[(shown.indexOf(document.activeElement) + move + shown.length) % shown.length].focus();
+    const at = shown.indexOf(document.activeElement);
+    // as in every menu of Windows: arrows, Home and End, or the first letter
+    const starts = (control) => e.key.length === 1 && e.key !== ' ' && control.textContent.trim().toLowerCase().startsWith(e.key.toLowerCase());
+    const next = {
+      ArrowDown: () => shown[(at + 1) % shown.length],
+      ArrowUp: () => shown[(at - 1 + shown.length) % shown.length],
+      Home: () => shown[0],
+      End: () => shown.at(-1),
+    }[e.key] ?? (() => [...shown.slice(at + 1), ...shown.slice(0, at + 1)].find(starts));
+    const chosen = next();
+    if (!chosen) return;
+    e.preventDefault();
+    chosen.focus();
   };
   buttons[Math.max(0, items.indexOf(current))]?.focus();
 }

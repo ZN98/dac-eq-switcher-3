@@ -8,6 +8,8 @@ Add-Type -Namespace Native -Name Window -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr window, out Box box);
 [DllImport("user32.dll")] public static extern int MapWindowPoints(IntPtr from, IntPtr to, ref Box box, int points);
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Box box);
+[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, int flags);
 '@
 [void][Native.Window]::SetProcessDPIAware()
 New-Item -ItemType Directory -Force $Shots | Out-Null
@@ -68,6 +70,7 @@ foreach ($place in $places) {
 $open = Measure-App 'Window open' 10
 Check ($open.WebProcesses -gt 0) 'the window shows its page'
 $app.Refresh()
+[void][Native.Window]::SetWindowPos($app.MainWindowHandle, [IntPtr]::Zero, 0, 3, 0, 0, 5)   # moved, same size
 [void]$app.CloseMainWindow()
 Start-Sleep 8
 $closed = Measure-App 'Window closed again' 30
@@ -77,6 +80,9 @@ Check ($closed.CpuPercent -lt 0.1) 'next to nothing is used in the background'
 Start-Sleep 6
 $app.Refresh()
 Check ((Web).Count -gt 0) 'the window opens again'
+$box = New-Object Native.Window+Box
+[void][Native.Window]::GetWindowRect($app.MainWindowHandle, [ref]$box)
+Check ($box.Top -eq 3) "where it was: $($box.Top)"
 [void]$app.CloseMainWindow()
 Start-Sleep 3
 Stop-Process $app

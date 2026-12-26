@@ -15,6 +15,7 @@ The app is called DAC Control now, and every page has been redesigned.
 - Factory reset of the DAC, on Settings.
 
 **Changed**
+- The window opens where it was last, and works with Windows' contrast themes. Lists with more than fits have a scroll bar.
 - Importing an impulse response at another sample rate than the DAC's is refused. Nothing is converted.
 - The app no longer asks about loud volumes. Only fixed 0 dB is still asked about.
 - The EQ switches faster when you change the input.

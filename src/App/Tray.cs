@@ -84,9 +84,9 @@ namespace DacEqSwitcher
         /// Windows underlines the letter after a single &.
         static string Plain(string text) => text.Replace("&", "&&");
 
-        string Status => (app.Dac.Paused ? "Paused" : app.Dac.Connected ? app.ModelName : app.Dac.Problem ?? "DAC not connected") + ": " + (app.Settings.EqOn ? app.Eq : "EQ off");
+        string Status => (app.Dac.Paused ? "Paused" : app.Dac.Connected ? app.ModelName : app.Dac.Problem ?? "DAC not connected") + ": " + (!app.EqOn ? "EQ off" : app.UsesPeq ? "Local PEQ, EQ" + app.Settings.LastPeq : app.Eq);
 
-        void ToggleEq() => app.SetEqOn(!app.Settings.EqOn);
+        void ToggleEq() => app.SetEqOn(!app.EqOn);
 
         async void Update()
         {
@@ -96,14 +96,14 @@ namespace DacEqSwitcher
 
         void Refresh()
         {
-            bool on = app.Settings.EqOn, none = app.Eq == Settings.NoEq;
+            bool on = app.EqOn, none = !app.UsesPeq && app.Eq == Settings.NoEq;
             string tip = Program.Name + "\n" + Status;
             icon.Text = tip.Length > MaxTip ? tip.Substring(0, MaxTip - 1) + "…" : tip;
 
             if (!on) Draw(null, grey);
             else if (app.Dac.Paused) Draw("II", amber);
             else if (!app.Dac.Connected || none) Draw("–", grey);
-            else Draw(app.Eq.Substring(0, 1).ToUpper(), blue);
+            else Draw(app.UsesPeq ? app.Settings.LastPeq.ToString() : app.Eq.Substring(0, 1).ToUpper(), blue);
         }
 
         /// A disc with the first letter of the EQ, or a ring if there is no text.

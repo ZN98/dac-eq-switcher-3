@@ -14,7 +14,7 @@ namespace DacEqSwitcher
     /// All of WebView2's processes end when the window is closed.
     sealed class Window : Form, IUiHost
     {
-        const int PageWidth = 1300, PageHeight = 770, Dpi = 96, RefreshMs = 3000;
+        const int PageWidth = 1300, PageHeight = 770, Dpi = 96, RefreshMs = 3000, Handhold = 60;
         const string Address = "https://app.invalid/";   // never leaves the program: every request is answered from its resources
         const int DpiMessage = 0x02E0, DarkTitle = 20, TitleColor = 35;
         static readonly Color back = Color.FromArgb(13, 11, 11), title = Color.FromArgb(17, 14, 14);
@@ -44,15 +44,23 @@ namespace DacEqSwitcher
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            int dark = 1, color = ColorTranslator.ToWin32(title);
-            DwmSetWindowAttribute(Handle, DarkTitle, ref dark, sizeof(int));
-            DwmSetWindowAttribute(Handle, TitleColor, ref color, sizeof(int));   // Windows 11
+            // a contrast theme has its own colours
+            if (!SystemInformation.HighContrast)
+            {
+                int dark = 1, color = ColorTranslator.ToWin32(title);
+                DwmSetWindowAttribute(Handle, DarkTitle, ref dark, sizeof(int));
+                DwmSetWindowAttribute(Handle, TitleColor, ref color, sizeof(int));   // Windows 11
+            }
             dpi = GetDpiForWindow(Handle);
-            FitTo(Screen.FromPoint(Cursor.Position));
+            var settings = app.Settings;
+            Point? last = settings.Left == null ? (Point?)null : new Point(settings.Left.Value, settings.Top.Value);
+            // where it was, unless that screen is gone
+            if (last is Point at && Screen.AllScreens.Any(s => s.WorkingArea.Contains(at.X + Handhold, at.Y + Handhold))) FitTo(Screen.FromPoint(new Point(at.X + Handhold, at.Y + Handhold)), at);
+            else FitTo(Screen.FromPoint(Cursor.Position), null);
         }
 
-        /// The size of the page, or as much of it as the screen has room for.
-        void FitTo(Screen screen)
+        /// The size of the page, or as much of it as the screen has room for. at: its corner, or in the middle.
+        void FitTo(Screen screen, Point? at, bool dragged = false)
         {
             var room = screen.WorkingArea;
             var frame = new Rect();
@@ -60,7 +68,9 @@ namespace DacEqSwitcher
             int frameWidth = frame.Right - frame.Left, frameHeight = frame.Bottom - frame.Top;
             double scale = new[] { dpi / (double)Dpi, (room.Width - frameWidth) / (double)PageWidth, (room.Height - frameHeight) / (double)PageHeight }.Min();
             int width = (int)Math.Round(PageWidth * scale) + frameWidth, height = (int)Math.Round(PageHeight * scale) + frameHeight;
-            SetBounds(room.X + (room.Width - width) / 2, room.Y + (room.Height - height) / 2, width, height);
+            int x = at?.X ?? room.X + (room.Width - width) / 2, y = at?.Y ?? room.Y + (room.Height - height) / 2;
+            if (dragged) SetBounds(x, y, width, height);   // stays under the mouse
+            else SetBounds(Math.Max(room.X, Math.Min(x, room.Right - width)), Math.Max(room.Y, Math.Min(y, room.Bottom - height)), width, height);
         }
 
         protected override async void OnShown(EventArgs e)
@@ -159,7 +169,9 @@ namespace DacEqSwitcher
             if (m.Msg == DpiMessage)
             {
                 dpi = m.WParam.ToInt32() & 0xFFFF;
-                FitTo(Screen.FromHandle(Handle));
+                // Windows says where it should go, so that it stays under the mouse while it is dragged to another screen
+                var wanted = (Rect)Marshal.PtrToStructure(m.LParam, typeof(Rect));
+                FitTo(Screen.FromRectangle(Rectangle.FromLTRB(wanted.Left, wanted.Top, wanted.Right, wanted.Bottom)), new Point(wanted.Left, wanted.Top), true);
                 FillWithView();
                 return;
             }
@@ -170,6 +182,13 @@ namespace DacEqSwitcher
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            var place = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            if (app.Settings.Left != place.Left || app.Settings.Top != place.Top)
+            {
+                app.Settings.Left = place.Left;
+                app.Settings.Top = place.Top;
+                app.Settings.Save();
+            }
             app.Dac.WindowOpen = false;
             refresh.Dispose();
             bridge.Dispose();

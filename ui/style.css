@@ -72,7 +72,7 @@ input {
 }
 
 button {
-  cursor: pointer;
+  cursor: default;
 }
 
 button:disabled,
@@ -267,7 +267,7 @@ select {
   color: #d6cec9;
   text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: pointer;
+  cursor: default;
   field-sizing: content;
 }
 
@@ -351,7 +351,7 @@ input[type='text'] {
   border-radius: 10px;
   appearance: none;
   background: #221c1b;
-  cursor: pointer;
+  cursor: default;
 }
 
 .sw::after {
@@ -383,7 +383,7 @@ input[type='text'] {
 input[type='range'] {
   appearance: none;
   background: none;
-  cursor: ew-resize;
+  cursor: default;
 }
 
 .slide input {
@@ -405,6 +405,33 @@ input[type='range'] {
   border-radius: 1.5px;
   appearance: none;
   background: #fff;
+}
+
+/* Scroll bars, only where there is more than fits */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 5px;
+  background: rgb(255 255 255 / 20%) content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(255 255 255 / 35%);
+}
+
+/* Small controls can be hit a little beside them too */
+:is(.sw, .key, .days button, .part .ic)::before {
+  content: '';
+  position: absolute;
+  inset: -8px -3px;
+}
+
+:is(.key, .days button, .part .ic) {
+  position: relative;
 }
 
 /* ---- the side ----
@@ -637,7 +664,7 @@ nav:is(:hover, :has(:focus-visible)) .stat i {
   width: 188px;
   height: 188px;
   border-radius: 50%;
-  cursor: grab;
+  cursor: default;
   touch-action: none;
 }
 
@@ -1225,7 +1252,6 @@ footer {
   display: flex;
   width: 1108px;
   overflow: auto hidden;
-  scrollbar-width: none;
 }
 
 #bands.off {
@@ -1309,7 +1335,7 @@ footer {
   height: 372px;
   direction: rtl;
   opacity: 0;
-  cursor: ns-resize;
+  cursor: default;
   writing-mode: vertical-lr;
 }
 
@@ -1422,10 +1448,10 @@ input[type='range']:focus-visible + .fader::after {
   top: 80px;
   bottom: 0;
   left: 112px;
-  width: 1140px;
+  width: 1150px;
   padding-bottom: 24px;
   overflow-y: auto;
-  scrollbar-width: none;
+  scrollbar-gutter: stable;
 }
 
 .rule {
@@ -1485,7 +1511,7 @@ input[type='range']:focus-visible + .fader::after {
   color: var(--faint);
   font-size: 12px;
   font-weight: 400;
-  cursor: grab;
+  cursor: default;
   touch-action: none;
 }
 
@@ -1641,7 +1667,7 @@ kbd {
   width: auto;
   max-height: 320px;
   margin: 0 -22px;
-  padding: 0 22px;
+  padding: 0 12px 0 22px;
 }
 
 /* ---- things on top of the page ---- */
@@ -1661,7 +1687,6 @@ kbd {
   max-height: 750px;
   padding: 6px 0;
   overflow: auto;
-  scrollbar-width: none;
 }
 
 #menu button {
@@ -1753,7 +1778,7 @@ kbd {
   box-shadow: inset 0 1px var(--line);
   color: var(--faint);
   list-style: none;
-  cursor: pointer;
+  cursor: default;
 }
 
 #menu summary:is(:hover, :focus-visible) {
@@ -1931,7 +1956,7 @@ dialog:has(.wide) {
   color: #978e89;
   line-height: 32px;
   white-space: nowrap;
-  cursor: pointer;
+  cursor: default;
 }
 
 .ticks label:hover {
@@ -2038,17 +2063,17 @@ dialog.editor:has(#menu.wide:not([hidden]))::after {
 .sides section {
   flex: 1;
   height: 468px;
-  padding: 12px 48px 12px 32px;
+  padding: 12px 38px 12px 32px;
   overflow-y: auto;
-  scrollbar-width: none;
+  scrollbar-gutter: stable;
 }
 
 .sides section + section {
-  padding: 12px 32px 12px 48px;
+  padding: 12px 22px 12px 48px;
 }
 
 .narrow .sides section {
-  padding: 12px 32px;
+  padding: 12px 22px 12px 32px;
 }
 
 .strip {
@@ -2212,5 +2237,112 @@ dialog.editor:has(#menu.wide:not([hidden]))::after {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+  }
+}
+
+/* Windows' contrast themes replace every colour. What is only shown by a colour gets an outline or a system colour. */
+@media (forced-colors: active) {
+  header,
+  footer,
+  nav,
+  #controls,
+  .strip,
+  .title,
+  dialog,
+  .float,
+  #tip,
+  #note:not(:empty) {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+
+  button:is(.on, [aria-pressed='true'], .current),
+  .ticks label:has(:checked),
+  [aria-current],
+  [aria-checked='true'],
+  .sw:checked,
+  .tab.current [data-tab] {
+    forced-color-adjust: none;
+    background: Highlight !important;
+    color: HighlightText !important;
+  }
+
+  [aria-current] .i {
+    color: HighlightText !important;
+  }
+
+  .sw {
+    border: 1px solid ButtonText;
+  }
+
+  .sw::after {
+    top: 2px;
+    left: 2px;
+    background: ButtonText;
+  }
+
+  .sw:checked::after {
+    background: HighlightText;
+  }
+
+  .btn,
+  .round,
+  .key {
+    border: 1px solid ButtonText;
+  }
+
+  .slide input,
+  .fader,
+  .fader::before,
+  .fader::after,
+  #meter i,
+  #meter i::after,
+  .stat i::after,
+  #vol::before,
+  #scale i {
+    forced-color-adjust: none;
+  }
+
+  .slide input::-webkit-slider-runnable-track {
+    background: linear-gradient(CanvasText 0 0) no-repeat 0 6px / 100% 2px;
+  }
+
+  .slide input::-webkit-slider-thumb,
+  .fader::before,
+  .fader::after,
+  #meter i::after {
+    background: Highlight;
+  }
+
+  .fader,
+  #scale i,
+  #vol.minus::before,
+  .stat i::after {
+    background: CanvasText !important;
+  }
+
+  #dial svg {
+    stroke: GrayText;
+  }
+
+  #dial .lit,
+  #dial .at {
+    stroke: Highlight;
+  }
+
+  #graph path {
+    stroke: GrayText;
+  }
+
+  #graph path[stroke-width] {
+    stroke: CanvasText;
+  }
+
+  #graph text {
+    fill: CanvasText;
+  }
+
+  #spectrum {
+    opacity: 0.4;
   }
 }

@@ -27,6 +27,7 @@ namespace DacEqSwitcher
         public string ApoSetup;               // how it was set up on the DAC
         public string Model;                  // the DAC seen last
         public string Firmware;
+        public int? Left, Top;                // where the window was last
         public string ToldVersion;            // the update that was already announced
 
         Settings(string file) => this.file = file;
@@ -53,6 +54,7 @@ namespace DacEqSwitcher
                 s.Model = o.Str("model");
                 s.Firmware = o.Str("firmware");
                 s.ToldVersion = o.Str("toldVersion");
+                if (o.ContainsKey("left") && o.ContainsKey("top")) { s.Left = o.Int("left"); s.Top = o.Int("top"); }
             }
             catch (Exception ex) when (ex is IOException || ex is FormatException || ex is InvalidCastException)
             {
@@ -66,13 +68,15 @@ namespace DacEqSwitcher
         {
             try
             {
-                SafeFile.Write(file, Json.Write(new Obj
+                var all = new Obj
                 {
                     ["rules"] = Rules.Select(r => (object)r.ToJson()).ToList(),
                     ["hotkeys"] = Hotkeys.Select(h => (object)h.ToJson()).ToList(),
                     ["defaultEq"] = DefaultEq, ["eqOn"] = EqOn, ["localPeq"] = LocalPeq, ["lastPeq"] = LastPeq, ["checkUpdates"] = CheckUpdates, ["notifications"] = Notify, ["notifyAbout"] = NotifyAbout.Cast<object>().ToList(), ["repairApo"] = RepairApo,
                     ["trayMenu"] = TrayMenu.Select(e => (object)e.ToJson()).ToList(), ["apoSetup"] = ApoSetup, ["model"] = Model, ["firmware"] = Firmware, ["toldVersion"] = ToldVersion,
-                }));
+                };
+                if (Left != null) { all["left"] = Left; all["top"] = Top; }
+                SafeFile.Write(file, Json.Write(all));
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Write("Settings couldn't be saved: " + ex.Message); }
         }
