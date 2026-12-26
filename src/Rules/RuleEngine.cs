@@ -158,7 +158,7 @@ namespace DacEqSwitcher
             double now = (double)target.Get("vol");
             if (now <= limit) return;
             SetVolume(limit.Value);
-            limitedFrom = limitedFrom ?? now;
+            if (limitedFrom == null || !Equals(target.Get("outs"), limitedOn)) limitedFrom = now;   // each output has a volume of its own
             limitedTo = limit.Value;
             limitedOn = target.Get("outs");
         }

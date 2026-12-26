@@ -435,6 +435,19 @@ namespace DacEqSwitcher.Tests
                 t.Around.True.Clear();
                 t.App.RunRules();
                 Check.Same(-15.0, t.App.Dac.Volume, "otherwise it goes back up");
+
+                t.App.SetDac("mask", 2);
+                t.App.SetDac("vol", -18);
+                t.App.SetDac("mask", 1);
+                t.App.SetDac("vol", -10);
+                t.Around.True.Add("night");
+                t.App.RunRules();
+                t.App.SetDac("mask", 2);
+                t.Settle();
+                Check.Same(-20.0, t.App.Dac.Volume, "it also counts for another output");
+                t.Around.True.Clear();
+                t.App.RunRules();
+                Check.Same(-18.0, t.App.Dac.Volume, "which goes back to its own volume, not to that of the first one");
             }
         }
 
