@@ -27,13 +27,6 @@ namespace DacEqSwitcher
         }
 
         public void Clear() => values.Clear();
-
-        public DacState Copy(IEnumerable<string> keys)
-        {
-            var copy = new DacState();
-            foreach (var k in keys) copy[k] = this[k];
-            return copy;
-        }
     }
 
     /// How to talk to one model of DAC.

@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace DacEqSwitcher
 {
-    /// The DAC's playback and recording devices in Windows: the rate it plays at, and its microphone's volume.
+    /// The DAC's playback and recording devices in Windows: the rate it plays at, and muting its microphone.
     class AudioDevices
     {
         const int Playback = 0, Recording = 1, Active = 1, ClassContextAll = 23;
@@ -26,12 +26,8 @@ namespace DacEqSwitcher
             });
         }
 
-        /// The microphone's volume in percent, or -1 if the DAC has none in Windows.
-        public virtual int MicVolume(string model) => WithMic(model, -1, v => v.GetMasterVolumeLevelScalar(out float level) == 0 ? (int)Math.Round(level * 100) : -1);
-
-        public virtual void SetMicVolume(string model, int percent) => WithMic(model, 0, v => v.SetMasterVolumeLevelScalar(percent / 100f, IntPtr.Zero));
-
-        public virtual bool MicMuted(string model) => WithMic(model, false, v => v.GetMute(out bool muted) == 0 && muted);
+        /// Whether its microphone is muted, or null if the DAC has none in Windows.
+        public virtual bool? MicMuted(string model) => WithMic(model, (bool?)null, v => v.GetMute(out bool muted) == 0 ? muted : (bool?)null);
 
         public virtual void SetMicMuted(string model, bool muted) => WithMic(model, 0, v => v.SetMute(muted, IntPtr.Zero));
 

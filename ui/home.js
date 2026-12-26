@@ -1,7 +1,6 @@
 /* Home: the graph, the EQ in use, the rules running now and the DAC's main controls. */
 
-import { showNumber } from './controls.js';
-import { $, $$, esc, fill, flyout, press } from './dom.js';
+import { $, $$, esc, fill, press } from './dom.js';
 import { FREQUENCIES, plot } from './graph.js';
 import { call, send } from './host.js';
 import { NO_EQ, OPTICAL, LINE, PHONES, S, hasMic, idle, inputs, isDx1, outputKey, outputs, step } from './state.js';
@@ -104,22 +103,9 @@ function setUpDial() {
 }
 
 /* ---- everything else ---- */
-function setUpMicrophone() {
-  const range = $('#micVolume');
-  $('#mic').onclick = () => {
-    flyout($('#micPanel'), $('#mic'));
-    range.focus();
-  };
-  range.oninput = () => {
-    showNumber(range, range.value);
-    send('mic', { value: +range.value });
-  };
-  $('#micMute').onchange = (e) => send('micMute', { value: e.target.checked });
-}
-
 export function setUp() {
   setUpDial();
-  setUpMicrophone();
+  $('#mic').onclick = () => send('micMute', { value: !S.micMute });
   $('#eqPick').onchange = (e) => send('eq.pick', { name: e.target.value });
   $('#eqOn').onchange = (e) => send('eq.on', { value: e.target.checked });
   $('#dacEq button').onclick = () => send('set', { key: 'dacEq', value: 0 });
@@ -161,13 +147,9 @@ export function render() {
   mute.classList.toggle('off', !!v.mute);
   mute.setAttribute('aria-pressed', !!v.mute);
   $('use', mute).setAttribute('href', v.mute ? '#i-muted' : '#i-speaker');
-  $('#mic').classList.toggle('off', S.micMute);
+  $('#mic').classList.toggle('off', !!S.micMute);
+  $('#mic').setAttribute('aria-pressed', !!S.micMute);
   $('#mic').disabled = !hasMic();
-  $('#micMute').checked = S.micMute;
-  if ($('#micPanel').hidden) {
-    $('#micVolume').value = S.mic;
-    showNumber($('#micVolume'), S.mic);
-  }
   $('#down').disabled = $('#up').disabled = !!v.fixed;
   if (turning === null) showVolume();
 

@@ -37,8 +37,7 @@ namespace DacEqSwitcher
         public EqStore Eqs { get; }
         public EqualizerApo Apo { get; }
         public DacControl Dac { get; }
-        public int MicVolume { get; private set; } = -1;   // percent, -1: there is no microphone
-        public bool MicMuted { get; private set; }
+        public bool? MicMuted { get; private set; }   // null: there is no microphone
         public Updater Updater { get; } = new Updater();
         public EqualizerApo.State ApoState { get; private set; }
 
@@ -172,7 +171,7 @@ namespace DacEqSwitcher
                 case "eq": return Eq;
                 case "outs": return Dac.State[OutputKey];
                 case "vol": return Dac.Volume;
-                case "micMute": return audio.MicMuted(ModelName) ? 1.0 : 0.0;
+                case "micMute": return audio.MicMuted(ModelName) == true ? 1.0 : 0.0;
                 default: return Dac.State[type];
             }
         }
@@ -192,12 +191,6 @@ namespace DacEqSwitcher
         }
 
         // ----------------------------------------------------------- microphone --
-        public void SetMicVolume(int percent)
-        {
-            audio.SetMicVolume(ModelName, percent);
-            MicVolume = percent;
-        }
-
         public void MuteMic(bool muted)
         {
             audio.SetMicMuted(ModelName, muted);
@@ -208,9 +201,8 @@ namespace DacEqSwitcher
         /// Looks at what Windows doesn't report. Only while the window is open.
         public void Refresh()
         {
-            int volume = audio.MicVolume(ModelName);
-            bool muted = audio.MicMuted(ModelName), changed = volume != MicVolume || muted != MicMuted;
-            MicVolume = volume;
+            bool? muted = audio.MicMuted(ModelName);
+            bool changed = muted != MicMuted;
             MicMuted = muted;
             changed |= CheckRate();
             CheckApo();

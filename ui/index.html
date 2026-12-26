@@ -23,6 +23,7 @@
         <symbol id="i-down" viewBox="0 0 20 20"><path d="M5 8l5 5 5-5"/></symbol>
         <symbol id="i-grip" viewBox="0 0 20 20"><path d="M7 5h.01M13 5h.01M7 10h.01M13 10h.01M7 15h.01M13 15h.01" stroke-width="2.6"/></symbol>
         <symbol id="i-to" viewBox="0 0 20 20"><path d="M3 10h14M12 5l5 5-5 5"/></symbol>
+        <symbol id="i-more" viewBox="0 0 20 20"><path d="M4.5 10h.01M10 10h.01M15.5 10h.01" stroke-width="2.6"/></symbol>
         <symbol id="i-chevron" viewBox="0 0 20 20"><path d="M8 5l5 5-5 5"/></symbol>
       </defs>
     </svg>
@@ -67,7 +68,7 @@
             <div class="switches">
               <button class="round" id="power" aria-label="Power"><svg class="i"><use href="#i-power"/></svg></button>
               <button class="round" id="mute" aria-label="Mute"><svg class="i"><use href="#i-speaker"/></svg></button>
-              <button class="round" id="mic" aria-label="Microphone" aria-haspopup="dialog"><svg class="i"><use href="#i-microphone"/></svg></button>
+              <button class="round" id="mic" aria-label="Mute microphone"><svg class="i"><use href="#i-microphone"/></svg></button>
             </div>
             <button class="round small" id="down" aria-label="Volume down"><svg class="i" viewBox="0 0 20 20"><path d="M4 10h12"/></svg></button>
             <div id="dial" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="-99" aria-valuemax="0">
@@ -88,12 +89,13 @@
       <div id="p-dac" class="sheet" hidden></div>
 
       <div id="p-eq" hidden>
-        <section class="card profiles">
-          <div class="row"><h2>EQ profiles</h2><button class="btn push" id="newEq">New</button></div>
-          <div class="list" id="eqs"></div>
-        </section>
-        <section class="card" id="editor" hidden>
+        <section class="card" id="editor">
           <div class="row tools">
+            <div class="row" id="profile">
+              <select id="eqs" aria-label="EQ profile"></select>
+              <button class="btn" id="eqMenu" aria-label="More" aria-haspopup="menu"><svg class="i"><use href="#i-more"/></svg></button>
+              <button class="btn" id="newEq">New</button>
+            </div>
             <div class="preamp" id="preamp"><label><span>Preamp</span><input id="preampValue" inputmode="decimal">dB</label><button id="auto">Auto</button></div>
             <label class="row" id="swapLabel">Swap L/R <input type="checkbox" class="sw" id="swap"></label>
             <button class="btn" id="import">Import</button>
@@ -123,11 +125,6 @@
       <div id="p-set" class="sheet" hidden></div>
     </main>
 
-    <div id="micPanel" class="float" role="dialog" aria-label="Microphone" hidden>
-      <h2>Microphone</h2>
-      <div class="opt"><span>Volume</span><span class="slide"><input type="range" id="micVolume" data-unit="%" aria-label="Microphone volume"><span class="db"></span></span></div>
-      <div class="opt"><span>Mute</span><input type="checkbox" class="sw" id="micMute" aria-label="Mute microphone"></div>
-    </div>
     <div id="menu" class="float" role="menu" hidden></div>
     <div id="tip" role="tooltip" hidden></div>
     <dialog id="ruleDialog" aria-label="Rule"></dialog>

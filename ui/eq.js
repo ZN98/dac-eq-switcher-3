@@ -1,4 +1,4 @@
-/* EQ profiles: the list and the editor. Every change is stored and heard right away. */
+/* EQ profiles: the picker and the editor. Every change is stored and heard right away. */
 
 import { $, $$, askName, confirm, esc, fill, icon, iconButton, menu, note, pointer, unused } from './dom.js';
 import { TYPES, filterInGap, flatFilters, hasGain, retype, shape, typeName, works } from './filters.js';
@@ -79,12 +79,9 @@ async function storeAll() {
 const list = $('#eqs');
 
 function renderList() {
-  const html = S.eqs
-    .map((name) => `<button data-name="${esc(name)}"${name === E?.name ? ' aria-current="true"' : ''}><span>${esc(name)}</span></button>`)
-    .join('');
-  const focused = list.contains(document.activeElement);
-  if (fill(list, html) && focused) $('[aria-current]', list)?.focus();
-  $('[aria-current]', list)?.scrollIntoView({ block: 'nearest' });
+  fill(list, S.eqs.map((name) => `<option>${esc(name)}</option>`).join('') || '<option>No EQ profiles</option>');
+  list.disabled = !S.eqs.length;
+  if (E) list.value = E.name;
 }
 
 const askEqName = (title, value, ok, own) => askName({ title, value, ok, own, taken: [NO_EQ, ...S.eqs], file: true });
@@ -139,29 +136,15 @@ async function importFiles() {
 }
 
 function setUpList() {
+  list.onchange = () => load(list.value);
   $('#newEq').onclick = create;
-  list.onclick = ({ target }) => target.closest('button') && load(target.closest('button').dataset.name);
-  list.onkeydown = (e) => {
-    const name = S.eqs[S.eqs.indexOf(E.name) + ({ ArrowDown: 1, ArrowUp: -1 }[e.key] ?? NaN)];
-    if (name) load(name);
-    else if (e.key === 'F2') rename();
-    else if (e.key === 'Delete') remove();
-    else return;
-    e.preventDefault();
-  };
-  list.oncontextmenu = async (e) => {
-    e.preventDefault();
-    const button = e.target.closest('button');
-    if (!button) return;
-    const at = pointer(e);
-    if (button.dataset.name !== E.name) await load(button.dataset.name);
-    menu(at, [
+  $('#eqMenu').onclick = () =>
+    menu($('#eqMenu'), [
       { label: 'Rename', act: rename },
       { label: 'Duplicate', act: duplicate },
       { label: 'Export', act: exportEq },
       { label: 'Delete', act: remove },
     ]);
-  };
 }
 
 /* ---- the editor: preamp, channels and tabs ---- */
@@ -201,7 +184,7 @@ async function checkFiles() {
 }
 
 function renderEditor() {
-  $('#editor').hidden = !E;
+  for (const part of ['#eqMenu', '#preamp', '#swapLabel', '#import', '#parts', '#channels', '#tabs', '#locked']) $(part).hidden = !E;
   if (!E) return;
   const { eq } = E;
   $('#swap').checked = eq.swap;

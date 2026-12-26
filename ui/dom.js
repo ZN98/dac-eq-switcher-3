@@ -63,13 +63,6 @@ function closeOutside(element, opener, onClose) {
   return close;
 }
 
-/** Opens a small window with controls by a button. */
-export function flyout(element, opener) {
-  element.hidden = false;
-  place(element, opener.getBoundingClientRect());
-  closeOutside(element, opener);
-}
-
 /** Where a right-click was, as something to open a menu at. */
 export const pointer = (e) => ({ getBoundingClientRect: () => ({ left: e.clientX, top: e.clientY, bottom: e.clientY - 4 }) });
 

@@ -3,7 +3,7 @@
 import { picker, row, segments, show, showNumber, slider, toggle, watch } from './controls.js';
 import { $, $$, confirm, esc, icon, note } from './dom.js';
 import { send } from './host.js';
-import { FILTERS, KNOB_ACTIONS, PHONES, S, hasMic, idle, inputs, isDx1, outputs } from './state.js';
+import { FILTERS, KNOB_ACTIONS, PHONES, S, idle, inputs, isDx1, outputs } from './state.js';
 import { setVolume, slideVolume } from './volume.js';
 
 const page = $('#p-dac');
@@ -16,13 +16,8 @@ function buildDx1() {
   const playThrough = outputs().map(([value, name]) => `<option value="${value}">${name}</option>`);
   // what a scene holds is framed together with the buttons that store it
   page.innerHTML =
-    `<section class="col scene" aria-label="Scene settings"><div class="row"><h2>Scenes</h2><div class="scenes">${scenes}</div></div>` +
-    card(
-      'Input',
-      segments('input', 'Source', inputs()) +
-        segments('optMode', 'Optical compatibility', ['Mode 1', 'Mode 2']) +
-        slider('mic', 'Microphone volume', 0, 100, '%'),
-    ) +
+    `<section class="col scene" aria-label="Scene settings"><div class="save"><h2>Scenes</h2><div class="scenes">${scenes}</div></div>` +
+    card('Input', segments('input', 'Source', inputs()) + segments('optMode', 'Optical compatibility', ['Mode 1', 'Mode 2'])) +
     card(
       'Output',
       row('Play through', `<select aria-label="Play through" data-key="mask">${playThrough.join('')}</select>`) +
@@ -84,16 +79,10 @@ function buildDx5() {
 }
 
 export function setUp() {
-  watch(page, change, (key, value, range) => {
-    if (key === 'mic') {
-      showNumber(range, value);
-      send('mic', { value });
-    } else showNumber(range, (range.value = slideVolume(key, value)));
-  });
+  watch(page, change, (key, value, range) => showNumber(range, (range.value = slideVolume(key, value))));
 }
 
 async function change(key, value) {
-  if (key === 'mic') return send('mic', { value });
   if (key === 'vol' || key === 'optVol') {
     await setVolume(key, value);
     return render();
@@ -126,11 +115,10 @@ export function render() {
   if (!isDx1()) return show(page, v);
   const off = Object.keys(idle).filter((key) => idle[key](v));
   if (S.cap != null) off.push('fixed');
-  if (!hasMic()) off.push('mic');
   if (!v.remote) off.push('arrow', 'rmute');
   // fixed 0 dB leaves out headphones
   $$('[data-key=mask] option', page).forEach((option) => (option.hidden = !!v.fixed && !!(option.value & PHONES)));
-  show(page, { ...v, mic: hasMic() ? S.mic : null }, off);
+  show(page, v, off);
 }
 
 /* ---- what the knob and remote step through ---- */

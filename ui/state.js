@@ -73,7 +73,7 @@ export const idle = {
   target: (v) => !both(v) || v.fixed || v.link,
 };
 
-export const hasMic = () => S.mic >= 0 && !(isDx1() && S.v.input === 1);
+export const hasMic = () => S.micMute != null && !(isDx1() && S.v.input === 1);
 
 /* ---- volume ---- */
 export const LOUD = -10;

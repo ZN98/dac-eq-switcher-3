@@ -431,6 +431,7 @@ main > div {
 }
 
 #eqPick,
+#eqs,
 #default {
   width: 248px;
 }
@@ -667,18 +668,21 @@ main > div {
   background: var(--side);
 }
 
-.scene > .row {
+.scene > .save {
   flex: none;
-  height: 53px;
+  height: 101px;
   margin-bottom: -14px;
-  padding: 0 21px;
+  padding: 10px 21px 0;
+}
+
+.scene h2 {
+  line-height: 41px;
 }
 
 .scenes {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
   gap: 8px;
-  margin-left: auto;
 }
 
 .head {
@@ -688,8 +692,7 @@ main > div {
   height: 41px;
 }
 
-.sheet :is(select, .opt .group, .slide),
-.scenes {
+.sheet :is(select, .opt .group, .slide) {
   width: 270px;
 }
 
@@ -749,44 +752,8 @@ button.opt .i {
 }
 
 /* ---- EQ profiles ---- */
-#p-eq {
-  display: grid;
-  grid-template-columns: 210px minmax(0, 1fr);
-  gap: 16px;
-}
-
-.profiles {
-  padding: 18px 14px 14px;
-}
-
-.profiles > .row {
-  margin-bottom: 12px;
-  padding-left: 12px;
-}
-
-#eqs button {
-  display: block;
-  width: 100%;
-  height: 38px;
-  margin-bottom: 2px;
-  padding: 0 12px;
-  border-radius: 8px;
-  overflow: hidden;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-#eqs button:hover {
-  background: var(--inset);
-}
-
-#eqs [aria-current] {
-  background: var(--chosen) !important;
-  color: var(--chosen-text);
-}
-
 #editor {
+  height: 100%;
   padding: 18px 20px 20px;
 }
 
@@ -795,6 +762,19 @@ button.opt .i {
   gap: 20px;
   height: 34px;
   margin-bottom: 12px;
+}
+
+#profile {
+  gap: 8px;
+}
+
+#eqMenu {
+  width: 34px;
+  padding: 0;
+}
+
+#eqMenu .i {
+  vertical-align: middle;
 }
 
 #swapLabel {
@@ -1328,28 +1308,6 @@ button.opt .i {
   border-radius: 10px;
   background: var(--card);
   box-shadow: 0 10px 30px #0009;
-}
-
-#micPanel {
-  width: 300px;
-  padding: 14px 18px 8px;
-  border-radius: 12px;
-}
-
-#micPanel .opt {
-  height: 44px;
-}
-
-#micPanel .slide {
-  gap: 8px;
-}
-
-#micPanel .slide input {
-  width: 110px;
-}
-
-#micPanel .db {
-  width: 38px;
 }
 
 #menu {
