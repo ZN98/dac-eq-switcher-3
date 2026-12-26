@@ -11,6 +11,7 @@ const quiet = (key) => () => Math.min(-30, S.v[key] ?? -30);
 /* kind: switch (1 or 0), list (one of options, as [value, name]), balance (the same, from left to right), db or percent.
    start: the value it begins with, if it isn't how the DAC is set. short: its value in few words.
    menu: its name under its heading in the menu, where that says enough. */
+const RATES = [44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000, 705600, 768000];
 const SHARED = {
   eq: {
     name: 'EQ profile',
@@ -38,6 +39,7 @@ const SHARED = {
   micVol: { name: 'Microphone volume', menu: 'Microphone', kind: 'percent', start: () => S.micVol ?? 50 },
   power: { name: 'DAC power', kind: 'switch' },
   remote: { name: 'Remote', menu: 'Remote on/off', kind: 'switch' },
+  rate: { name: 'Sample rate', kind: 'list', options: () => RATES.map((hz) => [hz, hz / 1000 + ' kHz']) },
 };
 
 const dx1List = (name, key, menu) => ({ name, menu, kind: 'list', options: () => numbered(DX1_OPTIONS[key]) });
@@ -46,6 +48,7 @@ const DX1 = {
   bal: { name: 'Analog balance', menu: 'Analog', kind: 'balance', options: () => balances },
   optBal: { name: 'Optical balance', menu: 'Optical', kind: 'balance', options: () => balances },
   optVol: { name: 'Optical volume', menu: 'Optical output', kind: 'db', start: quiet('optVol') },
+  fixed: { name: 'Fixed 0 dB', kind: 'switch' },
   link: { name: 'Link volumes', kind: 'switch' },
   optMode: dx1List('Optical input mode', 'optMode'),
   target: dx1List('Knob adjusts', 'target'),
@@ -67,18 +70,17 @@ function dx5(key) {
 const UNKNOWN = { name: 'Not on this DAC', kind: 'list', options: () => [] };
 export const setting = (t) => SHARED[t] ?? (isDx1() ? DX1[t] : dx5(t)) ?? UNKNOWN;
 
-/* The menu for adding an action, column by column, with the headings and the order of DAC settings. Fixed 0 dB isn't here: set by
-   mistake it would play at full volume. */
+/* The menu for adding an action, column by column, with the headings and the order of DAC settings. */
 const MENU = [
   [
     ['EQ', ['eq', 'eqOn']],
-    ['Volume', ['link', 'vol', 'optVol', 'cap', 'micVol']],
+    ['Volume', ['fixed', 'link', 'vol', 'optVol', 'cap', 'micVol']],
     ['Balance', ['bal', 'optBal']],
     ['Mute', ['mute', 'micMute']],
   ],
   [
     ['Scenes', ['scene']],
-    ['Input', ['input', 'optMode']],
+    ['Input', ['input', 'optMode', 'rate']],
     ['Output', ['outs', 'gain', 'filter', 'crossfeed']],
   ],
   [
@@ -89,12 +91,15 @@ const MENU = [
   ],
 ];
 const SET_ONCE = ['bal', 'optBal', 'optMode', 'standby', 'k1', 'k2', 'remote', 'arrow', 'rmute'];
+// fixed 0 dB: set by mistake it would play at full volume
+const ONLY_READ = ['fixed', 'rate'];
 /* without: what one of the two can't do, or has another way for (No EQ is one of the EQ profiles).
    advanced: what is usually set once and left alone. */
 const FOR = {
-  hotkeys: { without: ['cap'], advanced: [...SET_ONCE, 'off'] },
-  tray: { without: ['cap'], advanced: [...SET_ONCE, 'off'] },
-  rules: { without: ['scene', 'eqOn'], advanced: [...SET_ONCE, 'show', 'home'] },
+  hotkeys: { without: ['cap', ...ONLY_READ], advanced: [...SET_ONCE, 'off'] },
+  tray: { without: ['cap', ...ONLY_READ], advanced: [...SET_ONCE, 'off'] },
+  rules: { without: ['scene', 'eqOn', ...ONLY_READ], advanced: [...SET_ONCE, 'show', 'home'] }, // what rules can wait for besides the usual conditions, which have a menu of their own
+  conditions: { without: ['cap', 'input', 'outs', 'gain'], advanced: MENU.flat().flatMap(([, keys]) => keys) },
 };
 
 /** The rest of the DX5 II's own settings, under the headings of its cards. */
@@ -104,15 +109,15 @@ function dx5Rest() {
   return S.dac.settings.filter(({ key }) => key !== 'out' && !listed.includes(key)).map((s) => [headingOf(s), s.key]);
 }
 
-/** Puts groups into three columns of about the same height. */
-function spread(groups) {
-  const columns = [[], [], []];
+/** Puts groups into columns of about the same height. */
+function spread(groups, count) {
+  const columns = Array.from({ length: count }, () => []);
   const height = (column) => column.reduce((sum, [, keys]) => sum + keys.length + 1, 0);
   for (const group of groups) columns.reduce((low, column) => (height(column) < height(low) ? column : low)).push(group);
   return columns;
 }
 
-/** The menu for 'rules', 'hotkeys' or 'tray' (the menu of the tray icon), as columns for addMenu: the usual settings and the advanced ones. */
+/** The menu for 'rules' (what they do), 'conditions' (what they wait for), 'hotkeys' or 'tray' (the menu of the tray icon), as columns for addMenu: the usual settings and the advanced ones. */
 export function actionMenu(where) {
   const { without, advanced } = FOR[where];
   const rest = isDx1() ? [] : dx5Rest();
@@ -126,6 +131,7 @@ export function actionMenu(where) {
         .map(pick((t) => advanced.includes(t)))
         .map(([heading, keys]) => [heading, [...keys, ...rest.filter(([own]) => own === heading).map(([, key]) => key)]])
         .filter(([, keys]) => keys.length),
+      where === 'conditions' ? 4 : 3,
     ),
   };
 }
@@ -149,7 +155,7 @@ const STEPS = {
 };
 
 /* ---- in words ---- */
-function valueName(t, v) {
+export function valueName(t, v) {
   const { kind, options, short } = setting(t);
   if (NUMBERS[kind]) return v + NUMBERS[kind].unit;
   if (kind === 'switch') return v ? 'on' : 'off';

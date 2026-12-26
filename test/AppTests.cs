@@ -74,6 +74,7 @@ namespace DacEqSwitcher.Tests
             TrayMenu(loop);
             Notifications(loop);
             Closing(loop);
+            Waiting(loop);
             AtOnce(loop);
             BigFiles(loop);
             Eqs(loop);
@@ -231,9 +232,9 @@ namespace DacEqSwitcher.Tests
                 t.App.DeleteEq("HD 600");
                 Check.Same("No EQ No EQ", t.App.Settings.Rules[0].Do[0].Value + " " + t.App.Eq, "and a deleted one");
 
-                t.App.SetRules(new List<Rule> { t.Rule("All sorts", "all", 1.0, "k1", 3, "off", 0, "standby", 2, "target", 1, "link", 1, "outs", 5) });
+                t.App.SetRules(new List<Rule> { t.Rule("All sorts", "lock", 1.0, "k1", 3, "off", 0, "standby", 2, "target", 1, "link", 1, "outs", 5) });
                 string before = string.Join(" ", new[] { "k1", "off", "standby", "target", "link", "mask" }.Select(k => t.App.Dac.State[k]));
-                t.Around.True.Add("all");
+                t.Around.True.Add("lock");
                 t.App.RunRules();
                 Check.Same(null, Rule.FromJson(t.Rule("No", "lock", 1.0, "fixed", 1).ToJson()), "fixed 0 dB isn't for rules");
                 t.Settle();
@@ -433,6 +434,58 @@ namespace DacEqSwitcher.Tests
                 t.Keyboard.Press(0, 0x7C);
                 Check.That(t.App.Dac.State["bal"] == -7 && t.Audio.Volume == 100, "a key moves both, as far as they go");
                 t.App.SetHotkeys(new List<Hotkey>());
+            }
+        }
+
+        /// Rules can wait for any setting.
+        static void Waiting(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                bool live() => t.App.LiveRules.Any();
+                void wait(string type, object value, bool not = false)
+                {
+                    var rule = t.Rule("A", type, value, "bright", 0);
+                    rule.When[0].Not = not;
+                    Check.That(Rule.FromJson((Obj)Json.Parse(Json.Write(rule.ToJson()))) != null, "a rule can wait for " + type);
+                    t.App.SetRules(new List<Rule> { rule });
+                }
+                t.AddEq("Rock", 3);
+                wait("filter", 6.0);
+                Check.That(!live(), "another filter");
+                t.App.SetDac("filter", 6);
+                Check.That(live(), "the filter it waits for");
+                wait("vol", -30.0);
+                t.App.SetDac("vol", -30);
+                Check.That(!live(), "not above");
+                t.App.SetDac("vol", -29);
+                Check.That(live(), "above");
+                wait("vol", -30.0, true);
+                Check.That(!live(), "at most");
+                wait("fixed", 1.0, true);
+                Check.That(live(), "fixed 0 dB is off");
+                wait("rate", 96000.0);
+                t.Sim.TurnedTo(0x1107, 96000);
+                Check.That(loop.Until(live), "a sample rate");
+                wait("eq", "Rock");
+                Check.That(!live(), "another EQ");
+                t.App.PickEq("Rock");
+                Check.That(live(), "an EQ");
+                t.App.RenameEq("Rock", "Metal");
+                Check.That(live() && "Metal".Equals(t.App.Settings.Rules[0].When[0].Value), "under its new name");
+                wait("eqOn", 1.0, true);
+                t.App.SetEqOn(false);
+                Check.That(live(), "the EQ is off");
+                wait("micMute", 1.0);
+                t.App.MuteMic(true);
+                Check.That(live(), "the microphone is muted");
+                wait("micVol", 50.0);
+                t.App.SetMicVolume(20);
+                Check.That(!live(), "its volume");
+                wait("scene", 2.0);
+                t.App.Dac.RecallScene(2);
+                Check.That(loop.Until(live), "a scene");
+                Check.That(Rule.FromJson((Obj)Json.Parse(Json.Write(t.Rule("A", "cap", -20.0, "bright", 0).ToJson()))) == null, "but not for a volume limit");
             }
         }
 

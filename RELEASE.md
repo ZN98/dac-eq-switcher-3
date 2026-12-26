@@ -1,5 +1,6 @@
 - New page: Hotkeys. A key can do one or more things: toggle, set, step through or turn up and down almost anything on the DAC, the EQ and the microphone, also only while the key is held.
 - Rules can now set almost every setting of the DAC. Settings to add are under headings, and the ones you rarely need under Advanced.
+- Rules can wait for every setting too: an EQ, a volume, the sample rate, a scene, mute and more, under Advanced.
 - The app no longer asks about loud volumes. Only fixed 0 dB is still asked about.
 - The EQ switches faster when you change the input: it no longer waits for Windows to report a new sample rate first.
 - DAC settings: "Save to C1", "C2" and "C3" save the current settings to that scene, with no delay or cut in the sound. It asks first. A frame shows which cards belong to a scene.

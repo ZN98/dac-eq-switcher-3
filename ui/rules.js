@@ -17,6 +17,7 @@ import {
   setting,
   startValue,
   valueControl,
+  valueName,
 } from './actions.js';
 import { $, $$, askName, confirm, esc, fill, icon, menu, pointer, sortable, unused } from './dom.js';
 import { call, send } from './host.js';
@@ -42,6 +43,19 @@ const CONDITIONS = {
   lock: { name: 'PC', menu: 'Locked', kind: 'verb', verbs: ['is locked', 'is not locked'], start: () => 1 },
 };
 
+/* Any other setting can be waited for too. A switch is on or off; a volume is compared; the rest is one of a list. */
+const ABOVE = ['is above', 'is at most'];
+function condition(t) {
+  if (CONDITIONS[t]) return CONDITIONS[t];
+  const own = setting(t);
+  if (own.kind === 'switch') return { ...own, kind: 'verb', verbs: ['is on', 'is off'], start: () => 1 };
+  if (own.kind === 'db' || own.kind === 'percent') return { ...own, kind: 'level', verbs: ABOVE, start: () => (t === 'micVol' ? 50 : -30) };
+  return { ...own, kind: 'list', start: () => own.start?.() ?? S.v[t] ?? own.options()[0]?.[0] };
+}
+
+/** Whether a condition would hold if its setting were v. */
+const holdsWith = (c, v) => (condition(c.t).kind === 'level' ? v > c.v : v === c.v) !== !!c.op;
+
 const CONDITION_MENU = [
   [
     ['DAC', ['input', 'out', 'gain']],
@@ -63,7 +77,7 @@ function days(bits) {
 }
 
 function describeCondition({ t, op, v }) {
-  const { name, kind, options, verbs } = CONDITIONS[t];
+  const { name, kind, options, verbs } = condition(t);
   switch (kind) {
     case 'list':
       return `${name} ${IS[op]} ${options().find(([value]) => value === v)?.[1] ?? ''}`;
@@ -71,6 +85,8 @@ function describeCondition({ t, op, v }) {
       return `${program(v)} ${IS[op]} ${t === 'front' ? 'in front' : 'open'}`;
     case 'verb':
       return `${name} ${verbs[op]}`;
+    case 'level':
+      return `${name} ${verbs[op]} ${valueName(t, v)}`;
     case 'minutes':
       return `PC is idle ${verbs[op]} ${v} minutes`;
     case 'time':
@@ -113,12 +129,12 @@ async function remove(i) {
   return sure;
 }
 
-const lowerFirst = (text) => text[0].toLowerCase() + text.slice(1);
+const lowerFirst = (text) => (/^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text);
 
 function ruleHtml(rule, i) {
   const live = S.live.includes(i);
   const when = rule.when
-    .map((c) => (CONDITIONS[c.t].kind === 'program' || c.t === 'lock' ? describeCondition(c) : lowerFirst(describeCondition(c))))
+    .map((c) => (condition(c.t).kind === 'program' || c.t === 'lock' ? describeCondition(c) : lowerFirst(describeCondition(c))))
     .join(' and ');
   const does = rule.do.map((a) => `<span class="${S.lost[i].includes(a.t) ? 'lost' : ''}">${esc(describe(a))}</span>`).join('');
   return `<div class="rule${rule.on ? '' : ' no'}" data-i="${i}">
@@ -175,17 +191,16 @@ function conflicts({ when, do: does }) {
   when.forEach((a, i) =>
     when.forEach((b, k) => {
       // a program that has to be open and closed, or in front and closed
-      const programs = CONDITIONS[a.t].kind === 'program' && CONDITIONS[b.t].kind === 'program';
+      const programs = condition(a.t).kind === 'program' && condition(b.t).kind === 'program';
       if (programs && a.v && a.v === b.v && !a.op && b.op && (b.t === 'run' || a.t === b.t)) w.add(i).add(k);
     }),
   );
   when.forEach((c, i) => {
     // an action that ends its own rule
-    const k = does.findIndex((a) => (a.t === 'outs' ? 'out' : a.t) === c.t);
-    if (k >= 0 && !!c.op === (does[k].v === c.v)) {
-      w.add(i);
-      d.add(k);
-    }
+    const k = does.findIndex((a) => (a.t === 'outs' ? 'out' : a.t) === c.t || (a.t === 'cap' && c.t === 'vol' && !c.op && a.v <= c.v));
+    if (k < 0 || (does[k].t !== 'cap' && holdsWith(c, does[k].v))) return;
+    w.add(i);
+    d.add(k);
   });
   const volume = does.findIndex((a) => a.t === 'vol');
   const limit = does.findIndex((a) => a.t === 'cap');
@@ -205,13 +220,15 @@ function problem(rule, others) {
 }
 
 function conditionControls({ t, op, v }) {
-  const { name, kind, options, verbs = IS } = CONDITIONS[t];
+  const { name, kind, options, verbs = IS } = condition(t);
   const verb = select('op', 'Match', numbered(verbs), op);
   switch (kind) {
     case 'list':
       return verb + optionControl(name, options(), v);
     case 'verb':
       return verb;
+    case 'level':
+      return verb + valueControl({ t, v });
     case 'minutes':
       return `${verb}${number(name, v, { min: 1, max: 600, step: 1, unit: 'minutes' })}`;
     case 'program':
@@ -266,12 +283,12 @@ function edit(i) {
 
   function addCondition(button) {
     const used = rule.when.map((c) => c.t).filter((t) => t !== 'run'); // several programs are fine
-    const nameOf = (t) => ({ out: 'Output', input: 'Input' })[t] ?? CONDITIONS[t].menu ?? CONDITIONS[t].name;
+    const nameOf = (t) => ({ out: 'Output', input: 'Input', scene: 'Scene' })[t] ?? condition(t).menu ?? condition(t).name;
     const add = (t) => {
-      rule.when.push({ t, op: 0, v: CONDITIONS[t].start() });
+      rule.when.push({ t, op: 0, v: condition(t).start() });
       refresh();
     };
-    menu(button, addMenu(CONDITION_MENU, used, nameOf, add));
+    menu(button, addMenu(CONDITION_MENU, used, nameOf, add), undefined, addMenu(actionMenu('conditions').advanced, used, nameOf, add));
   }
 
   function refresh() {
@@ -280,7 +297,7 @@ function edit(i) {
     dialog.innerHTML =
       `<div class="title"><input type="text" maxlength="40" aria-label="Name" autocomplete="off" spellcheck="false" value="${esc(rule.name)}"></div><div class="sides"><section data-list="when"><h2>When</h2>` +
       rule.when
-        .map((c, k) => part(CONDITIONS[c.t].kind === 'program' ? 'Program' : CONDITIONS[c.t].name, conditionControls(c), wrong.w.has(k)))
+        .map((c, k) => part(condition(c.t).kind === 'program' ? 'Program' : condition(c.t).name, conditionControls(c), wrong.w.has(k)))
         .join('<div class="and">and</div>') +
       '<button class="btn" data-add aria-haspopup="menu">Add condition</button></section><section data-list="do"><h2>Do this</h2>' +
       rule.do.map((a, k) => part(setting(a.t).name, valueControl(a), wrong.d.has(k))).join('') +
@@ -330,7 +347,7 @@ function edit(i) {
 
   /** Takes over what a control for one of a few choices says. */
   const choose = (side, chosen, raw) => {
-    chosen.v = side === 'when' ? CONDITIONS[chosen.t].options()[raw][0] : readValue(chosen, raw);
+    chosen.v = side === 'when' && CONDITIONS[chosen.t] ? CONDITIONS[chosen.t].options()[raw][0] : readValue(chosen, raw);
   };
 
   dialog.onchange = ({ target }) => {

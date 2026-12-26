@@ -43,13 +43,19 @@ namespace DacEqSwitcher
             ["do"] = Do.Select(a => (object)new Obj { ["t"] = a.Type, ["v"] = a.Value }).ToList(),
         };
 
+        /// An EQ it waits for got another name, or was deleted.
+        public void RenameEq(string from, string to)
+        {
+            foreach (var c in When.Where(c => c.Type == "eq" && from.Equals(c.Value))) c.Value = to;
+        }
+
         /// Null if it isn't a rule this version knows.
         public static Rule FromJson(Obj o)
         {
             var rule = new Rule { Name = o.Str("name"), On = o.Flag("on", true), Keep = o.Flag("keep"), Notify = Notices.Own(o) };
             foreach (var c in o.Items("when").OfType<Obj>()) rule.When.Add(new Condition { Type = c.Str("t"), Not = c.Int("op") == 1, Value = Plain(c, "v") });
             foreach (var a in o.Items("do").OfType<Obj>()) rule.Do.Add(new RuleAction { Type = a.Str("t"), Value = Plain(a, "v") });
-            bool known = rule.When.Count > 0 && rule.When.All(c => Array.IndexOf(Conditions, c.Type) >= 0)
+            bool known = rule.When.Count > 0 && rule.When.All(c => CanWaitFor(c.Type) && c.Type == "eq" == (c.Value is string && !Surroundings.Knows(c.Type)))
                 && rule.Do.Count > 0 && rule.Do.All(a => CanSet(a.Type) && (a.Type == "eq" ? a.Value is string : a.Value is double));
             return known ? rule : null;
         }
@@ -57,7 +63,8 @@ namespace DacEqSwitcher
         /// Fixed 0 dB would ignore a volume limit. A scene is several settings at once, which couldn't be put back one by one.
         static bool CanSet(string type) => type != null && type != "fixed" && type != "scene" && !type.StartsWith("cyc");
 
-        static readonly string[] Conditions = { "out", "input", "gain", "run", "front", "full", "time", "day", "idle", "lock" };
+        /// A volume limit is only ever set by rules.
+        static bool CanWaitFor(string type) => type != null && type != "cap" && !type.StartsWith("cyc");
 
         static object Plain(Obj o, string key) => o.TryGetValue(key, out var v) && v is bool b ? (b ? 1.0 : 0.0) : v;
     }

@@ -29,6 +29,10 @@ namespace DacEqSwitcher
 
         public bool Locked { set { locked = value; Changed?.Invoke(); } }
 
+        /// Whether a condition is about the PC. The others are about the DAC and the EQ.
+        public static bool Knows(string type) => Array.IndexOf(types, type) >= 0;
+        static readonly string[] types = { "run", "front", "full", "lock", "idle", "day", "time" };
+
         /// Watches what these rules need.
         public virtual void Watch(IList<Rule> rules)
         {

@@ -163,7 +163,12 @@ namespace DacEqSwitcher
             if (Dac.Known)
             {
                 // turning the knob gets here many times a second; the PC doesn't have to be looked at each time
-                if (Environment.TickCount - looked > LookMs || !dacChanging) { around.Look(); looked = Environment.TickCount; }
+                if (Environment.TickCount - looked > LookMs || !dacChanging) 
+                {
+                    around.Look();
+                    if (Waits("micMute", "micVol")) LookAtMic();
+                    looked = Environment.TickCount;
+                }
                 var before = engine.Live;
                 var started = engine.Run(Settings.Rules);
                 Dac.Ceiling = engine.VolumeLimit;
@@ -178,6 +183,14 @@ namespace DacEqSwitcher
             Changed?.Invoke();
         }
 
+        bool Waits(params string[] types) => Settings.Rules.Any(r => types.Any(r.Uses));
+
+        /// Something was changed by hand that the DAC doesn't report. Rules may wait for it.
+        void ChangedByHand(params string[] types)
+        {
+            if (Waits(types)) RunRules(); else Changed?.Invoke();
+        }
+
         /// Replaces the list. Rules that stayed the same keep running as they are.
         public void SetRules(List<Rule> rules)
         {
@@ -190,9 +203,11 @@ namespace DacEqSwitcher
 
         public bool Holds(Condition c)
         {
-            if (c.Type != "out" && c.Type != "input" && c.Type != "gain") return around.Holds(c);
-            string key = c.Type == "out" ? OutputKey : c.Type;
-            return Dac.State.Has(key) && Dac.State[key] == c.Number != c.Not;
+            if (Surroundings.Knows(c.Type)) return around.Holds(c);
+            object now = c.Type == "micMute" ? (MicMuted == null ? null : (object)(MicMuted == true ? 1.0 : 0.0)) : c.Type == "micVol" ? (double?)MicVolume : Get(c.Type == "out" ? "outs" : c.Type);
+            if (now == null) return false;
+            bool level = c.Type == "vol" || c.Type == "optVol" || c.Type == "micVol";
+            return (level ? (double)now > (double)c.Value : now.Equals(c.Value)) != c.Not;
         }
 
         string OutputKey => Dac.Model.Kind == "dx5" ? "out" : "mask";
@@ -236,7 +251,7 @@ namespace DacEqSwitcher
                 audio.SetMicMuted(ModelName, muted);
                 windowsMic = muted;
             }
-            Changed?.Invoke();
+            ChangedByHand("micMute");
         }
 
         public void SetMicVolume(double percent)
@@ -248,7 +263,7 @@ namespace DacEqSwitcher
                 audio.SetMicVolume(ModelName, volume);
                 windowsMicVolume = volume;
             }
-            Changed?.Invoke();
+            ChangedByHand("micVol", "micMute");
         }
 
         void LookAtMic()
@@ -342,7 +357,7 @@ namespace DacEqSwitcher
             Set("eq", name);
             if (!engine.HoldsEq) { Settings.DefaultEq = Eq; Settings.Save(); }
             ApplyEq();
-            Changed?.Invoke();
+            ChangedByHand("eq");
         }
 
         public void SetDefaultEq(string name)
@@ -351,7 +366,7 @@ namespace DacEqSwitcher
             Settings.Save();
             if (engine.HoldsEq) engine.EqAfter = name; else Set("eq", name);
             ApplyEq();
-            Changed?.Invoke();
+            ChangedByHand("eq");
         }
 
         public void SetEqOn(bool on)
@@ -360,7 +375,7 @@ namespace DacEqSwitcher
             Settings.Save();
             appliedOnce = true;
             ApplyEq();
-            Changed?.Invoke();
+            ChangedByHand("eqOn");
         }
 
         // ------------------------------------------------------------------- EQs --
@@ -480,6 +495,7 @@ namespace DacEqSwitcher
         void Replace(string from, string to)
         {
             foreach (var a in Settings.Rules.SelectMany(r => r.Do).Where(a => a.Type == "eq" && from.Equals(a.Value))) a.Value = to;
+            foreach (var rule in Settings.Rules) rule.RenameEq(from, to);
             engine.RenameEq(from, to);
             string now = Eqs.Exists(to) ? to : null;
             foreach (var action in Settings.Hotkeys.SelectMany(h => h.Do)) action.RenameEq(from, now);
