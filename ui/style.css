@@ -364,7 +364,7 @@ nav b {
   border-top: 1px solid var(--line);
 }
 
-/* The DAC and Equalizer APO: a dot in the colour of their state, and the state in words */
+/* The DAC and Equalizer APO: the state in words, or while only the icons show, a dot in its colour */
 .stat {
   --state: var(--good);
   position: relative;
@@ -373,7 +373,7 @@ nav b {
   justify-content: space-between;
   gap: 0 8px;
   width: 185px;
-  padding: 3px 12px 3px 40px;
+  padding: 3px 12px;
   border-radius: 8px;
   font-size: 12px;
   line-height: 1.4;
@@ -390,21 +390,31 @@ nav b {
   background: var(--state);
 }
 
-/* While only the icons show, the sample rate stands in for the DAC's dot */
+/* The sample rate glows as on the DAC's own screen. While only the icons show, it stands in for the DAC's dot. */
+#dacRate,
+#dacStat:not(.off) .v {
+  color: #fff;
+  text-shadow: 0 0 7px #fffb;
+}
+
 #dacRate {
   position: absolute;
   left: -12px;
   width: 65px;
-  color: var(--muted);
   font-size: 11px;
   font-style: normal;
   line-height: 18px;
   text-align: center;
+}
+
+.stat::before,
+#dacRate {
   transition: opacity 0.15s;
 }
 
 nav:is(:hover, :has(:focus-visible)) #dacRate,
-nav:not(:hover, :has(:focus-visible)) #dacStat:has(#dacRate:not(:empty))::before {
+nav:is(:hover, :has(:focus-visible)) .stat::before,
+#dacStat:has(#dacRate:not(:empty))::before {
   opacity: 0;
 }
 
