@@ -41,7 +41,7 @@ const SHARED = {
 
 const dx1List = (name, key, menu) => ({ name, menu, kind: 'list', options: () => numbered(DX1_OPTIONS[key]) });
 const DX1 = {
-  optVol: { name: 'Optical volume', menu: 'Optical', kind: 'db', start: quiet('optVol') },
+  optVol: { name: 'Optical volume', menu: 'Optical output', kind: 'db', start: quiet('optVol') },
   link: { name: 'Link volumes', kind: 'switch' },
   optMode: dx1List('Optical compatibility', 'optMode'),
   target: dx1List('Knob controls', 'target'),

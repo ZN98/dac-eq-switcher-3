@@ -29,7 +29,7 @@ function buildDx1() {
       'Volume',
       toggle('fixed', 'Fixed 0 dB') +
         slider('vol', 'Line out / headphones', -99, 0, ' dB') +
-        slider('optVol', 'Optical', -99, 0, ' dB') +
+        slider('optVol', 'Optical output', -99, 0, ' dB') +
         toggle('link', 'Link volumes'),
     ) +
     '</section><div class="col">' +
