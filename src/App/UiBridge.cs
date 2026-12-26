@@ -82,7 +82,7 @@ namespace DacEqSwitcher
                 ["t"] = "state",
                 ["dac"] = new Obj
                 {
-                    ["name"] = app.ModelName, ["kind"] = dac.Model?.Kind ?? "dx1", ["scenes"] = dac.Model?.Scenes ?? 3, ["settings"] = dac.Model?.Describe()?.ToList(),
+                    ["name"] = app.ModelName, ["kind"] = dac.Model?.Kind ?? "dx1", ["scenes"] = dac.Model?.Scenes ?? 3, ["settings"] = dac.Model?.Describe()?.ToList(), ["choices"] = Choices(dac.Model ?? new Dx1()),
                     ["on"] = dac.Known, ["paused"] = dac.Paused, ["scene"] = dac.Scene, ["firmware"] = settings.Firmware,
                 },
                 ["v"] = values,
@@ -95,10 +95,18 @@ namespace DacEqSwitcher
                 ["hotkeys"] = settings.Hotkeys.Select(HotkeyState).ToList(),
                 ["apo"] = app.ApoState.ToString(),
                 ["set"] = new Obj { ["start"] = Startup.On, ["tell"] = settings.Notify, ["updates"] = settings.CheckUpdates, ["repair"] = settings.RepairApo },
+                ["tray"] = QuickMenu.All.Select(a => new Obj { ["key"] = a.Key, ["name"] = a.Value, ["on"] = settings.TrayMenu.Contains(a.Key) }).ToList(),
                 ["rate"] = app.SampleRate,
                 ["version"] = Updater.Name(Updater.Current),
                 ["update"] = app.Updater.Available == null ? null : Updater.Name(app.Updater.Available),
             };
+        }
+
+        static Obj Choices(DacModel model)
+        {
+            var all = new Obj();
+            foreach (var key in new[] { "outs", "input", "filter" }) all[key] = model.Choices(key).Select(c => new List<object> { c.Key, c.Value }).ToList();
+            return all;
         }
 
         Obj HotkeyState(Hotkey hotkey)
@@ -170,6 +178,7 @@ namespace DacEqSwitcher
 
                 // settings
                 case "option": SetOption(c.Str("key"), c.Flag("value")); return null;
+                case "tray": app.SetTrayMenu(c.Str("key"), c.Flag("value")); return null;
                 case "apo.fix": app.FixApo(); return null;
                 case "apo.selector": app.Apo.OpenDeviceSelector(); return null;
                 case "update.check": return await app.Updater.Check() ?? (app.Updater.Available == null ? "You have the latest version" : Shown());

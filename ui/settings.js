@@ -16,10 +16,13 @@ const APO = {
 
 const page = $('#p-set');
 const button = (act, label, off) => `<button class="btn" data-act="${act}"${off ? ' disabled' : ''}>${label}</button>`;
-const card = (title, rows) => `<div class="col"><section class="card"><div class="head"><h2>${title}</h2></div>${rows}</section></div>`;
+const card = (title, rows) => `<section class="card"><div class="head"><h2>${title}</h2></div>${rows}</section>`;
 
 export function setUp() {
-  watch(page, (key, value) => send('option', { key, value: !!value }));
+  watch(page, (key, value) => {
+    const [, item] = key.split('tray.');
+    send(item ? 'tray' : 'option', { key: item ?? key, value: !!value });
+  });
   page.addEventListener('click', async ({ target }) => {
     const act = target.dataset.act;
     if (!act) return;
@@ -59,21 +62,25 @@ export function render() {
     : row('Version ' + S.version, button('update.check', 'Check now'));
   fill(
     page,
-    card(
-      'General',
-      toggle('start', 'Start with Windows') +
-        toggle('tell', 'Notify me when a rule changes something') +
-        toggle('updates', 'Check for updates') +
-        version +
-        row(`${S.dac.name ?? 'DAC'} firmware`, `<span class="muted">${S.dac.firmware ?? 'Unknown'}</span>`) +
-        row('Factory reset DAC', button('dac.reset', 'Reset', !S.dac.on)),
-    ) +
+    '<div class="col">' +
+      card(
+        'General',
+        toggle('start', 'Start with Windows') +
+          toggle('tell', 'Notify me when a rule changes something') +
+          toggle('updates', 'Check for updates') +
+          version +
+          row(`${S.dac.name ?? 'DAC'} firmware`, `<span class="muted">${S.dac.firmware ?? 'Unknown'}</span>`) +
+          row('Factory reset DAC', button('dac.reset', 'Reset', !S.dac.on)),
+      ) +
       card(
         'Equalizer APO',
         (wrong ? row(wrong[1], button('apo.fix', wrong[2])) : '') +
           row('Device Selector', button('apo.selector', 'Open')) +
           toggle('repair', 'Restore if Windows removes it'),
-      ),
+      ) +
+      '</div><div class="col">' +
+      card('Right-click menu', S.tray.map(({ key, name }) => toggle('tray.' + key, name)).join('')) +
+      '</div>',
   );
-  show(page, S.set);
+  show(page, { ...S.set, ...Object.fromEntries(S.tray.map(({ key, on }) => ['tray.' + key, on])) });
 }

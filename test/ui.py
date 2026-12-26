@@ -602,6 +602,11 @@ def settings(app, shots):
     app.do(lambda p: p.click('#p-set [data-key=tell]'))
     check(page.is_checked('#p-set [data-key=tell]'), 'a setting')
     check(page.inner_text('#apo .v') == 'Active' and page.is_disabled('#apo'), 'Equalizer APO is fine')
+    tray = lambda key: f'#p-set [data-key="tray.{key}"]'
+    check([page.is_checked(tray(key)) for key in ('eq', 'eqOn', 'scene', 'outs', 'input')] == [True, True, True, True, False], "the tray icon's menu")
+    app.do(lambda p: p.click(tray('input')))
+    app.do(lambda p: p.click(tray('scene')))
+    check(page.is_checked(tray('input')) and not page.is_checked(tray('scene')), 'has what the user picks')
     app.do(lambda p: p.click('[data-act="dac.reset"]'))
     snap(app, shots, 'reset')
     app.do(lambda p: p.click('#dialog [data-cancel]'))

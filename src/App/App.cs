@@ -267,6 +267,15 @@ namespace DacEqSwitcher
         public List<object> Among(string type) =>
             type == "eq" ? Eqs.Names().ToList<object>() : (Dac.Model?.StepsThrough(type, Dac.State) ?? new double[0]).Cast<object>().ToList();
 
+        /// Puts something in the menu of the tray icon, or takes it out.
+        public void SetTrayMenu(string type, bool on)
+        {
+            Settings.TrayMenu.Remove(type);
+            if (on) Settings.TrayMenu.Add(type);
+            Settings.Save();
+            Changed?.Invoke();
+        }
+
         public void SetHotkeys(List<Hotkey> hotkeys)
         {
             Settings.Hotkeys = hotkeys;

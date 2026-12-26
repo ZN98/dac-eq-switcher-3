@@ -20,6 +20,7 @@ namespace DacEqSwitcher
         public bool CheckUpdates = true;
         public bool Notify;                   // when a rule changes something
         public bool RepairApo = true;         // put Equalizer APO back when Windows removes it
+        public List<string> TrayMenu = QuickMenu.AtFirst.ToList();   // what its menu has to change things with
         public string ApoSetup;               // how it was set up on the DAC
         public string Model;                  // the DAC seen last
         public string Firmware;
@@ -41,6 +42,7 @@ namespace DacEqSwitcher
                 s.CheckUpdates = o.Flag("checkUpdates", true);
                 s.Notify = o.Flag("notify");
                 s.RepairApo = o.Flag("repairApo", true);
+                if (o.ContainsKey("trayMenu")) s.TrayMenu = o.Items("trayMenu").OfType<string>().ToList();
                 s.ApoSetup = o.Str("apoSetup");
                 s.Model = o.Str("model");
                 s.Firmware = o.Str("firmware");
@@ -63,7 +65,7 @@ namespace DacEqSwitcher
                     ["rules"] = Rules.Select(r => (object)r.ToJson()).ToList(),
                     ["hotkeys"] = Hotkeys.Select(h => (object)h.ToJson()).ToList(),
                     ["defaultEq"] = DefaultEq, ["eqOn"] = EqOn, ["checkUpdates"] = CheckUpdates, ["notify"] = Notify, ["repairApo"] = RepairApo,
-                    ["apoSetup"] = ApoSetup, ["model"] = Model, ["firmware"] = Firmware, ["toldVersion"] = ToldVersion,
+                    ["trayMenu"] = TrayMenu.Cast<object>().ToList(), ["apoSetup"] = ApoSetup, ["model"] = Model, ["firmware"] = Firmware, ["toldVersion"] = ToldVersion,
                 }));
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Write("Settings couldn't be saved: " + ex.Message); }

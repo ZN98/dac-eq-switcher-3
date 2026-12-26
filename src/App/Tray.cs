@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -15,7 +16,7 @@ namespace DacEqSwitcher
 
         readonly App app;
         readonly NotifyIcon icon;
-        readonly MenuItem status, eqOn, pause, update;
+        readonly ContextMenu menu = new ContextMenu();
         readonly WindowsMessages messages;
         readonly Later trim;
         Window window;
@@ -25,18 +26,8 @@ namespace DacEqSwitcher
         public Tray(App app, Surroundings around, bool showWindow)
         {
             this.app = app;
-            status = new MenuItem { Enabled = false };
-            eqOn = new MenuItem("EQ on\tMiddle-click", (s, e) => ToggleEq());
-            pause = new MenuItem("Pause", (s, e) => { app.Dac.Paused = !app.Dac.Paused; Refresh(); });
-            update = new MenuItem("", (s, e) => Update()) { Visible = false };
-            icon = new NotifyIcon
-            {
-                ContextMenu = new ContextMenu(new[]
-                {
-                    new MenuItem("Open", (s, e) => ShowWindow()) { DefaultItem = true }, status, update, new MenuItem("-"),
-                    eqOn, pause, new MenuItem("-"), new MenuItem("Exit", (s, e) => ExitThread()),
-                }),
-            };
+            menu.Popup += (s, e) => FillMenu();
+            icon = new NotifyIcon { ContextMenu = menu };
             icon.MouseClick += (s, e) =>
             {
                 if (e.Button == MouseButtons.Left) ShowWindow();
@@ -58,6 +49,43 @@ namespace DacEqSwitcher
             if (showWindow) ShowWindow(); else trim.Start(FirstTrimMs);
         }
 
+        /// The menu is only made when it is opened.
+        void FillMenu()
+        {
+            foreach (var old in menu.MenuItems.Cast<MenuItem>().ToList()) old.Dispose();
+            menu.MenuItems.Clear();
+            void Add(string text, Action act, bool on = false, bool enabled = true) => menu.MenuItems.Add(Line(text, act, on, enabled));
+
+            Add("Open", ShowWindow);
+            menu.MenuItems[0].DefaultItem = true;
+            Add(Plain(Status), null, false, false);
+            if (app.Updater.Available != null) Add("Install version " + Updater.Name(app.Updater.Available), Update);
+            Add("-", null);
+            var quick = QuickMenu.Now(app);
+            foreach (var item in quick)
+            {
+                var line = Line(item.Name, item.Act, item.On, item.Enabled);
+                if (item.Choices != null)
+                    foreach (var choice in item.Choices)
+                    {
+                        var option = Line(Plain(choice.Name), choice.Act, choice.On, true);
+                        option.RadioCheck = true;
+                        line.MenuItems.Add(option);
+                    }
+                menu.MenuItems.Add(line);
+            }
+            if (quick.Count > 0) Add("-", null);
+            Add("Pause", () => { app.Dac.Paused = !app.Dac.Paused; Refresh(); }, app.Dac.Paused);
+            Add("Exit", ExitThread);
+        }
+
+        static MenuItem Line(string text, Action act, bool on, bool enabled) => new MenuItem(text, (s, e) => act?.Invoke()) { Checked = on, Enabled = enabled };
+
+        /// Windows underlines the letter after a single &.
+        static string Plain(string text) => text.Replace("&", "&&");
+
+        string Status => (app.Dac.Paused ? "Paused" : app.Dac.Connected ? app.ModelName : app.Dac.Problem ?? "DAC not connected") + ": " + (app.Settings.EqOn ? app.Eq : "EQ off");
+
         void ToggleEq() => app.SetEqOn(!app.Settings.EqOn);
 
         async void Update()
@@ -69,14 +97,7 @@ namespace DacEqSwitcher
         void Refresh()
         {
             bool on = app.Settings.EqOn, none = app.Eq == Settings.NoEq;
-            string dac = app.Dac.Paused ? "Paused" : app.Dac.Connected ? app.ModelName : app.Dac.Problem ?? "DAC not connected";
-            string eq = on ? app.Eq : "EQ off";
-            status.Text = dac + ": " + eq;
-            eqOn.Checked = on;
-            pause.Checked = app.Dac.Paused;
-            update.Visible = app.Updater.Available != null;
-            if (update.Visible) update.Text = "Install version " + Updater.Name(app.Updater.Available);
-            string tip = Program.Name + "\n" + status.Text;
+            string tip = Program.Name + "\n" + Status;
             icon.Text = tip.Length > MaxTip ? tip.Substring(0, MaxTip - 1) + "…" : tip;
 
             if (!on) Draw(null, grey);
@@ -147,6 +168,7 @@ namespace DacEqSwitcher
                 messages.DestroyHandle();
                 trim.Dispose();
                 icon.Dispose();
+                menu.Dispose();
                 if (handle != IntPtr.Zero) DestroyIcon(handle);
                 handle = IntPtr.Zero;
             }

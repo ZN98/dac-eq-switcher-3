@@ -68,6 +68,14 @@ namespace DacEqSwitcher
         /// For models without a page of their own: the settings to show.
         public virtual IEnumerable<Obj> Describe() => null;
 
+        /// What a setting (outs, input, gain, filter or bright) can be set to: the values and their names.
+        public abstract IEnumerable<KeyValuePair<double, string>> Choices(string key);
+
+        protected static IEnumerable<KeyValuePair<double, string>> Numbered(params string[] names)
+        {
+            for (int i = 0; i < names.Length; i++) yield return new KeyValuePair<double, string>(i, names[i]);
+        }
+
         /// What the DAC's own knob and remote step through for a setting (outs, scene, filter ...), or null if it has no such list.
         public virtual IEnumerable<double> StepsThrough(string key, DacState state) => null;
 

@@ -68,6 +68,8 @@ namespace DacEqSwitcher
         public override IEnumerable<Obj> Describe() =>
             Settings.Select(s => new Obj { ["key"] = s.Key, ["card"] = s.Card, ["label"] = s.Label, ["options"] = s.Options });
 
+        public override IEnumerable<KeyValuePair<double, string>> Choices(string key) => Numbered(Settings.First(s => s.Key == (key == "outs" ? "out" : key)).Options);
+
         static readonly int[] rates = { 0, 44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000, 705600, 768000 };
 
         public override string Name => "DX5 II";

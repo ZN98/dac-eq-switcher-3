@@ -61,6 +61,30 @@ namespace DacEqSwitcher
         public override string Kind => "dx1";
         public override int Scenes => 3;
 
+        const int LineOut = 1, Headphones = 2, Optical = 4;
+
+        /// An output is a sum of bits, so that several can be on.
+        static readonly Dictionary<double, string> outputs = new Dictionary<double, string>
+        {
+            { LineOut, "Line out" }, { Headphones, "Headphones" }, { Optical, "Optical" }, { LineOut + Headphones, "Line out + Headphones" },
+            { LineOut + Optical, "Line out + Optical" }, { Headphones + Optical, "Headphones + Optical" }, { LineOut + Headphones + Optical, "Line out + Headphones + Optical" },
+        };
+
+        public override IEnumerable<KeyValuePair<double, string>> Choices(string key)
+        {
+            switch (key)
+            {
+                case "outs": return outputs;
+                case "input": return Numbered("USB", "Optical");
+                case "gain": return Numbered("Low", "High");
+                case "bright": return Numbered("1", "2", "3");
+                case "filter":
+                    return Numbered("F-1 Minimum phase", "F-2 Linear phase fast (apodizing)", "F-3 Linear phase fast", "F-4 Linear phase fast (low ripple)",
+                        "F-5 Linear phase slow", "F-6 Minimum phase fast", "F-7 Minimum phase slow", "F-8 Minimum phase slow (low dispersion)");
+                default: throw new ArgumentException(key);
+            }
+        }
+
         public override IEnumerable<byte[]> Hello()
         {
             yield return Frame.Write(Connect, 1);

@@ -4,7 +4,7 @@ import { balance, picker, row, segments, several, show, showNumber, slider, togg
 import { $, $$, confirm, esc, icon, note } from './dom.js';
 import { send } from './host.js';
 import { INFO } from './info.js';
-import { DX1_OPTIONS, FILTERS, KNOB_ACTIONS, PHONES, S, SINGLE_OUTPUTS, hasMic, idle, inputs, isDx1, outputs } from './state.js';
+import { DX1_OPTIONS, filters, KNOB_ACTIONS, PHONES, S, hasMic, idle, inputs, isDx1, outputs, singleOutputs } from './state.js';
 import { setOutputs, setVolume } from './volume.js';
 
 const page = $('#p-dac');
@@ -21,9 +21,9 @@ function buildDx1() {
     card('Input', segments('input', 'Source', inputs()) + segments('optMode', 'Optical input mode', DX1_OPTIONS.optMode)) +
     card(
       'Output',
-      several('mask', 'Play through', SINGLE_OUTPUTS) +
+      several('mask', 'Play through', singleOutputs()) +
         segments('gain', 'Headphone gain', ['Low', 'High']) +
-        picker('filter', 'PCM filter', FILTERS),
+        picker('filter', 'PCM filter', filters()),
     ) +
     card(
       'Volume',
@@ -152,7 +152,7 @@ const CYCLES = [
   ['cycOutput', 'Output selection', () => outputs().map(([, name]) => name)],
   ['cycFixed', 'Output selection (fixed 0 dB)', () => ['Line out', 'Optical', 'Line out + Optical']],
   ['cycRoute', 'PEQ output routing', () => ['Analog', 'Optical', 'Analog + Optical']],
-  ['cycFilter', 'PCM filter', () => FILTERS],
+  ['cycFilter', 'PCM filter', filters],
   ['cycEq', 'Local PEQ', () => ['Off', 'EQ1', 'EQ2', 'EQ3']],
   ['cycScene', 'Recall scene', () => ['C1', 'C2', 'C3']],
 ];

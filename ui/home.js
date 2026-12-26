@@ -3,7 +3,7 @@
 import { $, $$, esc, fill, press } from './dom.js';
 import { FREQUENCIES, plot } from './graph.js';
 import { call, send } from './host.js';
-import { NO_EQ, OPTICAL, LINE, PHONES, S, SINGLE_OUTPUTS, hasMic, idle, inputs, isDx1, outputKey, outputs } from './state.js';
+import { NO_EQ, OPTICAL, LINE, PHONES, S, hasMic, idle, inputs, isDx1, outputKey, outputs, singleOutputs } from './state.js';
 import { ruleName } from './rules.js';
 import { setOutputs, setVolume, step } from './volume.js';
 
@@ -147,7 +147,12 @@ function renderOutput(v) {
     $('#output').value = v[outputKey()];
     return;
   }
-  fill($('#route'), SINGLE_OUTPUTS.map(([bit, name]) => `<button data-v="${bit}">${name}</button>`).join(''));
+  fill(
+    $('#route'),
+    singleOutputs()
+      .map(([bit, name]) => `<button data-v="${bit}">${name}</button>`)
+      .join(''),
+  );
   for (const button of $$('#route button')) {
     const bit = +button.dataset.v;
     press(button, !!(v.mask & bit));

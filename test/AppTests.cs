@@ -71,6 +71,7 @@ namespace DacEqSwitcher.Tests
             NewFirmware(loop);
             Balance(loop);
             FactoryReset(loop);
+            TrayMenu(loop);
             AtOnce(loop);
             BigFiles(loop);
             Eqs(loop);
@@ -430,6 +431,39 @@ namespace DacEqSwitcher.Tests
                 t.Keyboard.Press(0, 0x7C);
                 Check.That(t.App.Dac.State["bal"] == -7 && t.Audio.Volume == 100, "a key moves both, as far as they go");
                 t.App.SetHotkeys(new List<Hotkey>());
+            }
+        }
+
+        static void TrayMenu(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                QuickMenu.Item item(string name) => QuickMenu.Now(t.App).First(i => i.Name == name);
+                t.AddEq("Rock", 3);
+                Check.Same("EQ profile, EQ on, Scene, Output", string.Join(", ", QuickMenu.Now(t.App).Select(i => i.Name)), "what the menu has at first");
+                foreach (var a in QuickMenu.All) if (!t.App.Settings.TrayMenu.Contains(a.Key)) t.App.SetTrayMenu(a.Key, true);
+                Check.Same(QuickMenu.All.Length, QuickMenu.Now(t.App).Count, "everything it can have");
+                Check.That(!item("Headphone gain").Enabled, "no gain without headphones");
+                item("EQ profile").Choices.First(c => c.Name == "Rock").Act();
+                Check.That(t.App.Eq == "Rock" && item("EQ profile").Choices.Single(c => c.On).Name == "Rock", "picks an EQ");
+                item("Output").Choices.First(c => c.Name == "Headphones").Act();
+                item("PCM filter").Choices[6].Act();
+                item("Mute").Act();
+                item("Mute microphone").Act();
+                item("EQ on").Act();
+                t.Settle();
+                Check.That((t.Sim.OutputFrame(2) & 7) == 2 && t.Sim[0x7300] == 6 && item("Mute").On && t.Audio.Muted && !t.App.Settings.EqOn, "and changes the rest");
+                Check.That(item("Headphone gain").Enabled && item("Output").Choices.Single(c => c.On).Name == "Headphones", "as it is now");
+                item("Scene").Choices[2].Act();
+                Check.That(loop.Until(() => (t.Sim.OutputFrame(2) & 7) == 4), "recalls a scene");
+                item("DAC power").Act();
+                Check.That(loop.Until(() => t.Sim[0x7100] == 2), "standby");
+                t.Sim.Unplugged = true;
+                t.App.Dac.Look();
+                loop.Until(() => !t.App.Dac.Connected);
+                Check.That(!item("Output").Enabled && item("EQ profile").Enabled, "without a DAC only the EQ");
+                t.App.SetTrayMenu("eq", false);
+                Check.That(DacEqSwitcher.Settings.Load(System.IO.Path.Combine(t.Folder["data"], "settings.json")).TrayMenu.Count == QuickMenu.All.Length - 1, "and remembers what was picked");
             }
         }
 

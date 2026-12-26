@@ -5,17 +5,6 @@ export const S = { v: {} };
 
 export const NO_EQ = 'No EQ';
 
-export const FILTERS = [
-  'Minimum phase',
-  'Linear phase fast (apodizing)',
-  'Linear phase fast',
-  'Linear phase fast (low ripple)',
-  'Linear phase slow',
-  'Minimum phase fast',
-  'Minimum phase slow',
-  'Minimum phase slow (low dispersion)',
-].map((name, i) => `F-${i + 1} ${name}`);
-
 export const KNOB_ACTIONS = [
   'Switch input',
   'Screen brightness',
@@ -50,32 +39,19 @@ export const DX1_OPTIONS = {
 export const LINE = 1;
 export const PHONES = 2;
 export const OPTICAL = 4;
-export const SINGLE_OUTPUTS = [
-  [LINE, 'Line out'],
-  [PHONES, 'Headphones'],
-  [OPTICAL, 'Optical'],
-];
-const OUTPUTS = [
-  ...SINGLE_OUTPUTS,
-  [LINE + PHONES, 'Line out + Headphones'],
-  [LINE + OPTICAL, 'Line out + Optical'],
-  [PHONES + OPTICAL, 'Headphones + Optical'],
-  [LINE + PHONES + OPTICAL, 'Line out + Headphones + Optical'],
-];
-
 export const isDx1 = () => S.dac.kind === 'dx1';
-
-/* The DX5 II's settings come from the app as a table. */
-const options = (key) => S.dac.settings.find((s) => s.key === key).options;
 
 export const outputKey = () => (isDx1() ? 'mask' : 'out');
 
 /** Every output that can be chosen, as [value, name]. Fixed 0 dB leaves headphones out. */
-export const outputs = (fixed) =>
-  isDx1() ? OUTPUTS.filter(([bits]) => !fixed || !(bits & PHONES)) : options('out').map((name, i) => [i, name]);
+export const outputs = (fixed) => S.dac.choices.outs.filter(([bits]) => !fixed || !(bits & PHONES));
 
-export const inputs = () => (isDx1() ? ['USB', 'Optical'] : options('input'));
-export const filters = () => (isDx1() ? FILTERS : options('filter'));
+/** The DX1 II's outputs one by one. */
+export const singleOutputs = () => outputs().filter(([bits]) => [LINE, PHONES, OPTICAL].includes(bits));
+
+const names = (key) => S.dac.choices[key].map(([, name]) => name);
+export const inputs = () => names('input');
+export const filters = () => names('filter');
 
 /* Which settings do nothing at the moment. v: the DAC's settings. */
 const both = (v) => (v.mask & (LINE | PHONES)) !== 0 && (v.mask & OPTICAL) !== 0;
