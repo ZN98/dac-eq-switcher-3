@@ -289,6 +289,20 @@ namespace DacEqSwitcher.Tests
                 t.App.DeleteEq("Uno");
                 Check.Same(1, t.App.Settings.Hotkeys[0].Do[1].Among.Count, "a deleted EQ");
 
+                assign(0, F13, new[] { Act("scene", How.Next), Act("filter", How.Next), Act("outs", How.Next) });
+                t.App.SetDac("cycScene", 5);
+                t.App.SetDac("cycFilter", 0x81);
+                t.App.SetDac("cycOutput", 0x14);
+                Check.Same("1 3|0 7|4 5", string.Join("|", new[] { "scene", "filter", "outs" }.Select(k => string.Join(" ", t.App.Among(k)))), "the same as the DAC's own knob goes through");
+                assign(0, F13, new[] { Act("outs", How.Next) });
+                t.App.SetDac("mask", 4);
+                t.Keyboard.Press(0, F13);
+                Check.Same(5.0, dac.State["mask"], "follows it");
+                t.App.SetDac("cycOutput", 3);
+                t.Keyboard.Press(0, F13);
+                Check.Same(1.0, dac.State["mask"], "also when it changes");
+                t.App.SetDac("mask", 2);
+
                 t.App.SetDac("vol", -13);
                 assign(CtrlAlt, A, new[] { Act("vol", How.Up, 2), Act("mute", How.Toggle) });
                 t.Keyboard.Press(CtrlAlt, A, true);

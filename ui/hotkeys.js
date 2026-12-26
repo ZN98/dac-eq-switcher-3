@@ -3,8 +3,8 @@
 import {
   actionMenu,
   addMenu,
-  amongItems,
   amongLabel,
+  amongMenu,
   describe,
   hotkeyControls,
   menuName,
@@ -143,6 +143,15 @@ function edit(i) {
     menu(button, addMenu(usual, used, menuName, add), undefined, addMenu(advanced, used, menuName, add));
   }
 
+  // the ticks change only the button's own words
+  function chooseAmong(button, action) {
+    const showLabel = () => (button.firstChild.textContent = amongLabel(action));
+    menu(
+      button,
+      amongMenu(action, showLabel, () => chooseAmong(button, action)),
+    );
+  }
+
   function refresh() {
     const scrolled = $('[data-list=do]', dialog)?.scrollTop ?? 0;
     dialog.innerHTML =
@@ -167,12 +176,7 @@ function edit(i) {
     if (button.matches('[data-add]')) return addAction(button);
     const at = placeOf(button);
     const action = hotkey.do[at];
-    if (button.matches('.among')) {
-      return menu(
-        button,
-        amongItems(action, () => (button.firstChild.textContent = amongLabel(action))),
-      );
-    }
+    if (button.matches('.among')) return chooseAmong(button, action);
     if (button.matches('.ic')) hotkey.do.splice(at, 1);
     else action.v = readValue(action, button.dataset.v);
     refresh();

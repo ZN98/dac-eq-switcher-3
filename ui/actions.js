@@ -138,7 +138,8 @@ function valueName(t, v) {
   return short ? short(v) : (options().find(([value]) => value === v)?.[1] ?? '');
 }
 
-export function describe({ t, v, how = 'set', among }) {
+export function describe(action) {
+  const { t, v, how = 'set', among } = action;
   const { name, kind } = setting(t);
   const value = () => valueName(t, v);
   switch (how) {
@@ -146,10 +147,10 @@ export function describe({ t, v, how = 'set', among }) {
       return `${name}: toggle`;
     case 'next':
     case 'previous': {
+      if (followsDac(action)) return `${name}: ${how}, same as DAC`;
       const some = among && among.length < setting(t).options().length;
-      return (
-        `${name}: ${how}` + (!some ? '' : among.length > 3 ? ` of ${among.length}` : ` of ${among.map((a) => valueName(t, a)).join(', ')}`)
-      );
+      if (!some) return `${name}: ${how}`;
+      return `${name}: ${how} of ` + (among.length > 3 ? among.length : among.map((a) => valueName(t, a)).join(', '));
     }
     case 'up':
       return `${name}: increase by ${value()}`;
@@ -196,6 +197,21 @@ export function readValue({ t }, raw) {
   const { kind, options } = setting(t);
   if (kind === 'db') return snap(+raw || 0);
   return kind === 'switch' ? 1 - raw : options()[raw][0];
+}
+
+/* Next and previous can go through what the DAC's own knob does: "Options to cycle through" on DAC settings. */
+const CYCLED = ['scene', 'outs', 'filter'];
+const followsDac = ({ t, among }) => among === null && t !== 'eq';
+
+/** What the DAC steps through for a setting. */
+function cycled(t) {
+  const lists = {
+    scene: ['cycScene', setting(t).options()],
+    filter: ['cycFilter', setting(t).options()],
+    outs: S.v.fixed ? ['cycFixed', outputs(true)] : ['cycOutput', outputs()],
+  };
+  const [key, list] = lists[t];
+  return list.filter((_, i) => (S.v[key] >> i) & 1).map(([value]) => value);
 }
 
 /* How a key can change each kind of setting: [how, value if that is fixed, words]. */
@@ -259,29 +275,49 @@ export function hotkeyControls(action) {
   return `${way}<button type="button" class="btn among" aria-haspopup="menu">${amongLabel(action)}${icon('down')}</button>`;
 }
 
-export function amongLabel({ t, among }) {
+export function amongLabel(action) {
+  const { t, among } = action;
+  if (followsDac(action)) return 'Same as DAC';
   const all = setting(t).options().length;
   return !among || among.length === all ? 'All' : `${among.length} of ${all}`;
 }
 
-/** Menu entries for the values a key goes through. At least two stay ticked. */
-export function amongItems(action, changed) {
-  const options = setting(action.t).options();
+/**
+ * The menu for the values a key goes through. At least two stay ticked. Some can follow the DAC instead; the ticks then
+ * show what it goes through now. changed: called after every change; again: opens the menu anew.
+ */
+export function amongMenu(action, changed, again) {
+  const { t } = action;
+  const options = setting(t).options();
   const values = options.map(([value]) => value);
-  const every = action.t === 'eq' ? S.eqs : values;
-  return options.map(([value, name]) => ({
+  const follows = followsDac(action);
+  const every = t === 'eq' ? S.eqs : follows ? cycled(t) : values;
+  const ticks = options.map(([value, name]) => ({
     label: name,
     checked: (action.among ?? every).includes(value),
+    disabled: follows,
     act: () => {
       const now = action.among ?? every;
       const on = !now.includes(value);
       if (!on && now.length < 3) return true;
       const next = values.filter((other) => (other === value ? on : now.includes(other)));
-      action.among = action.t === 'eq' && next.length === every.length && !next.includes(NO_EQ) ? null : next;
+      action.among = t === 'eq' && next.length === every.length && !next.includes(NO_EQ) ? null : next;
       changed();
       return on;
     },
   }));
+  if (!isDx1() || !CYCLED.includes(t)) return ticks;
+  const follow = {
+    label: 'Same as "Options to cycle through"',
+    checked: follows,
+    closes: true,
+    act: () => {
+      action.among = !follows ? null : every.length > 1 ? every : values;
+      changed();
+      again();
+    },
+  };
+  return [[{ items: [follow] }, { items: ticks }]];
 }
 
 export const readStep = (raw) => Math.max(0.5, Math.min(30, Math.round((+raw || 1) * 2) / 2));

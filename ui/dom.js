@@ -78,8 +78,8 @@ const entry = (item, current) => {
 
 /**
  * A menu at a button or pointer. list: items { label, act, key?, picture?, disabled? }, or columns of { heading, items }.
- * current: the one that is chosen, for a menu that is a choice. Items with checked are ticks: the menu stays open,
- * and act returns whether it is ticked now. advanced: more columns, which open below when they are asked for.
+ * current: the one that is chosen, for a menu that is a choice. Items with checked are ticks: the menu stays open
+ * unless closes is set, and act returns whether it is ticked now. advanced: more columns, which open below when they are asked for.
  */
 export function menu(opener, list, current, advanced = []) {
   const element = $('#menu');
@@ -104,7 +104,7 @@ export function menu(opener, list, current, advanced = []) {
     (button, i) =>
       (button.onclick = (e) => {
         e.stopPropagation(); // it isn't a click on the window
-        if ('checked' in items[i]) return button.setAttribute('aria-checked', items[i].act());
+        if ('checked' in items[i] && !items[i].closes) return button.setAttribute('aria-checked', items[i].act());
         close();
         items[i].act();
       }),

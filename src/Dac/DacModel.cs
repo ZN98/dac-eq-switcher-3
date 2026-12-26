@@ -57,6 +57,9 @@ namespace DacEqSwitcher
         /// For models without a page of their own: the settings to show.
         public virtual IEnumerable<Obj> Describe() => null;
 
+        /// What the DAC's own knob and remote step through for a setting (outs, scene, filter ...), or null if it has no such list.
+        public virtual IEnumerable<double> StepsThrough(string key, DacState state) => null;
+
         /// The messages that change a setting. The state already holds the new value.
         public abstract IEnumerable<byte[]> Write(string key, DacState state);
 

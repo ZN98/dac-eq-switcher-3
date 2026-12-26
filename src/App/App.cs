@@ -240,7 +240,9 @@ namespace DacEqSwitcher
             }
         }
 
-        public IEnumerable<object> AllEqs => Eqs.Names();
+        /// Every EQ, or what the DAC's own knob steps through.
+        public List<object> Among(string type) =>
+            type == "eq" ? Eqs.Names().ToList<object>() : (Dac.Model?.StepsThrough(type, Dac.State) ?? new double[0]).Cast<object>().ToList();
 
         public void SetHotkeys(List<Hotkey> hotkeys)
         {

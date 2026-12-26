@@ -13,7 +13,7 @@ namespace DacEqSwitcher
         public string Type;          // the setting, named as in rules or as the DAC's settings are
         public How How;
         public object Value;         // Set and Hold: what to; Up and Down: by how many dB
-        public List<object> Among;   // Next and Previous: the values to go through; null: every EQ there is
+        public List<object> Among;   // Next and Previous: the values to go through; null: every EQ there is, or for others what the DAC's own knob steps through
 
         public bool Repeats => How == How.Up || How == How.Down;
     }
@@ -46,7 +46,7 @@ namespace DacEqSwitcher
                 a.TryGetValue("among", out var among);
                 bool eq = a.Str("t") == "eq", needsValue = how != How.Toggle && how != How.Next && how != How.Previous;
                 if (needsValue && !(eq ? value is string : value is double)) return null;
-                if (how == How.Next || how == How.Previous) if (among == null ? !eq : !(among is List<object> l) || l.Count == 0) return null;
+                if (how == How.Next || how == How.Previous) if (among != null && (!(among is List<object> l) || l.Count == 0)) return null;
                 hotkey.Do.Add(new HotkeyAction { Type = a.Str("t"), How = how, Value = value, Among = among as List<object> });
             }
             return hotkey.Key > 0 && hotkey.Do.Count > 0 ? hotkey : null;

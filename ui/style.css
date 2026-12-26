@@ -1424,6 +1424,13 @@ kbd {
   transform: rotate(90deg);
 }
 
+/* Groups without a heading */
+#menu .columns > div > div:not(:has(h3)) + div {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--line2);
+}
+
 #menu h3 {
   margin: 10px 12px 4px;
   padding-bottom: 6px;

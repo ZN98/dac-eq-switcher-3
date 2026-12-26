@@ -9,7 +9,7 @@ namespace DacEqSwitcher
     {
         object Get(string type);              // null if there is no such setting now
         void Change(string type, object value);
-        IEnumerable<object> AllEqs { get; }
+        List<object> Among(string type);      // what there is to go through, for a key without a list of its own
     }
 
     /// Runs the hotkeys. Everything a key does happens once when it is pressed; volume steps go on while it is held,
@@ -129,8 +129,7 @@ namespace DacEqSwitcher
         /// The next one in the list, and after the last the first again.
         void Move(HotkeyAction a, object now, int by)
         {
-            var all = target.AllEqs.ToList();
-            var list = a.Among == null ? all : a.Type == "eq" ? a.Among.Where(v => all.Contains(v) || Settings.NoEq.Equals(v)).ToList() : a.Among;
+            var list = a.Among ?? target.Among(a.Type);
             if (list.Count == 0) return;
             int at = list.IndexOf(now);
             target.Change(a.Type, list[at < 0 ? (by > 0 ? 0 : list.Count - 1) : (at + by + list.Count) % list.Count]);

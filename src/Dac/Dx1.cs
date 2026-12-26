@@ -209,6 +209,25 @@ namespace DacEqSwitcher
             }
         }
 
+        // What each bit of the lists for the knob and remote stands for
+        static readonly double[] cycledOutputs = { 1, 2, 4, 3, 5, 6, 7 }, cycledFixed = { 1, 4, 5 }, cycledFilters = { 0, 1, 2, 3, 4, 5, 6, 7 }, cycledScenes = { 1, 2, 3 };
+
+        public override IEnumerable<double> StepsThrough(string key, DacState s)
+        {
+            switch (key)
+            {
+                case "outs": return s["fixed"] == 1 ? Ticked(s, "cycFixed", cycledFixed) : Ticked(s, "cycOutput", cycledOutputs);
+                case "filter": return Ticked(s, "cycFilter", cycledFilters);
+                case "scene": return Ticked(s, "cycScene", cycledScenes);
+                default: return null;
+            }
+        }
+
+        static IEnumerable<double> Ticked(DacState s, string list, double[] values)
+        {
+            for (int i = 0; i < values.Length; i++) if (((int)s[list] >> i & 1) != 0) yield return values[i];
+        }
+
         public override IEnumerable<byte[]> RecallScene(int scene)
         {
             yield return Frame.Write(SceneCall, scene);
