@@ -18,7 +18,7 @@ import {
 } from './actions.js';
 import { $, $$, askName, confirm, esc, fill, icon, menu, pointer, unused } from './dom.js';
 import { call, send } from './host.js';
-import { NO_EQ, S, isDx1, outputKey } from './state.js';
+import { NO_EQ, S, outputKey } from './state.js';
 
 const IS = ['is', 'is not'];
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
