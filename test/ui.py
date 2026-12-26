@@ -232,10 +232,10 @@ def home(app, shots):
     app.tell('!clip')
     app.wait(300)
     check('lit' in page.get_attribute('#meter', 'class'), 'clipping shows')
-    check([page.eval_on_selector(f'#meter i:nth-child({n})', 'e => e.style.transform')[:10] for n in (1, 2)] == ['scaleX(1)', 'scaleX(0.7'], 'and how loud each side is')
+    check(page.eval_on_selector_all('#meter i', 'all => all.map((e) => Math.round(e.style.getPropertyValue("--level") * 10))') == [10, 8], 'and how loud each side is')
     snap(app, shots, 'clip')
     app.wait(1200)
-    check(not page.get_attribute('#meter', 'class') and 'scaleX(0)' in page.get_attribute('#meter i', 'style'), 'and ends again')
+    check(not page.get_attribute('#meter', 'class') and page.get_attribute('#meter i', 'style') == '--level: 0;', 'and ends again')
     check(app.ask()['mistakes'] == '', 'nothing wrong was sent to the DAC')
 
 

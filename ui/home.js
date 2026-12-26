@@ -105,7 +105,7 @@ let silence;
 /** How loud it is, 0 to 1. The DAC says so many times a second. */
 export function showLevels({ left, right, clips }) {
   const meter = $('#meter');
-  [left, right].forEach((level, i) => (meter.children[i].style.transform = `scaleX(${level})`));
+  [left, right].forEach((level, i) => $$('i', meter)[i].style.setProperty('--level', level));
   clearTimeout(silence);
   if (left || right) silence = setTimeout(showLevels, SILENT_MS, { left: 0, right: 0 });
   if (!clips) return;
