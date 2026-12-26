@@ -60,7 +60,7 @@ namespace DacEqSwitcher
             Resources.PrepareWebView();
 
             var around = new Surroundings();
-            using (var app = new App(HidLink.Open, new EqualizerApo(), around, new AudioDevices()))
+            using (var app = new App(HidLink.Open, new EqualizerApo(), around, new AudioDevices(), new Keyboard()))
             using (var tray = new Tray(app, around, showWindow))
             {
                 ThreadPool.RegisterWaitForSingleObject(show, (s, timedOut) => main.Post(_ => tray.ShowWindow(), null), null, Timeout.Infinite, false);

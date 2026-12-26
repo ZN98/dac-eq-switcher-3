@@ -68,7 +68,8 @@ export const pointer = (e) => ({ getBoundingClientRect: () => ({ left: e.clientX
 
 /**
  * A menu at a button or pointer. items: { label, act, key?, picture? }, or null for a line.
- * current: the one that is chosen, for a menu that is a choice.
+ * current: the one that is chosen, for a menu that is a choice. Items with checked are ticks: the menu stays open,
+ * and act returns whether it is ticked now.
  */
 export function menu(opener, items, current) {
   const element = $('#menu');
@@ -78,10 +79,16 @@ export function menu(opener, items, current) {
   element.innerHTML = items
     .map((item) => {
       if (!item) return '<hr>';
-      const role = chooses ? `role="menuitemradio" aria-checked="${item === current}"` : 'role="menuitem"';
+      const role =
+        'checked' in item
+          ? `role="menuitemcheckbox" aria-checked="${item.checked}"`
+          : chooses
+            ? `role="menuitemradio" aria-checked="${item === current}"`
+            : 'role="menuitem"';
       return `<button ${role} data-key="${item.key ?? ''}">${item.picture ?? ''}${esc(item.label)}</button>`;
     })
     .join('');
+  element.classList.toggle('two', items.length > 14);
   element.hidden = false;
   place(element, opener.getBoundingClientRect());
   const close = closeOutside(element, opener, () => document.body.append(element)); // out of the window again
@@ -92,6 +99,7 @@ export function menu(opener, items, current) {
     (button, i) =>
       (button.onclick = (e) => {
         e.stopPropagation(); // it isn't a click on the window
+        if ('checked' in real[i]) return button.setAttribute('aria-checked', real[i].act());
         close();
         real[i].act();
       }),
@@ -122,7 +130,7 @@ function ask(html, read, start) {
   });
 }
 
-/** Asks before something that can't be taken back or may be loud. True if confirmed. */
+/** Asks before something that can't be taken back. True if confirmed. */
 export async function confirm(title, text, ok) {
   const html = `<form method="dialog" class="warn"><h2>${esc(title)}</h2><p>${esc(text)}</p>${buttonsRow(ok)}</form>`;
   return !!(await ask(

@@ -12,6 +12,7 @@ namespace DacEqSwitcher.Tests
         public readonly SimDac Sim = new SimDac();
         public readonly FakeSurroundings Around = new FakeSurroundings();
         public readonly FakeAudio Audio = new FakeAudio();
+        public readonly FakeKeyboard Keyboard = new FakeKeyboard();
         public readonly Loop Loop;
         public readonly App App;
 
@@ -23,7 +24,7 @@ namespace DacEqSwitcher.Tests
             File.WriteAllText(Path.Combine(config, "config.txt"), "Include: daceqswitcher_active.txt\r\n");
             File.WriteAllText(ActiveFile, "");
             App.DataFolder = Folder["data"];
-            App = new App((out DacModel model) => SimDac.Open(Sim, out model), new EqualizerApo(config), Around, Audio);
+            App = new App((out DacModel model) => SimDac.Open(Sim, out model), new EqualizerApo(config), Around, Audio, Keyboard);
             if (!start) return;
             App.Start();
             loop.Until(() => App.Dac.Known && App.Dac.State.Has("k2"));
@@ -66,6 +67,7 @@ namespace DacEqSwitcher.Tests
             Scenes(loop);
             Rules(loop);
             VolumeLimit(loop);
+            Hotkeys(loop);
             NewFirmware(loop);
             AtOnce(loop);
             BigFiles(loop);
@@ -230,6 +232,100 @@ namespace DacEqSwitcher.Tests
                 Check.That(t.Audio.Muted && t.App.Dac.State["mute"] == 1, "mutes the microphone and the DAC");
                 t.App.SetRules(new List<Rule>());
                 Check.That(!t.Audio.Muted && t.App.Dac.State["mute"] == 0, "a deleted rule ends");
+            }
+        }
+
+        static HotkeyAction Act(string type, How how, object value = null, params object[] among) => new HotkeyAction
+        {
+            Type = type, How = how, Value = value is int n ? (double)n : value, Among = among.Length == 0 ? null : among.Select(v => v is int i ? (object)(double)i : v).ToList(),
+        };
+
+        static void Hotkeys(Loop loop)
+        {
+            const int A = 'A', F13 = 0x7C, CtrlAlt = Keys.Ctrl | Keys.Alt;
+            using (var t = new TestApp(loop))
+            {
+                foreach (var name in new[] { "One", "Two", "Three" }) t.AddEq(name, 3);
+                Action<int, int, HotkeyAction[]> assign = (modifiers, key, actions) => t.App.SetHotkeys(new List<Hotkey> { new Hotkey { Modifiers = modifiers, Key = key, Do = actions.ToList() } });
+                var dac = t.App.Dac;
+
+                assign(CtrlAlt, A, new[] { Act("mute", How.Toggle) });
+                t.Keyboard.Press(Keys.Ctrl, A);
+                Check.Same(0.0, dac.State["mute"], "other modifiers are another key");
+                t.Keyboard.Press(CtrlAlt, A);
+                Check.Same(1.0, dac.State["mute"], "toggle");
+                t.Keyboard.Press(CtrlAlt, A);
+                Check.Same(0.0, dac.State["mute"], "and back");
+
+                t.App.SetDac("mask", 1);
+                assign(0, F13, new[] { Act("eq", How.Next), Act("vol", How.Set, -50), Act("outs", How.Set, 2) });
+                t.Keyboard.Press(0, F13);
+                Check.Same("One 2 -50", t.App.Eq + " " + dac.State["mask"] + " " + dac.State["volHp"], "several at once: the output first, then its volume");
+                t.Keyboard.Press(0, F13);
+                Check.Same("Three", t.App.Eq, "the next EQ");
+                t.Keyboard.Press(0, F13);
+                t.Keyboard.Press(0, F13);
+                Check.Same("One", t.App.Eq, "and after the last the first");
+
+                assign(0, F13, new[] { Act("filter", How.Previous, null, 1, 4, 6), Act("eq", How.Next, null, "One", "No EQ") });
+                t.App.SetDac("filter", 4);
+                t.Keyboard.Press(0, F13);
+                t.Keyboard.Press(0, F13);
+                Check.Same("6 One", dac.State["filter"] + " " + t.App.Eq, "only the chosen ones, backwards");
+                t.App.RenameEq("One", "Uno");
+                Check.Same("Uno", t.App.Settings.Hotkeys[0].Do[1].Among[0], "a renamed EQ");
+                t.App.DeleteEq("Uno");
+                Check.Same(1, t.App.Settings.Hotkeys[0].Do[1].Among.Count, "a deleted EQ");
+
+                t.App.SetDac("vol", -13);
+                assign(CtrlAlt, A, new[] { Act("vol", How.Up, 2), Act("mute", How.Toggle) });
+                t.Keyboard.Press(CtrlAlt, A, true);
+                t.Keyboard.Press(CtrlAlt, A);
+                t.Keyboard.Press(CtrlAlt, A);
+                Check.Same("-7 1", dac.State["vol"] + " " + dac.State["mute"], "held: the volume goes on, the rest happens once");
+                t.Keyboard.Down.Clear();
+                loop.For(100);
+                t.Keyboard.Press(CtrlAlt, A);
+                Check.Same(0.0, dac.State["mute"], "pressed again");
+                t.App.SetDac("vol", -30);
+                assign(CtrlAlt, A, new[] { Act("vol", How.Down, 0.5) });
+                t.Keyboard.Press(CtrlAlt, A);
+                Check.Same(-31.0, dac.State["vol"], "a step that the DAC doesn't have becomes the next it has");
+
+                assign(0, F13, new[] { Act("mute", How.Hold, 1), Act("vol", How.Hold, -60), Act("eq", How.Hold, "Two") });
+                string before = dac.State["mute"] + " " + dac.State["vol"] + " " + t.App.Eq;
+                t.Keyboard.Press(0, F13, true);
+                loop.For(100);
+                Check.Same("1 -60 Two", dac.State["mute"] + " " + dac.State["vol"] + " " + t.App.Eq, "while held");
+                t.App.SetDac("vol", -45);
+                t.Keyboard.Down.Clear();
+                loop.For(100);
+                Check.Same(before.Replace("-31", "-45"), dac.State["mute"] + " " + dac.State["vol"] + " " + t.App.Eq, "let go: back, except what was changed meanwhile");
+
+                t.App.SetRules(new List<Rule> { t.Rule("Limit", "out", 2.0, "cap", -40) });
+                assign(0, F13, new[] { Act("vol", How.Set, -20) });
+                t.Keyboard.Press(0, F13);
+                Check.Same(-40.0, dac.State["vol"], "a rule's volume limit holds");
+                t.App.SetRules(new List<Rule>());
+
+                Check.Same(null, t.App.Hotkeys.Problem(new Hotkey { Key = F13 }, new Hotkey[0]), "its own key");
+                Check.Same("Add Ctrl, Alt or Win", t.App.Hotkeys.Problem(new Hotkey { Key = A, Modifiers = Keys.Shift }, new Hotkey[0]), "a letter is for typing");
+                Check.Same("Already used by another hotkey", t.App.Hotkeys.Problem(new Hotkey { Key = F13 }, t.App.Settings.Hotkeys), "used here");
+                t.Keyboard.Taken.Add('B');
+                Check.Same("Used by Windows or another program", t.App.Hotkeys.Problem(new Hotkey { Key = 'B', Modifiers = CtrlAlt }, new Hotkey[0]), "used elsewhere");
+                assign(CtrlAlt, 'B', new[] { Act("mute", How.Toggle) });
+                Check.That(t.App.Hotkeys.Refused(t.App.Settings.Hotkeys[0]), "which also shows later");
+
+                assign(0, F13, new[] { Act("mute", How.Toggle) });
+                t.App.Hotkeys.Recording = true;
+                Check.Same(0, t.Keyboard.Count, "nothing works while keys are chosen");
+                t.App.Hotkeys.Recording = false;
+                Check.Same(1, t.Keyboard.Count, "and then again");
+                t.App.Settings.Hotkeys[0].Do.Add(Act("filter", How.Next, null, 1, 2));
+                string stored = Json.Write(t.App.Settings.Hotkeys[0].ToJson());
+                Check.Same(stored, Json.Write(Hotkey.FromJson((Obj)Json.Parse(stored)).ToJson()), "stored and read");
+                Check.Same("Ctrl Shift Page Up", string.Join(" ", Keys.Names(Keys.Ctrl | Keys.Shift, 0x21)), "names");
+                t.App.SetHotkeys(new List<Hotkey>());
             }
         }
 

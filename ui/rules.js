@@ -1,21 +1,35 @@
 /* Rules: when every condition holds, do these things. The app runs them; this is the list and the editor. */
 
-import { $, $$, askName, confirm, esc, fill, icon, iconButton, menu, pointer, unused } from './dom.js';
+import {
+  RULE_ACTIONS,
+  addMenu,
+  describe,
+  group,
+  number,
+  numbered,
+  optionControl,
+  part,
+  readValue,
+  select,
+  setting,
+  startValue,
+  valueControl,
+} from './actions.js';
+import { $, $$, askName, confirm, esc, fill, icon, menu, pointer, unused } from './dom.js';
 import { call, send } from './host.js';
-import { LOUD, NO_EQ, S, filters, inputs, isDx1, outputKey, outputName, outputs, snap } from './state.js';
+import { NO_EQ, S, isDx1, outputKey } from './state.js';
 
 const IS = ['is', 'is not'];
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const EVERY_DAY = 127;
 const WORKDAYS = 31;
-const LEVELS = ['Low', 'High'];
 
 /* A condition reads as a sentence: its name, one of two verbs (op 0 or 1) and its value.
    kind says which control it gets; start is the value it begins with. */
 const CONDITIONS = {
-  out: { name: 'Output', kind: 'output', start: () => S.v[outputKey()] },
-  input: { name: 'Input', kind: 'one', options: inputs, start: () => S.v.input },
-  gain: { name: 'Headphone gain', kind: 'one', options: () => LEVELS, start: () => S.v.gain },
+  out: { ...setting('outs'), start: () => S.v[outputKey()] },
+  input: { ...setting('input'), start: () => S.v.input },
+  gain: { ...setting('gain'), start: () => S.v.gain },
   run: { name: 'Program running', kind: 'program', start: () => '' },
   front: { name: 'Program in front', kind: 'program', start: () => '' },
   full: { name: 'Full-screen program', kind: 'verb', verbs: ['is open', 'is not open'], start: () => 1 },
@@ -25,23 +39,8 @@ const CONDITIONS = {
   lock: { name: 'PC', menuName: 'PC locked', kind: 'verb', verbs: ['is locked', 'is not locked'], start: () => 1 },
 };
 
-const quiet = (key) => () => Math.min(-30, S.v[key] ?? -30);
-const ACTIONS = {
-  eq: { name: 'EQ profile', kind: 'eq', start: () => (S.eq === NO_EQ && S.eqs[0]) || S.eq },
-  outs: { name: 'Output', kind: 'output', start: () => S.v[outputKey()] },
-  input: { name: 'Input', kind: 'one', options: inputs, start: () => S.v.input },
-  vol: { name: 'Volume', kind: 'db', start: quiet('vol') },
-  cap: { name: 'Volume limit', kind: 'db', start: () => -20 },
-  optVol: { name: 'Optical volume', kind: 'db', start: quiet('optVol') },
-  mute: { name: 'Mute', kind: 'switch', start: () => 1 },
-  gain: { name: 'Headphone gain', kind: 'one', options: () => LEVELS, start: () => S.v.gain },
-  filter: { name: 'PCM filter', kind: 'one', options: filters, start: () => S.v.filter },
-  bright: { name: 'Brightness', kind: 'one', options: () => ['1', '2', '3'], start: () => S.v.bright },
-  power: { name: 'DAC power', kind: 'switch', start: () => 1 },
-  micMute: { name: 'Microphone mute', kind: 'switch', start: () => 1 },
-};
 const COMMON_CONDITIONS = { out: 'Output', input: 'Input', run: 'Program' };
-const COMMON_ACTIONS = { eq: 'EQ profile', outs: 'Output', vol: 'Volume', gain: 'Headphone gain' };
+const COMMON_ACTIONS = ['eq', 'outs', 'vol', 'gain'];
 
 /* ---- in words ---- */
 const program = (file) => file.replace(/\.exe$/i, '');
@@ -55,10 +54,8 @@ function days(bits) {
 function describeCondition({ t, op, v }) {
   const { name, kind, options, verbs } = CONDITIONS[t];
   switch (kind) {
-    case 'output':
-      return `${name} ${IS[op]} ${outputName(v)}`;
-    case 'one':
-      return `${name} ${IS[op]} ${options()[v]}`;
+    case 'list':
+      return `${name} ${IS[op]} ${options().find(([value]) => value === v)?.[1] ?? ''}`;
     case 'program':
       return `${program(v)} ${IS[op]} ${t === 'front' ? 'in front' : 'open'}`;
     case 'verb':
@@ -69,22 +66,6 @@ function describeCondition({ t, op, v }) {
       return `Time is between ${v[0]} and ${v[1]}`;
     default:
       return `Day is ${days(v)}`;
-  }
-}
-
-function describeAction({ t, v }) {
-  const { name, kind, options } = ACTIONS[t];
-  switch (kind) {
-    case 'eq':
-      return v === NO_EQ ? v : 'EQ: ' + v;
-    case 'output':
-      return `${name}: ${outputName(v)}`;
-    case 'db':
-      return `${name}: ${v} dB`;
-    case 'switch':
-      return name + (v ? ' on' : ' off');
-    default:
-      return `${name}: ${t === 'filter' ? 'F-' + (v + 1) : options()[v]}`;
   }
 }
 
@@ -128,7 +109,7 @@ function ruleHtml(rule, i) {
   const when = rule.when
     .map((c) => (CONDITIONS[c.t].kind === 'program' || c.t === 'lock' ? describeCondition(c) : lowerFirst(describeCondition(c))))
     .join(' and ');
-  const does = rule.do.map((a) => `<span class="${S.lost[i].includes(a.t) ? 'lost' : ''}">${esc(describeAction(a))}</span>`).join('');
+  const does = rule.do.map((a) => `<span class="${S.lost[i].includes(a.t) ? 'lost' : ''}">${esc(describe(a))}</span>`).join('');
   return `<div class="rule${rule.on ? '' : ' no'}" data-i="${i}">
     <button class="open" aria-label="Edit rule: ${esc(ruleName(rule))}"></button>
     <button class="grip" aria-label="Move rule, position ${i + 1}">${icon('grip')}</button>
@@ -246,22 +227,12 @@ function problem(rule, others) {
   return w.size || d.size ? 'Rule conflict' : '';
 }
 
-const select = (part, label, list, chosen) =>
-  `<select data-part="${part}" aria-label="${label}">${list.map(([value, name]) => `<option value="${esc(value)}"${value === chosen ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select>`;
-const numbered = (list) => list.map((name, i) => [i, name]);
-const group = (label, list, isOn, extra = '') =>
-  `<div class="group ${extra}" role="group" aria-label="${label}">${list.map((name, i) => `<button type="button" data-v="${i}" aria-pressed="${isOn(i)}" class="${isOn(i) ? 'on' : ''}">${name}</button>`).join('')}</div>`;
-const number = (label, v, min, max, step) =>
-  `<input type="number" data-part="v" aria-label="${label}" min="${min}" max="${max}" step="${step}" value="${v}">`;
-
 function conditionControls({ t, op, v }) {
   const { name, kind, options, verbs = IS } = CONDITIONS[t];
   const verb = select('op', 'Match', numbered(verbs), op);
   switch (kind) {
-    case 'output':
-      return verb + select('v', name, outputs(), v);
-    case 'one':
-      return verb + select('v', name, numbered(options()), v);
+    case 'list':
+      return verb + optionControl(name, options(), v);
     case 'verb':
       return verb;
     case 'minutes':
@@ -284,38 +255,6 @@ function conditionControls({ t, op, v }) {
   }
 }
 
-function actionControls({ t, v }) {
-  const { name, kind, options } = ACTIONS[t];
-  switch (kind) {
-    case 'eq':
-      return select(
-        'v',
-        name,
-        [...S.eqs, NO_EQ].map((eq) => [eq, eq]),
-        v,
-      );
-    case 'output':
-      return select('v', name, outputs(), v);
-    case 'db':
-      return `${number(name, v, -99, 0, 0.5)}dB`;
-    case 'switch':
-      return group(name, ['On', 'Off'], (i) => i !== v);
-    default: {
-      const list = options();
-      return list.length < 4 && list.every((o) => o.length < 8) ? group(name, list, (i) => i === v) : select('v', name, numbered(list), v);
-    }
-  }
-}
-
-/** Menu entries: the usual ones, a line, all the others. What is already used isn't offered again. */
-function choices(all, common, used, add) {
-  const entry = (key) => ({ key, label: common[key] ?? all[key].menuName ?? all[key].name, act: () => add(key) });
-  const free = Object.keys(all).filter((key) => key !== 'front' && !used.includes(key) && (isDx1() || key !== 'optVol'));
-  const first = free.filter((key) => key in common).map(entry);
-  const rest = free.filter((key) => !(key in common)).map(entry);
-  return first.length && rest.length ? [...first, null, ...rest] : [...first, ...rest];
-}
-
 function freeRuleName() {
   let n = 1;
   while (names().includes('Rule ' + n)) n++;
@@ -335,13 +274,14 @@ function edit(i) {
   };
 
   const actionMenu = () =>
-    choices(
-      ACTIONS,
+    addMenu(
+      RULE_ACTIONS.filter((t) => isDx1() || t !== 'optVol'),
       COMMON_ACTIONS,
       rule.do.map((a) => a.t),
+      (t) => setting(t).name,
       (t) => {
         const own = (type) => rule.do.find((a) => a.t === type)?.v;
-        let v = ACTIONS[t].start();
+        let v = startValue(t);
         if (t === 'vol') v = Math.min(v, own('cap') ?? 0);
         if (t === 'cap') v = Math.max(v, own('vol') ?? -99);
         rule.do.push({ t, v });
@@ -349,10 +289,11 @@ function edit(i) {
       },
     );
   const conditionMenu = () =>
-    choices(
-      CONDITIONS,
-      COMMON_CONDITIONS,
+    addMenu(
+      Object.keys(CONDITIONS).filter((t) => t !== 'front'),
+      Object.keys(COMMON_CONDITIONS),
       rule.when.map((c) => c.t).filter((t) => t !== 'run'),
+      (t) => COMMON_CONDITIONS[t] ?? CONDITIONS[t].menuName ?? CONDITIONS[t].name,
       (t) => {
         rule.when.push({ t, op: 0, v: CONDITIONS[t].start() });
         refresh();
@@ -362,15 +303,13 @@ function edit(i) {
   function refresh() {
     const scrolled = $$('section', dialog).map((section) => section.scrollTop);
     const wrong = conflicts(rule);
-    const line = (label, controls, bad) =>
-      `<div class="part${bad ? ' bad' : ''}"><span>${label}</span><div>${controls}${iconButton('x', 'Remove')}</div></div>`;
     dialog.innerHTML =
       `<div class="title"><input type="text" maxlength="40" aria-label="Name" autocomplete="off" spellcheck="false" value="${esc(rule.name)}"></div><div class="sides"><section data-list="when"><h2>When</h2>` +
       rule.when
-        .map((c, k) => line(CONDITIONS[c.t].kind === 'program' ? 'Program' : CONDITIONS[c.t].name, conditionControls(c), wrong.w.has(k)))
+        .map((c, k) => part(CONDITIONS[c.t].kind === 'program' ? 'Program' : CONDITIONS[c.t].name, conditionControls(c), wrong.w.has(k)))
         .join('<div class="and">and</div>') +
       '<button class="btn" data-add aria-haspopup="menu">Add condition</button></section><section data-list="do"><h2>Do this</h2>' +
-      rule.do.map((a, k) => line(ACTIONS[a.t].name, actionControls(a), wrong.d.has(k))).join('') +
+      rule.do.map((a, k) => part(setting(a.t).name, valueControl(a), wrong.d.has(k))).join('') +
       (actionMenu().length ? '<button class="btn" data-add aria-haspopup="menu">Add action</button>' : '') +
       `<label class="opt">Restore previous settings when the rule ends<input type="checkbox" class="sw" data-restore${rule.keep ? '' : ' checked'}></label></section></div>` +
       `<div class="foot row">${isNew ? '' : '<button class="btn" data-delete>Delete</button>'}<span class="push problem" role="status"></span>` +
@@ -407,42 +346,40 @@ function edit(i) {
     if (button.matches('[data-add]'))
       return menu(button, button.closest('[data-list]').dataset.list === 'when' ? conditionMenu() : actionMenu());
     const { side, at } = partOf(button);
-    const part = rule[side][at];
+    const chosen = rule[side][at];
     if (button.matches('.ic')) rule[side].splice(at, 1);
-    else if (button.matches('[data-browse]')) part.v = (await call('program')) ?? part.v;
-    else if (part.t === 'day') part.v ^= 1 << button.dataset.v;
-    else part.v = ACTIONS[part.t].kind === 'switch' ? 1 - button.dataset.v : +button.dataset.v;
+    else if (button.matches('[data-browse]')) chosen.v = (await call('program')) ?? chosen.v;
+    else if (chosen.t === 'day') chosen.v ^= 1 << button.dataset.v;
+    else choose(side, chosen, button.dataset.v);
     refresh();
   };
 
-  dialog.onchange = async ({ target }) => {
+  /** Takes over what a control for one of a few choices says. */
+  const choose = (side, chosen, raw) => {
+    chosen.v = side === 'when' ? CONDITIONS[chosen.t].options()[raw][0] : readValue(chosen, raw);
+  };
+
+  dialog.onchange = ({ target }) => {
     if (target.matches('.title input')) return void (rule.name = rule.name.trim());
     if (target.matches('[data-restore]')) return void (rule.keep = !target.checked);
     const { side, at } = partOf(target);
-    const part = rule[side][at];
-    const kind = (side === 'when' ? CONDITIONS : ACTIONS)[part.t].kind;
+    const chosen = rule[side][at];
     const value = target.value;
     switch (target.dataset.part) {
       case 'op':
-        part.op = +value;
+        chosen.op = +value;
         break;
       case 'state':
-        part.t = value > 1 ? 'front' : 'run';
-        part.op = value & 1;
+        chosen.t = value > 1 ? 'front' : 'run';
+        chosen.op = value & 1;
         break;
       case 'from':
       case 'to':
-        if (value) part.v[target.dataset.part === 'from' ? 0 : 1] = value;
+        if (value) chosen.v[target.dataset.part === 'from' ? 0 : 1] = value;
         break;
       default:
-        if (kind === 'eq') part.v = value;
-        else if (kind === 'minutes') part.v = Math.max(1, Math.min(600, Math.round(+value || 0)));
-        else if (kind === 'db') {
-          part.v = snap(+value || 0);
-          const ask = part.t !== 'cap' && part.v > LOUD;
-          if (ask && !(await confirm(`Set ${ACTIONS[part.t].name.toLowerCase()} to ${part.v} dB?`, 'That may be loud.', 'Keep')))
-            part.v = LOUD;
-        } else part.v = +value;
+        if (chosen.t === 'idle') chosen.v = Math.max(1, Math.min(600, Math.round(+value || 0)));
+        else choose(side, chosen, value);
     }
     refresh();
   };

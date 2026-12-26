@@ -3,8 +3,8 @@
 import { picker, row, segments, show, showNumber, slider, toggle, watch } from './controls.js';
 import { $, $$, confirm, esc, icon, note } from './dom.js';
 import { send } from './host.js';
-import { FILTERS, KNOB_ACTIONS, PHONES, S, idle, inputs, isDx1, outputs } from './state.js';
-import { setVolume, slideVolume } from './volume.js';
+import { DX1_OPTIONS, FILTERS, KNOB_ACTIONS, PHONES, S, idle, inputs, isDx1, outputs } from './state.js';
+import { setVolume } from './volume.js';
 
 const page = $('#p-dac');
 
@@ -17,7 +17,7 @@ function buildDx1() {
   // what a scene holds is framed together with the buttons that store it
   page.innerHTML =
     `<section class="col scene" aria-label="Scene settings"><div class="save"><h2>Scenes</h2><div class="scenes">${scenes}</div></div>` +
-    card('Input', segments('input', 'Source', inputs()) + segments('optMode', 'Optical compatibility', ['Mode 1', 'Mode 2'])) +
+    card('Input', segments('input', 'Source', inputs()) + segments('optMode', 'Optical compatibility', DX1_OPTIONS.optMode)) +
     card(
       'Output',
       row('Play through', `<select aria-label="Play through" data-key="mask">${playThrough.join('')}</select>`) +
@@ -35,20 +35,20 @@ function buildDx1() {
     card(
       'Display',
       segments('bright', 'Brightness', ['1', '2', '3']) +
-        segments('show', 'Screen shows', ['Volume', 'Sample rate']) +
-        segments('off', 'Turn screen off after', ['5 s', '10 s', '30 s', '60 s', 'Never']),
+        segments('show', 'Screen shows', DX1_OPTIONS.show) +
+        segments('off', 'Turn screen off after', DX1_OPTIONS.off),
     ) +
-    card('Power', segments('standby', 'Auto standby', ['1 min', '5 min', '10 min', 'Never'])) +
+    card('Power', segments('standby', 'Auto standby', DX1_OPTIONS.standby)) +
     card(
       'Knob',
-      segments('target', 'Knob controls', ['Line out / headphones', 'Optical'], 'uneven') +
+      segments('target', 'Knob controls', DX1_OPTIONS.target, 'uneven') +
         picker('k1', 'Single press', knobActions('k1')) +
         picker('k2', 'Double press', knobActions('k2')) +
         `<button class="opt" id="cycle">Options to cycle through${icon('chevron')}</button>`,
     ) +
     card(
       'Remote',
-      segments('arrow', '◀ ▶ keys', ['Input', 'Track']) + picker('rmute', 'Mute key', ['Mute', 'Play/pause on USB, mute on optical']),
+      segments('arrow', '◀ ▶ keys', DX1_OPTIONS.arrow) + picker('rmute', 'Mute key', DX1_OPTIONS.rmute),
       '<input type="checkbox" class="sw" aria-label="Remote" data-key="remote">',
     ) +
     '</div>';
@@ -80,12 +80,12 @@ function buildDx5() {
 }
 
 export function setUp() {
-  watch(page, change, (key, value, range) => showNumber(range, (range.value = slideVolume(key, value))));
+  watch(page, change, (key, value, range) => showNumber(range, (range.value = setVolume(key, value))));
 }
 
 async function change(key, value) {
   if (key === 'vol' || key === 'optVol') {
-    await setVolume(key, value);
+    setVolume(key, value);
     return render();
   }
   if (key === 'fixed') {

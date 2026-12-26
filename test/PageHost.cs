@@ -76,6 +76,7 @@ namespace DacEqSwitcher.Tests
                 case "turn": var n2 = rest.Split(' '); test.Sim.TurnedOutputTo(int.Parse(n2[0]), uint.Parse(n2[1])); break;
                 case "set": var n3 = rest.Split(' '); test.Sim.TurnedTo(Convert.ToInt32(n3[0], 16), uint.Parse(n3[1])); break;
                 case "modern": test.Sim.Modern = true; test.App.Dac.WindowOpen = true; break;
+                case "press": var n4 = rest.Split(' '); test.Keyboard.Press(int.Parse(n4[0]), int.Parse(n4[1])); break;
                 case "clip": test.Sim.Play(true); break;
                 case "plug": test.Sim.Unplugged = rest == "out"; test.App.Dac.Look(); break;
                 case "running": test.Around.True.Clear(); if (rest != "") test.Around.True.Add(rest); test.App.RunRules(); break;

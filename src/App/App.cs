@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 namespace DacEqSwitcher
 {
     /// Brings everything together: the DAC, the EQs, Equalizer APO and the rules. Everything here runs on the main thread.
-    sealed class App : IRuleTarget, IDisposable
+    sealed class App : IRuleTarget, IHotkeyTarget, IDisposable
     {
         public static string DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DAC EQ Switcher 3");
         public static string ExePath => Assembly.GetEntryAssembly().Location;
@@ -37,6 +37,7 @@ namespace DacEqSwitcher
         public EqStore Eqs { get; }
         public EqualizerApo Apo { get; }
         public DacControl Dac { get; }
+        public HotkeyRunner Hotkeys { get; }
 
         /// Null if there is no microphone. The DAC mutes it, or with older firmware Windows does.
         public bool? MicMuted => !Dac.State.Has("micMute") ? windowsMic : Dac.State["micReady"] == 1 ? Dac.State["micMute"] == 1 : (bool?)null;
@@ -69,7 +70,7 @@ namespace DacEqSwitcher
         /// An update has taken over.
         public event Action Exit;
 
-        public App(DacConnection.Opener open, EqualizerApo apo, Surroundings around, AudioDevices audio)
+        public App(DacConnection.Opener open, EqualizerApo apo, Surroundings around, AudioDevices audio, IKeyboard keyboard)
         {
             Directory.CreateDirectory(DataFolder);
             string settings = Path.Combine(DataFolder, "settings.json");
@@ -94,11 +95,13 @@ namespace DacEqSwitcher
             Dac.ClippingChanged += () => Changed?.Invoke();
             around.Changed += RunRules;
             around.Watch(Settings.Rules);
+            Hotkeys = new HotkeyRunner(this, keyboard);
         }
 
         public void Start()
         {
             Dac.Start();
+            Hotkeys.Use(Settings.Hotkeys);
             DevicesChanged();
             if (Settings.CheckUpdates) updateCheck.Start(FirstUpdateCheckMs);
         }
@@ -173,15 +176,18 @@ namespace DacEqSwitcher
             switch (type)
             {
                 case "eq": return Eq;
-                case "outs": return Dac.State[OutputKey];
+                case "outs": return Dac.Known ? (object)Dac.State[OutputKey] : null;
                 case "vol": return Dac.Volume;
                 case "micMute": windowsMic = audio.MicMuted(ModelName); return MicMuted == true ? 1.0 : 0.0;
-                default: return Dac.State[type];
+                case "eqOn": return Settings.EqOn ? 1.0 : 0.0;
+                case "scene": return (double)Dac.Scene;
+                default: return Dac.State.Has(type) ? (object)Dac.State[type] : null;
             }
         }
 
         public void Set(string type, object value)
         {
+            if (value == null) return;   // going back to what a setting was that this DAC doesn't have
             switch (type)
             {
                 case "eq": solo = null; Eq = Eqs.Exists((string)value) ? (string)value : Settings.NoEq; break;
@@ -219,6 +225,32 @@ namespace DacEqSwitcher
         }
 
         // --------------------------------------------------------- changed by hand --
+        /// Changes anything a hotkey can. It names things as rules do.
+        public void Change(string type, object value)
+        {
+            switch (type)
+            {
+                case "eq": PickEq((string)value); break;
+                case "eqOn": SetEqOn((double)value == 1); break;
+                case "micMute": MuteMic((double)value == 1); break;
+                case "scene": Dac.RecallScene((int)(double)value); break;
+                case "outs": if (Dac.Known) SetDac(OutputKey, (double)value); break;
+                case "vol":
+                case "optVol": if (Dac.State["fixed"] == 0) SetDac(type, (double)value); break;
+                default: SetDac(type, (double)value); break;
+            }
+        }
+
+        public IEnumerable<object> AllEqs => Eqs.Names();
+
+        public void SetHotkeys(List<Hotkey> hotkeys)
+        {
+            Settings.Hotkeys = hotkeys;
+            Settings.Save();
+            Hotkeys.Use(hotkeys);
+            Changed?.Invoke();
+        }
+
         /// Changes a DAC setting from the window.
         public void SetDac(string key, double value)
         {
@@ -385,6 +417,7 @@ namespace DacEqSwitcher
         {
             foreach (var a in Settings.Rules.SelectMany(r => r.Do).Where(a => a.Type == "eq" && from.Equals(a.Value))) a.Value = to;
             engine.RenameEq(from, to);
+            foreach (var hotkey in Settings.Hotkeys) hotkey.RenameEq(from, Eqs.Exists(to) ? to : null);
             if (Settings.DefaultEq == from) Settings.DefaultEq = to;
             if (Eq == from) Eq = to;
             Settings.Save();
@@ -526,6 +559,7 @@ namespace DacEqSwitcher
             updateCheck.Dispose();
             apoCheck.Dispose();
             around.Dispose();
+            Hotkeys.Dispose();
             Dac.Dispose();
         }
     }

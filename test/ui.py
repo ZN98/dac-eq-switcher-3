@@ -137,7 +137,7 @@ def main():
 
 
 def pages(app, shots):
-    for name in ('home', 'dac', 'eq', 'rules', 'set'):
+    for name in ('home', 'dac', 'eq', 'rules', 'hotkeys', 'set'):
         go(app, name)
         snap(app, shots, name)
         size = app.page.evaluate('[document.documentElement.scrollWidth, document.documentElement.scrollHeight]')
@@ -190,11 +190,8 @@ def home(app, shots):
     page.mouse.move(middle[0] + 50, middle[1] + 50)
     page.mouse.up()
     app.wait()
-    check(page.is_visible('#dialog') and 'Set volume to' in page.inner_text('#dialog'), 'a loud volume is asked about')
-    check(app.ask()['volume'] <= -10, 'and not set before that')
-    snap(app, shots, 'loud')
-    app.do(lambda p: p.click('#dialog [data-cancel]'))
-    check(float(page.inner_text('#vol')) <= -10, 'cancelled')
+    check(app.ask()['volume'] == float(page.inner_text('#vol')) > -20, 'the dial can be dragged')
+    app.do(lambda p: p.mouse.click(middle[0], middle[1] - 60))
     app.do(lambda p: (p.hover('#dial'), p.mouse.wheel(0, 100)))
     app.do(lambda p: p.select_option('#output', '2'), 900)
     check(page.inner_text('#vol') == '-40' and 'Headphones' in page.inner_text('#active'), 'headphones, their volume and their rule')
@@ -476,6 +473,79 @@ def rules(app, shots):
     check(page.input_value('#eqPick') == 'Speakers', 'which a rule still does')
 
 
+def hotkeys(app, shots):
+    page = app.page
+    dialog = '#hotkeyDialog '
+    part = lambda n: f'{dialog}.part:nth-of-type({n}) '
+    add = lambda key: (app.do(lambda p: p.click(dialog + '[data-add]')), app.do(lambda p: p.click(f'#menu [data-key={key}]')))
+    how = lambda n, label: app.do(lambda p: p.select_option(part(n) + '[data-part=how]', label=label))
+    said = lambda: page.locator('.hotkey .say span').all_inner_texts()
+    problem = lambda: page.inner_text(dialog + '.problem')
+
+    go(app, 'hotkeys')
+    app.do(lambda p: p.click('#newHotkey'))
+    check(page.inner_text('#keys') == 'Press keys' and page.is_disabled(dialog + '.main'), 'a new hotkey waits for its keys')
+    page.keyboard.down('Control')
+    check(page.inner_text('#keys') == 'Ctrl', 'modifiers show at once')
+    page.keyboard.up('Control')
+    app.do(lambda p: p.keyboard.press('m'))
+    check(problem() == 'Add Ctrl, Alt or Win', 'a letter alone is for typing')
+    app.do(lambda p: p.click('#keys'))
+    app.do(lambda p: p.keyboard.press('Control+Alt+m'))
+    check(page.locator('#keys kbd').all_inner_texts() == ['Ctrl', 'Alt', 'M'] and problem() == '', 'with others it can be used')
+    app.do(lambda p: p.click('#keys'))
+    app.do(lambda p: p.keyboard.press('Escape'))
+    check(page.is_visible('#hotkeyDialog') and page.locator('#keys kbd').count() == 3, 'Escape keeps the keys')
+
+    app.do(lambda p: p.click(dialog + '[data-add]'))
+    snap(app, shots, 'hotkeymenu')
+    app.do(lambda p: p.click('#menu [data-key=mute]'))
+    add('vol')
+    app.do(lambda p: (p.fill(part(2) + 'input', '2.4'), p.keyboard.press('Tab')))
+    check(page.input_value(part(2) + 'input') == '2.5', 'steps are half decibels')
+    add('eq')
+    how(3, 'Next')
+    app.do(lambda p: p.click('.among'))
+    app.do(lambda p: p.click('#menu button:has-text("Night")'))
+    check(page.is_visible('#menu') and page.inner_text('.among') == '2 of 4', 'only some EQs')
+    snap(app, shots, 'among')
+    app.do(lambda p: p.click('#menu button:has-text("Speakers")'))
+    check(page.inner_text('.among') == '2 of 4', 'two are left at least')
+    app.do(lambda p: p.click(dialog + '.title'))
+    add('outs')
+    app.do(lambda p: p.select_option(part(4) + '[data-part=v]', label='Headphones'))
+    add('bright')
+    how(5, 'While held')
+    app.do(lambda p: p.click(part(5) + '.group button:nth-child(3)'))
+    snap(app, shots, 'hotkey')
+    app.do(lambda p: p.click(dialog + '.main'))
+    wanted = ['Mute: toggle', 'Volume: increase by 2.5 dB', 'EQ profile: next of Headphones, Speakers', 'Output: Headphones', 'Brightness: 3 while held']
+    check(said() == wanted, f'in words: {said()}')
+    app.tell('!press 3 77')
+    app.wait(600)
+    check(app.ask()['output'] == 2, 'pressing it works')
+
+    app.do(lambda p: p.click('.hotkey .open'))
+    how(1, 'Off while held')
+    app.do(lambda p: p.click(part(2) + '.ic'))
+    app.do(lambda p: p.click(dialog + '.main'))
+    check(said()[:2] == ['Mute off while held', wanted[2]], f'changed: {said()}')
+    app.do(lambda p: p.click('#newHotkey'))
+    app.do(lambda p: p.keyboard.press('Control+Alt+m'))
+    check(problem() == 'Already used by another hotkey', 'keys can only be used once')
+    app.do(lambda p: p.click('#keys'))
+    app.do(lambda p: p.keyboard.press('F9'))
+    add('scene')
+    app.do(lambda p: p.click(dialog + '.main'))
+    snap(app, shots, 'hotkeys')
+    app.do(lambda p: p.click('.hotkey:nth-child(2) .sw'))
+    check(page.locator('.hotkey.no').count() == 1, 'switched off')
+    app.do(lambda p: p.click('.hotkey:nth-child(2) .open', button='right'))
+    app.do(lambda p: p.click('#menu button:has-text("Delete")'))
+    app.do(lambda p: p.click('#dialog .main'))
+    check(page.locator('.hotkey').count() == 1, 'deleted')
+
+
 def settings(app, shots):
     page = app.page
     go(app, 'set')
@@ -484,7 +554,7 @@ def settings(app, shots):
     check(page.inner_text('#apo .v') == 'Active' and page.is_disabled('#apo'), 'Equalizer APO is fine')
 
 
-TESTS = [pages, side, home, dac_settings, eq_profiles, impulse_response, rules, settings]
+TESTS = [pages, side, home, dac_settings, eq_profiles, impulse_response, rules, hotkeys, settings]
 
 if __name__ == '__main__':
     main()

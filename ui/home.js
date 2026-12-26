@@ -3,9 +3,9 @@
 import { $, $$, esc, fill, press } from './dom.js';
 import { FREQUENCIES, plot } from './graph.js';
 import { call, send } from './host.js';
-import { NO_EQ, OPTICAL, LINE, PHONES, S, hasMic, idle, inputs, isDx1, outputKey, outputs, step } from './state.js';
+import { NO_EQ, OPTICAL, LINE, PHONES, S, hasMic, idle, inputs, isDx1, outputKey, outputs } from './state.js';
 import { ruleName } from './rules.js';
-import { setVolume, slideVolume } from './volume.js';
+import { setVolume, step } from './volume.js';
 
 /* ---- graph ---- */
 let drawn;
@@ -81,7 +81,7 @@ function setUpDial() {
     const db = pointed(e);
     if (at !== null && Math.abs(db - at) > 50) return; // across the gap at the bottom
     at = db;
-    turning = slideVolume(turns(), db);
+    turning = setVolume(turns(), db);
     showVolume();
   };
   dial.onpointerdown = (e) => {
@@ -90,16 +90,10 @@ function setUpDial() {
     turn(e);
   };
   dial.onpointermove = (e) => at !== null && turn(e);
-  const stop = async (set) => {
-    if (at === null) return;
-    const db = turning;
-    at = null;
-    if (set) await setVolume(turns(), db);
-    turning = null;
+  dial.onpointerup = dial.onpointercancel = () => {
+    at = turning = null;
     showVolume();
   };
-  dial.onpointerup = () => stop(true);
-  dial.onpointercancel = () => stop(false);
 }
 
 /* ---- everything else ---- */

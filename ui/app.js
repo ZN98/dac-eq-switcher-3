@@ -7,10 +7,11 @@ import * as home from './home.js';
 import * as dac from './dac.js';
 import * as eq from './eq.js';
 import * as rules from './rules.js';
+import * as hotkeys from './hotkeys.js';
 import * as settings from './settings.js';
 import './tips.js';
 
-const pages = { home, dac, eq, rules, set: settings };
+const pages = { home, dac, eq, rules, hotkeys, set: settings };
 let current = 'home';
 
 function renderFoot() {

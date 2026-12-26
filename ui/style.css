@@ -1229,15 +1229,18 @@ button.opt .i {
 }
 
 /* ---- Rules ---- */
-#p-rules .card {
+#p-rules .card,
+#p-hotkeys .card {
   height: 100%;
 }
 
-#p-rules .row:first-child {
+#p-rules .row:first-child,
+#p-hotkeys .row:first-child {
   margin-bottom: 16px;
 }
 
-#rules {
+#rules,
+#hotkeys {
   flex: 0 1 auto;
   margin-right: -8px;
   padding-right: 8px;
@@ -1272,13 +1275,14 @@ button.opt .i {
 
 .rule .open {
   position: absolute;
+  z-index: 1;
   inset: 0;
   border-radius: 12px;
 }
 
 .rule :is(.grip, .sw) {
   position: relative;
-  z-index: 1;
+  z-index: 2;
 }
 
 .grip {
@@ -1334,6 +1338,25 @@ button.opt .i {
   text-align: right;
 }
 
+/* A key, as on a keyboard */
+kbd {
+  display: inline-block;
+  min-width: 28px;
+  margin: 2px 6px 2px 0;
+  padding: 3px 9px;
+  border: 1px solid var(--line2);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--card);
+  font: inherit;
+  text-align: center;
+}
+
+.hotkey {
+  grid-template-columns: 1fr 24px 1.9fr auto;
+  padding-left: 16px;
+}
+
 .otherwise {
   flex: none;
   margin-top: auto;
@@ -1353,7 +1376,36 @@ button.opt .i {
 
 #menu {
   min-width: 110px;
+  max-height: calc(100vh - 16px);
   padding: 5px;
+  overflow: auto;
+}
+
+#menu.two:not([hidden]) {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+#menu.two hr {
+  grid-column: 1 / -1;
+}
+
+#menu [role='menuitemcheckbox']::before {
+  content: '';
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 14px;
+}
+
+#menu [role='menuitemcheckbox'][aria-checked='true']::before {
+  content: '✓';
+  border-color: #5b86c4;
+  background: #5b86c4;
+  color: #fff;
 }
 
 #menu button {
@@ -1371,7 +1423,7 @@ button.opt .i {
   background: var(--inset);
 }
 
-#menu [aria-checked='true'] {
+#menu [role='menuitemradio'][aria-checked='true'] {
   background: var(--chosen) !important;
   color: var(--chosen-text);
 }
@@ -1546,7 +1598,8 @@ dialog:has(.wide) {
 }
 
 /* A rule */
-#ruleDialog {
+#ruleDialog,
+#hotkeyDialog {
   width: 1080px;
 }
 
@@ -1701,7 +1754,47 @@ dialog:has(.wide) {
   background: var(--card);
 }
 
-.problem {
+/* A hotkey */
+#hotkeyDialog .sides {
+  grid-template-columns: 360px 1fr;
+}
+
+#hotkeyDialog [data-list='do'] .part > div {
+  width: 440px;
+}
+
+[data-list='do'] [data-part='how']:not(:nth-last-child(2)) {
+  flex: 0 0 190px;
+}
+
+#keys {
+  height: 84px;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  background: var(--inset);
+  color: var(--muted);
+}
+
+#keys kbd {
+  margin: 0 3px;
+  color: var(--text);
+}
+
+#keys:hover,
+#keys.listening {
+  border-color: var(--muted);
+}
+
+.among {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--card);
+}
+
+.problem,
+.who .problem {
   color: var(--warn);
 }
 

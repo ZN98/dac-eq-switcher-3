@@ -14,6 +14,7 @@ namespace DacEqSwitcher
         readonly string file;
 
         public List<Rule> Rules = new List<Rule>();
+        public List<Hotkey> Hotkeys = new List<Hotkey>();
         public string DefaultEq = NoEq;       // when no rule sets one
         public bool EqOn = true;
         public bool CheckUpdates = true;
@@ -34,6 +35,7 @@ namespace DacEqSwitcher
             {
                 var o = (Obj)Json.Parse(File.ReadAllText(file));
                 s.Rules = o.Items("rules").OfType<Obj>().Select(Rule.FromJson).Where(r => r != null).ToList();
+                s.Hotkeys = o.Items("hotkeys").OfType<Obj>().Select(Hotkey.FromJson).Where(h => h != null).ToList();
                 s.DefaultEq = o.Str("defaultEq", NoEq);
                 s.EqOn = o.Flag("eqOn", true);
                 s.CheckUpdates = o.Flag("checkUpdates", true);
@@ -59,6 +61,7 @@ namespace DacEqSwitcher
                 SafeFile.Write(file, Json.Write(new Obj
                 {
                     ["rules"] = Rules.Select(r => (object)r.ToJson()).ToList(),
+                    ["hotkeys"] = Hotkeys.Select(h => (object)h.ToJson()).ToList(),
                     ["defaultEq"] = DefaultEq, ["eqOn"] = EqOn, ["checkUpdates"] = CheckUpdates, ["notify"] = Notify, ["repairApo"] = RepairApo,
                     ["apoSetup"] = ApoSetup, ["model"] = Model, ["firmware"] = Firmware, ["toldVersion"] = ToldVersion,
                 }));

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 
@@ -111,5 +112,34 @@ namespace DacEqSwitcher.Tests
         public override int SampleRate(string model) { System.Threading.Thread.Sleep(SlowMs); return Rate; }
         public override bool? MicMuted(string model) => Muted;
         public override void SetMicMuted(string model, bool muted) => Muted = muted;
+    }
+
+    /// Presses the keys a test wants. Taken: keys another program has.
+    sealed class FakeKeyboard : IKeyboard
+    {
+        public readonly HashSet<int> Taken = new HashSet<int>(), Down = new HashSet<int>();
+        readonly Dictionary<int, int[]> registered = new Dictionary<int, int[]>();
+
+        public event Action<int> Pressed;
+        public int Count => registered.Count;
+
+        public bool Register(int id, int modifiers, int key, bool repeats)
+        {
+            if (Taken.Contains(key) || registered.Values.Any(r => r[0] == modifiers && r[1] == key)) return false;
+            registered.Add(id, new[] { modifiers, key });
+            return true;
+        }
+
+        public void Unregister(int id) => Check.That(registered.Remove(id), "only what was registered is given back");
+        public bool IsDown(int key) => Down.Contains(key);
+
+        /// Presses it, or lets it repeat if it is down already.
+        public void Press(int modifiers, int key, bool hold = false)
+        {
+            if (hold) Down.Add(key);
+            foreach (var r in registered.Where(r => r.Value[0] == modifiers && r.Value[1] == key).ToList()) Pressed(r.Key);
+        }
+
+        public void Dispose() => Check.Same(0, registered.Count, "every key is given back");
     }
 }

@@ -86,12 +86,21 @@ namespace DacEqSwitcher
                 ["rules"] = settings.Rules.Select(r => r.ToJson()).ToList(),
                 ["live"] = app.LiveRules.Select(r => settings.Rules.IndexOf(r)).ToList(),
                 ["lost"] = settings.Rules.Select(r => r.Do.Where(a => app.Overridden(r, a.Type)).Select(a => a.Type).ToList()).ToList(),
+                ["hotkeys"] = settings.Hotkeys.Select(HotkeyState).ToList(),
                 ["apo"] = app.ApoState.ToString(),
                 ["set"] = new Obj { ["start"] = Startup.On, ["tell"] = settings.Notify, ["updates"] = settings.CheckUpdates, ["repair"] = settings.RepairApo },
                 ["rate"] = app.SampleRate,
                 ["version"] = Updater.Name(Updater.Current),
                 ["update"] = app.Updater.Available == null ? null : Updater.Name(app.Updater.Available),
             };
+        }
+
+        Obj HotkeyState(Hotkey hotkey)
+        {
+            var state = hotkey.ToJson();
+            state["names"] = Keys.Names(hotkey.Modifiers, hotkey.Key);
+            state["refused"] = app.Hotkeys.Refused(hotkey);
+            return state;
         }
 
         /// A command from the page.
@@ -146,6 +155,11 @@ namespace DacEqSwitcher
                 case "rules": app.SetRules(c.Items("rules").OfType<Obj>().Select(Rule.FromJson).Where(r => r != null).ToList()); return null;
                 case "program": return Path.GetFileName(host.OpenFiles(Programs, false).FirstOrDefault())?.ToLowerInvariant();
 
+                // hotkeys
+                case "hotkeys": app.SetHotkeys(c.Items("hotkeys").OfType<Obj>().Select(Hotkey.FromJson).Where(h => h != null).ToList()); return null;
+                case "keys.record": app.Hotkeys.Recording = c.Flag("value"); return null;
+                case "keys.check": return CheckKeys(c);
+
                 // settings
                 case "option": SetOption(c.Str("key"), c.Flag("value")); return null;
                 case "apo.fix": app.FixApo(); return null;
@@ -167,6 +181,14 @@ namespace DacEqSwitcher
         {
             sent = null;
             OnChanged();
+        }
+
+        /// at: the hotkey's place in the list, so that it isn't compared with itself.
+        Obj CheckKeys(Obj c)
+        {
+            int at = c.Int("at");
+            var keys = new Hotkey { Key = c.Int("key"), Modifiers = c.Int("mods") };
+            return new Obj { ["names"] = Keys.Names(keys.Modifiers, keys.Key), ["problem"] = app.Hotkeys.Problem(keys, app.Settings.Hotkeys.Where((h, i) => i != at)) };
         }
 
         /// Returns the preamp, which the app works out if it is automatic.
@@ -216,6 +238,7 @@ namespace DacEqSwitcher
         public void Dispose()
         {
             app.Changed -= OnChanged;
+            app.Hotkeys.Recording = false;
             send.Dispose();
         }
     }

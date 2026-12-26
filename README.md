@@ -7,6 +7,7 @@ Controls a TOPPING DX1 II from Windows, and switches [Equalizer APO](https://sou
 - **The whole DAC.** Volume, output, input, gain, filter, scenes, screen, knob, remote and standby. Turning the knob or using the remote shows at once.
 - **EQ profiles with sliders.** Separate settings for left and right, tabs to keep things apart, automatic preamp, mute and solo. Imports Equalizer APO, Peace and AutoEQ presets, graphic EQ curves and impulse responses, and sorts them into channels as Equalizer APO does.
 - **Rules.** "When the output is Headphones, use this EQ." Rules can wait for the output, input, gain, a program, a full-screen program, the time, the day, being away or a locked PC. They can set the EQ, output, input, volume, a volume limit, gain, filter, mute, brightness, power and microphone mute.
+- **Hotkeys.** One key can do several things: toggle mute, turn the volume up, go to the next EQ, switch the output, or unmute the microphone only while it is held. They work everywhere in Windows.
 - **Light.** It waits in the notification area and only does something when the DAC or Windows says that something changed. The window is taken out of memory when it is closed.
 
 The DX5 II is supported too, but hasn't been tried on a real one with this version.

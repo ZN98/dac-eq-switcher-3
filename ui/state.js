@@ -34,6 +34,18 @@ export const KNOB_ACTIONS = [
   'Nothing',
 ];
 
+/* The choices of the DX1 II's other settings. press: what a press of the knob can do. */
+export const DX1_OPTIONS = {
+  optMode: ['Mode 1', 'Mode 2'],
+  target: ['Line out / headphones', 'Optical'],
+  show: ['Volume', 'Sample rate'],
+  off: ['5 s', '10 s', '30 s', '60 s', 'Never'],
+  standby: ['1 min', '5 min', '10 min', 'Never'],
+  press: KNOB_ACTIONS,
+  arrow: ['Input', 'Track'],
+  rmute: ['Mute', 'Play/pause on USB, mute on optical'],
+};
+
 /* On the DX1 II an output is a sum of bits, so that several can be on. */
 export const LINE = 1;
 export const PHONES = 2;
@@ -59,7 +71,6 @@ export const outputKey = () => (isDx1() ? 'mask' : 'out');
 export const outputs = (fixed) =>
   isDx1() ? OUTPUTS.filter(([bits]) => !fixed || !(bits & PHONES)) : options('out').map((name, i) => [i, name]);
 
-export const outputName = (value) => outputs().find(([v]) => v === value)?.[1] ?? '';
 export const inputs = () => (isDx1() ? ['USB', 'Optical'] : options('input'));
 export const filters = () => (isDx1() ? FILTERS : options('filter'));
 
@@ -74,15 +85,3 @@ export const idle = {
 };
 
 export const hasMic = () => S.micMute != null && !(isDx1() && S.v.input === 1);
-
-/* ---- volume ---- */
-export const LOUD = -10;
-
-/** The nearest volume the DAC has: whole dB up to -10, half dB above. */
-export const snap = (db) => Math.max(-99, Math.min(0, db <= -10 ? Math.round(db) : Math.round(db * 2) / 2));
-
-/** The next volume up or down. */
-export const step = (db, up) => snap(up ? db + (db < -10 ? 1 : 0.5) : db - (db > -10 ? 0.5 : 1));
-
-/** The most a volume can be set to now. */
-export const highest = (key) => (key === 'vol' && S.cap != null ? S.cap : 0);

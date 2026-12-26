@@ -18,7 +18,7 @@ namespace DacEqSwitcher.Tests
             App.DataFolder = Path.Combine(folder, "data");
             var sim = new SimDac { Chatty = true };
             var around = new Surroundings();
-            using (var app = new App((out DacModel model) => SimDac.Open(sim, out model), new EqualizerApo(config), around, new AudioDevices()))
+            using (var app = new App((out DacModel model) => SimDac.Open(sim, out model), new EqualizerApo(config), around, new AudioDevices(), new Keyboard()))
             using (var tray = new Tray(app, around, false))
             {
                 var eq = new Eq { Auto = true };
