@@ -26,8 +26,7 @@
 }
 
 body {
-  display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
+  padding-left: 66px;
   width: 1300px;
   height: 770px;
   margin: 0;
@@ -292,14 +291,39 @@ input[type='range'] {
   font-weight: 600;
 }
 
-/* ---- pages ---- */
+/* ---- pages ----
+   Only the icons show until the mouse or keyboard is on the side. It then opens over the page, so nothing moves. */
 nav {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 5;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  width: 66px;
+  height: 770px;
   padding: 20px 12px 18px;
   border-right: 1px solid var(--line);
+  overflow: hidden;
   background: var(--side);
+  white-space: nowrap;
+  transition: width 0.15s;
+}
+
+nav:is(:hover, :has(:focus-visible)) {
+  width: 210px;
+  box-shadow: 10px 0 30px #0009;
+}
+
+nav > b,
+nav .stat > span {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+nav:is(:hover, :has(:focus-visible)) :is(b, .stat > span) {
+  opacity: 1;
 }
 
 nav b {
@@ -312,10 +336,11 @@ nav b {
 [data-page] {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 24px;
   height: 40px;
   padding: 0 12px;
   border-radius: 8px;
+  overflow: hidden;
   color: var(--muted);
 }
 
@@ -339,16 +364,42 @@ nav b {
   border-top: 1px solid var(--line);
 }
 
+/* The DAC and Equalizer APO: a dot in the colour of their state, and the state in words */
 .stat {
+  --state: var(--good);
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0 8px;
-  width: 100%;
-  padding: 3px 12px;
+  width: 185px;
+  padding: 3px 12px 3px 40px;
   border-radius: 8px;
   font-size: 12px;
   line-height: 1.4;
+}
+
+.stat::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: 17px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--state);
+}
+
+.stat.off {
+  --state: var(--muted);
+}
+
+.stat.bad {
+  --state: var(--warn);
+}
+
+.stat .v {
+  color: var(--state);
 }
 
 #apo:enabled:hover {
@@ -357,18 +408,6 @@ nav b {
 
 #apo:disabled {
   opacity: 1;
-}
-
-#apo .v {
-  color: var(--good);
-}
-
-#apo.off .v {
-  color: var(--muted);
-}
-
-#apo.bad .v {
-  color: var(--warn);
 }
 
 main > div {
@@ -1441,7 +1480,6 @@ dialog:has(.wide) {
 }
 
 .wide .body {
-  display: grid;
   grid-template-columns: 1fr 1fr;
   column-gap: 24px;
   padding: 8px 24px 4px;

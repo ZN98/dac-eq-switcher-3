@@ -18,6 +18,7 @@ function renderFoot() {
   $('#dacName').textContent = device.name ?? 'DAC';
   const rate = v.rate ? v.rate / 1000 + ' kHz' : '';
   $('#dacState').textContent = device.paused ? 'Paused' : !device.on ? 'Not connected' : v.power ? rate : 'Standby';
+  $('#dacStat').classList.toggle('off', !device.on || !v.power);
   settings.renderStatus();
 }
 

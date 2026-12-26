@@ -59,7 +59,7 @@ $tray = Measure-App 'In the tray, window never opened' 20
 Start-Sleep 12
 Shot 'window'
 $places = @(
-    @(162, 86, '#2c4a73', 'the page that is open'), @(174, 86, '#0c0d0f', 'the side'), @(1030, 580, '#2c4a73', 'the input in use'),
+    @(15, 86, '#2c4a73', 'the page that is open'), @(60, 86, '#0c0d0f', 'the side'), @(1030, 580, '#2c4a73', 'the input in use'),
     @(1268, 700, '#17191c', 'the card up to the right edge'), @(1286, 400, '#101113', 'the space beside it'),
     @(700, 740, '#17191c', 'the card down to the lower edge'), @(700, 760, '#101113', 'the space below it'))
 foreach ($place in $places) {

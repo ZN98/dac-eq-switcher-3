@@ -138,7 +138,6 @@ def main():
 def pages(app, shots):
     for name in ('home', 'dac', 'eq', 'rules', 'set'):
         go(app, name)
-        app.page.mouse.move(5, 5)
         snap(app, shots, name)
         size = app.page.evaluate('[document.documentElement.scrollWidth, document.documentElement.scrollHeight]')
         check(size == [1300, 770], f'{name} fits the window: {size}')
@@ -150,7 +149,27 @@ def snap(app, shots, name):
 
 
 def go(app, name):
-    app.do(lambda page: page.click(f'[data-page={name}]'), 300)
+    app.do(lambda page: page.click(f'[data-page={name}]'), 50)
+    app.do(lambda page: page.mouse.move(1295, 5), 300)  # off the side, which closes
+
+
+def side(app, shots):
+    page = app.page
+    width = lambda: page.locator('nav').bounding_box()['width']
+    left = lambda: page.locator('#p-home .card').first.bounding_box()['x']
+    page.mouse.move(700, 400)
+    app.wait(300)
+    before = left()
+    check(width() == 66, f'the side shows only its icons: {width()}')
+    page.mouse.move(30, 300)
+    app.wait(300)
+    check(width() == 210 and left() == before, 'it opens under the mouse, and the page stays where it is')
+    snap(app, shots, 'side')
+    page.mouse.move(700, 400)
+    app.wait(300)
+    check(width() == 66, 'and closes again')
+    app.do(lambda p: p.keyboard.press('Tab'), 300)
+    check(width() == 210, 'it also opens for the keyboard')
 
 
 def home(app, shots):
@@ -430,7 +449,7 @@ def settings(app, shots):
     check(page.inner_text('#apo .v') == 'Active' and page.is_disabled('#apo'), 'Equalizer APO is fine')
 
 
-TESTS = [pages, home, dac_settings, eq_profiles, rules, settings]
+TESTS = [pages, side, home, dac_settings, eq_profiles, rules, settings]
 
 if __name__ == '__main__':
     main()
