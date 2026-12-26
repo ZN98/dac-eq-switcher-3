@@ -19,7 +19,7 @@ namespace DacEqSwitcher
 
         const string ActiveName = "daceqswitcher_active.txt";   // the same as versions 1 and 2 use, so only one app sets the EQ
         const string IncludeLine = "Include: " + ActiveName;
-        const string FilesFolder = "DAC EQ Switcher", FilesText = "EQ.txt";
+        const string FilesFolder = "DAC EQ Switcher 3", FilesText = "EQ.txt";
         const string DisabledMark = "# (disabled by DAC EQ Switcher) ";
         const string SetupArgument = "--eapo-setup", RepairArgument = "--eapo-repair";
         static readonly Encoding utf8 = new UTF8Encoding(false);
@@ -27,6 +27,7 @@ namespace DacEqSwitcher
         readonly string configFolder, installFolder;
         string failure;            // why the last write didn't work
         string written, writtenName;
+        readonly Dictionary<string, int> rates = new Dictionary<string, int>();   // of impulse responses that were read
 
         /// The DAC's playback device without Equalizer APO on it, if there is one.
         ApoDevices.Status devices = new ApoDevices.Status();
@@ -93,7 +94,7 @@ namespace DacEqSwitcher
             try
             {
                 string text = eq == null ? "# No EQ\r\n" : EqText.WriteActive(eq);
-                if (eq != null && filesFolder != null && Directory.Exists(filesFolder)) text = Sync(text, eq.Locked, filesFolder, sampleRate);
+                if (eq != null && filesFolder != null && Directory.Exists(filesFolder)) text = Sync(name, text, eq.Locked, filesFolder, sampleRate);
                 if (text != written || !File.Exists(ActiveFile)) Write(ActiveFile, text);
                 if (writtenName != name) Log.Write("EQ: " + (name ?? "none"));
                 written = text;
@@ -117,11 +118,21 @@ namespace DacEqSwitcher
             }
         }
 
-        /// Copies the files an EQ needs to a folder the Windows audio service can read, and returns the text that uses them there.
-        /// Equalizer APO ignores an impulse response at another rate than the DAC runs at, so those are converted.
-        string Sync(string text, bool locked, string from, int sampleRate)
+        string FolderOf(string name) => Path.Combine(configFolder, FilesFolder, name);
+
+        /// Removes the files of an EQ that isn't there any more.
+        public void Forget(string name)
         {
-            string to = Path.Combine(configFolder, FilesFolder);
+            try { if (configFolder != null && Directory.Exists(FolderOf(name))) Directory.Delete(FolderOf(name), true); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Write("Files of " + name + ": " + ex.Message); }
+        }
+
+        /// Copies the files an EQ needs to where the Windows audio service can read them, and returns the text that uses them there.
+        /// Equalizer APO ignores an impulse response at another rate than the DAC runs at, so those are converted. Each EQ has a
+        /// folder of its own and everything stays there, so that switching to it again takes no time.
+        string Sync(string eq, string text, bool locked, string from, int sampleRate)
+        {
+            string to = FolderOf(eq);
             Directory.CreateDirectory(to);
             var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { FilesText };
             foreach (var file in Directory.GetFiles(from))
@@ -138,19 +149,22 @@ namespace DacEqSwitcher
             foreach (var old in Directory.GetFiles(to)) if (!wanted.Contains(Path.GetFileName(old))) File.Delete(old);
             string body = Path.Combine(to, FilesText);
             if (!File.Exists(body) || File.ReadAllText(body) != text) Write(body, text);
-            return "Include: " + FilesFolder + "\\" + FilesText + "\r\n";
+            return "Include: " + FilesFolder + "\\" + eq + "\\" + FilesText + "\r\n";
         }
 
-        static bool Convert(string file, string to, int sampleRate, out string name)
+        bool Convert(string file, string to, int sampleRate, out string name)
         {
             name = null;
             if (!AudioFile.IsAudio(file) || sampleRate <= 0) return false;
             try
             {
+                string key = file + "|" + File.GetLastWriteTimeUtc(file).Ticks;
+                if (rates.TryGetValue(key, out int own) && own == sampleRate) return false;
                 string target = Path.GetFileNameWithoutExtension(file) + " " + File.GetLastWriteTimeUtc(file).Ticks.ToString("x") + " " + sampleRate + " Hz.wav";
                 if (!File.Exists(Path.Combine(to, target)))
                 {
                     var audio = AudioFile.Read(file);
+                    rates[key] = audio.SampleRate;
                     if (audio.SampleRate == sampleRate) return false;
                     audio.At(sampleRate).Save(Path.Combine(to, target));
                 }

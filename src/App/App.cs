@@ -109,15 +109,13 @@ namespace DacEqSwitcher
                     Settings.Firmware = firmware ?? Settings.Firmware;
                     Settings.Save();
                 }
-                if (dacRate != Dac.State["rate"])
-                {
-                    dacRate = Dac.State["rate"];
-                    CheckRate();
-                }
             }
             dacChanging = true;
             RunRules();
             dacChanging = false;
+            if (!byDac || !Dac.Known || dacRate == Dac.State["rate"]) return;
+            dacRate = Dac.State["rate"];
+            if (CheckRate()) Changed?.Invoke();   // after the rules: Windows can take a while to answer
         }
 
         /// The version is four numbers written in hexadecimal, second half first: 0x23071607 is 16.07.23.07.
@@ -350,7 +348,12 @@ namespace DacEqSwitcher
         {
             Eqs.Rename(from, to);
             Replace(from, to);
-            applied = applied == from ? to : applied;
+            if (applied == from)
+            {
+                eqChanged = true;
+                ApplyEq();
+            }
+            if (!from.Equals(to, StringComparison.OrdinalIgnoreCase)) Apo.Forget(from);
         }
 
         public void DeleteEq(string name)
@@ -358,6 +361,7 @@ namespace DacEqSwitcher
             Eqs.Delete(name);
             Replace(name, Settings.NoEq);
             RunRules();
+            Apo.Forget(name);
         }
 
         /// Rules and settings that use an EQ use another one from now on.

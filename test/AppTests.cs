@@ -30,7 +30,8 @@ namespace DacEqSwitcher.Tests
             Settle();
         }
 
-        string ActiveFile => Path.Combine(Folder["config"], "daceqswitcher_active.txt");
+        public string ActiveFile => Path.Combine(Folder["config"], "daceqswitcher_active.txt");
+        public string SyncedFolder(string eq) => Path.Combine(Folder["config"], "DAC EQ Switcher 3", eq);
         public string Active => File.ReadAllText(ActiveFile);
         public void Settle() => Loop.For(700);
 
@@ -66,6 +67,7 @@ namespace DacEqSwitcher.Tests
             Rules(loop);
             VolumeLimit(loop);
             AtOnce(loop);
+            BigFiles(loop);
             Eqs(loop);
             Reconnecting(loop);
             FromVersion2(loop);
@@ -295,6 +297,13 @@ namespace DacEqSwitcher.Tests
                     loop.For(i < 3 ? 2300 : 100);   // the last ones while the volume still goes up
                 }
                 Check.That(slowest < 150, "an input chosen on the DAC sets off its rule at once: " + slowest + " ms");
+                // a new input can come with a new sample rate, and Windows may take its time to say so
+                t.Audio.SlowMs = 500;
+                t.Sim.TurnedTo(0x1107, 44100);
+                t.Sim.TurnedTo(0x7B00, 1);
+                loop.Until(() => t.App.Eq == "Optical");
+                Check.That((DateTime.UtcNow - File.GetLastWriteTimeUtc(t.ActiveFile)).TotalMilliseconds > 400, "the EQ comes before the sample rate");
+                t.Audio.SlowMs = 0;
                 t.Settle();
                 t.Settle();
                 t.App.SetDac("vol", -50);
@@ -311,6 +320,30 @@ namespace DacEqSwitcher.Tests
                 Check.That(Environment.TickCount - began < 450, "a scene counts as soon as it is in: " + (Environment.TickCount - began) + " ms");
                 loop.For(1000);
                 Check.Same(1, t.App.Dac.Scene, "and stays lit");
+            }
+        }
+
+        /// Impulse responses are converted once, not at every switch.
+        static void BigFiles(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                var samples = Enumerable.Range(0, 65536).Select(i => (float)Math.Exp(-i / 4000.0)).ToArray();
+                foreach (var name in new[] { "A", "B" })
+                {
+                    new AudioFile { SampleRate = 44100, Samples = new[] { samples, samples } }.Save(t.Folder[name + ".wav"]);
+                    t.App.SaveEq(name, new Eq());
+                    t.App.Import(name, new[] { t.Folder[name + ".wav"] }, new List<string>(), out _);
+                    t.App.PickEq(name);
+                }
+                int start = Environment.TickCount;
+                for (int i = 0; i < 4; i++) t.App.PickEq(i % 2 == 0 ? "A" : "B");
+                Check.That(Environment.TickCount - start < 400, "switching back and forth is quick: " + (Environment.TickCount - start) / 4 + " ms each");
+                Check.That(t.Active.Contains("\\B\\"), "each EQ has its own files");
+                t.App.RenameEq("B", "C");
+                Check.That(t.Active.Contains("\\C\\") && !Directory.Exists(t.SyncedFolder("B")) && Directory.GetFiles(t.SyncedFolder("C")).Length == 2, "also with a new name");
+                t.App.DeleteEq("A");
+                Check.That(!Directory.Exists(t.SyncedFolder("A")), "and they go with it");
             }
         }
 

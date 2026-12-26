@@ -79,9 +79,9 @@ namespace DacEqSwitcher.Tests
 
     sealed class FakeAudio : AudioDevices
     {
-        public int Rate = 48000, Volume = 70;
+        public int Rate = 48000, Volume = 70, SlowMs;
         public bool Muted;
-        public override int SampleRate(string model) => Rate;
+        public override int SampleRate(string model) { System.Threading.Thread.Sleep(SlowMs); return Rate; }
         public override int MicVolume(string model) => Volume;
         public override void SetMicVolume(string model, int percent) => Volume = percent;
         public override bool MicMuted(string model) => Muted;
