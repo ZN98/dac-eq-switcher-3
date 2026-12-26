@@ -236,6 +236,9 @@ def dac_settings(app, shots):
     check(page.get_attribute('#p-dac [data-key=off] [data-v="4"]', 'aria-pressed') == 'true', 'the screen stays on')
     app.do(lambda p: p.click('#cycle'))
     snap(app, shots, 'cycle')
+    titles = page.locator('.ticks legend').all_inner_texts()
+    check(titles == ['Output selection', 'Output selection (fixed 0 dB)', 'PEQ output routing', 'PCM filter', 'Local PEQ', 'Recall scene'], f'the same groups as the DAC: {titles}')
+    app.do(lambda p: p.click('[data-cycle=cycEq] label:nth-of-type(2) input'))
     for i in range(6):
         page.click(f'[data-cycle=cycOutput] label:nth-of-type({i + 1}) input')
     check(page.is_disabled('[data-cycle=cycOutput] label:last-of-type input'), 'the last tick is locked')

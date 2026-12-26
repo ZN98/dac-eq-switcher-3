@@ -65,6 +65,7 @@ namespace DacEqSwitcher.Tests
             Scenes(loop);
             Rules(loop);
             VolumeLimit(loop);
+            AtOnce(loop);
             Eqs(loop);
             Reconnecting(loop);
             FromVersion2(loop);
@@ -85,7 +86,7 @@ namespace DacEqSwitcher.Tests
                 Check.Same(127.0, s["cycOutput"], "outputs to cycle through");
 
                 var every = new[] { "filter:0", "gain:1", "bright:2", "optMode:1", "off:4", "show:1", "arrow:1", "rmute:1", "input:1", "remote:0", "standby:3", "k1:6", "k2:14",
-                    "cycOutput:5", "cycFixed:1", "cycFilter:128", "cycScene:3", "optVol:-20", "mute:1", "target:1", "mask:6", "link:1" };
+                    "cycOutput:5", "cycFixed:1", "cycRoute:6", "cycFilter:128", "cycEq:3", "cycScene:3", "optVol:-20", "mute:1", "target:1", "mask:6", "link:1" };
                 foreach (var one in every)
                 {
                     var kv = one.Split(':');
@@ -267,6 +268,49 @@ namespace DacEqSwitcher.Tests
                 t.Around.True.Clear();
                 t.App.RunRules();
                 Check.Same(-15.0, t.App.Dac.Volume, "otherwise it goes back up");
+            }
+        }
+
+        /// What is done on the DAC counts right away, also when it was quiet for long or a rule is still at work.
+        static void AtOnce(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                t.AddEq("USB", 1);
+                t.AddEq("Optical", 2);
+                t.App.SetRules(new List<Rule> { t.Rule("USB", "input", 0.0, "eq", "USB", "vol", -30), t.Rule("Optical", "input", 1.0, "eq", "Optical") });
+                t.Settle();
+                t.Sim.Chatty = true;
+                loop.For(2500);
+                Func<string, int> until = eq =>
+                {
+                    int start = Environment.TickCount;
+                    return loop.Until(() => t.App.Eq == eq && t.Active.Contains(eq == "USB" ? "Gain 1 dB" : "Gain 2 dB"), 3000) ? Environment.TickCount - start : 9999;
+                };
+                int slowest = 0;
+                for (int i = 0; i < 6; i++)
+                {
+                    t.Sim.TurnedTo(0x7B00, (uint)(1 - i % 2));
+                    slowest = Math.Max(slowest, until(i % 2 == 0 ? "Optical" : "USB"));
+                    loop.For(i < 3 ? 2300 : 100);   // the last ones while the volume still goes up
+                }
+                Check.That(slowest < 150, "an input chosen on the DAC sets off its rule at once: " + slowest + " ms");
+                t.Settle();
+                t.Settle();
+                t.App.SetDac("vol", -50);
+                t.App.Dac.FadeVolume(-20);
+                loop.For(200);
+                t.Sim.TurnedOutputTo(2, 2);
+                loop.Until(() => t.App.Dac.State["mask"] == 2, 100);
+                Check.Same("2 -40", t.App.Dac.State["mask"] + " " + t.App.Dac.State["vol"], "an output chosen on the DAC ends a volume change for the other one");
+                t.Settle();
+                Check.Near(-40, t.Sim.Decibels(3), 0.01, "which doesn't reach it");
+                int began = Environment.TickCount;
+                t.App.Dac.RecallScene(1);
+                loop.Until(() => t.App.Dac.State["mask"] == 1);
+                Check.That(Environment.TickCount - began < 450, "a scene counts as soon as it is in: " + (Environment.TickCount - began) + " ms");
+                loop.For(1000);
+                Check.Same(1, t.App.Dac.Scene, "and stays lit");
             }
         }
 

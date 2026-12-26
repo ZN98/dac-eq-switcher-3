@@ -8,13 +8,16 @@ namespace DacEqSwitcher
 {
     /// The DAC as the rest of the app sees it: its settings, and changing them.
     ///
-    /// A change shows at once. The DAC repeats every change it accepts a moment later, so while changes are being made
-    /// what it says is only noted; when they stop, whatever the DAC says is what counts.
+    /// A change shows at once. The DAC repeats every change it accepts a moment later, so while a setting is being changed
+    /// what it says about that one is only noted; when the changes stop, whatever the DAC says is what counts.
     sealed class DacControl : IDisposable
     {
         const int SettleMs = 500;
         const int FadeMs = 800, FadeStepMs = 40;
         const int SceneMs = 700;       // for the DAC to report a scene it was told to recall
+        const int SceneQuietMs = 150;  // once it has started to, the scene is in when nothing came for this long
+        static readonly string[] volumes = { "vol", "optVol", "volHp", "volLo", "volBoth" };
+        static readonly string[] outputs = { "mask", "fixed", "link", "target", "word" };
 
         readonly DacConnection connection;
         readonly DacState said = new DacState();
@@ -22,7 +25,8 @@ namespace DacEqSwitcher
         double? fadeTo;
         double fadeFrom;
         int fadeStart;
-        bool changing, sceneBusy, unmuteNext;
+        readonly HashSet<string> own = new HashSet<string>();   // settings this app is changing
+        bool sceneComing, sceneSaid, sceneBusy, unmuteNext;
         string sceneMark;              // the settings right after a recall; null until they are in
 
         /// The settings now. Empty while there is no DAC.
@@ -77,6 +81,8 @@ namespace DacEqSwitcher
             Problem = null;
             said.Clear();
             State.Clear();
+            own.Clear();
+            sceneComing = false;
             Scene = 0;
             Changed?.Invoke(true);
         }
@@ -100,26 +106,33 @@ namespace DacEqSwitcher
                 if (said["scene"] != 0) { recalled = (int)said["scene"]; said["scene"] = 0; }   // it says so each time
             }
             if (!any || sceneBusy) return;
-            if (recalled != 0) ShowScene(recalled);
+            if (recalled != 0) ShowScene(recalled, SceneQuietMs);
+            else if (sceneComing && sceneSaid) settle.Start(SceneQuietMs);
             if (Ceiling != null && said["vol"] > Ceiling && Known)
             {
                 State["vol"] = Ceiling.Value;
                 Send("vol");
             }
-            if (!changing) Accept();
+            if (!sceneComing) Accept();
         }
 
         void Settle()
         {
-            changing = false;
+            own.Clear();
+            sceneComing = false;
             if (Connected && !sceneBusy) Accept();
         }
 
         /// Takes over what the DAC says.
         void Accept()
         {
+            if (!own.Contains("mask") && said.Has("mask") && said["mask"] != State["mask"])
+            {
+                StopFade();   // it was for the volume of the other output
+                own.ExceptWith(volumes);
+            }
             bool any = false;
-            foreach (var s in said.All.ToList()) any |= State.Set(s.Key, s.Value);
+            foreach (var s in said.All.ToList()) if (!own.Contains(s.Key)) any |= State.Set(s.Key, s.Value);
             if (unmuteNext && Ready) { unmuteNext = false; Set("mute", 0); }
             CheckScene();
             if (any) Changed?.Invoke(true);
@@ -142,8 +155,10 @@ namespace DacEqSwitcher
 
         void Send(string key)
         {
-            changing = true;
-            settle.Start(SettleMs);
+            own.Add(key);
+            if (volumes.Contains(key) || outputs.Contains(key)) own.UnionWith(volumes);
+            if (outputs.Contains(key)) own.UnionWith(outputs);
+            if (!sceneComing) settle.Start(SettleMs);
             connection.Send(key, Model.Write(key, State));
         }
 
@@ -200,15 +215,16 @@ namespace DacEqSwitcher
             if (!Ready || scene < 1 || scene > Model.Scenes) return;
             StopFade();
             connection.Send("scene", Model.RecallScene(scene));
-            ShowScene(scene);
+            ShowScene(scene, SceneMs);
         }
 
-        void ShowScene(int scene)
+        void ShowScene(int scene, int wait)
         {
             Scene = scene;
             sceneMark = null;
-            changing = true;   // wait until all of its settings are in
-            settle.Start(SceneMs);
+            sceneComing = true;   // its settings count together, so that no rule sees half of them
+            sceneSaid = wait == SceneQuietMs;
+            settle.Start(wait);
             Changed?.Invoke(false);
         }
 
@@ -216,7 +232,7 @@ namespace DacEqSwitcher
         {
             if (Scene == 0) return;
             string mark = string.Join(",", new[] { "input", "optMode", "gain", "filter", "mask", "fixed", "link", "target", "out" }.Select(k => State[k]));
-            if (sceneMark == null) sceneMark = changing ? null : mark;
+            if (sceneMark == null) sceneMark = sceneComing ? null : mark;
             else if (mark != sceneMark) Scene = 0;
         }
 

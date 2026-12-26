@@ -134,7 +134,9 @@ export function render() {
 const CYCLES = [
   ['cycOutput', 'Output selection', () => outputs().map(([, name]) => name)],
   ['cycFixed', 'Output selection (fixed 0 dB)', () => ['Line out', 'Optical', 'Line out + Optical']],
+  ['cycRoute', 'PEQ output routing', () => ['Analog', 'Optical', 'Analog + Optical']],
   ['cycFilter', 'PCM filter', () => FILTERS],
+  ['cycEq', 'Local PEQ', () => ['Off', 'EQ1', 'EQ2', 'EQ3']],
   ['cycScene', 'Recall scene', () => ['C1', 'C2', 'C3']],
 ];
 

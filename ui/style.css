@@ -1437,16 +1437,20 @@ dialog .warn .main {
 
 /* Options to cycle through */
 dialog:has(.wide) {
-  width: 620px;
+  width: 760px;
 }
 
 .wide .body {
-  padding: 12px 24px 4px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 24px;
+  padding: 8px 24px 4px;
 }
 
 .ticks {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 0;
   padding: 10px 0;
   border: 0;
@@ -1454,6 +1458,19 @@ dialog:has(.wide) {
 
 .ticks + .ticks {
   border-top: 1px solid var(--line);
+}
+
+.ticks[data-cycle='cycFilter'] {
+  grid-template-columns: 1fr 1fr;
+  column-gap: 24px;
+}
+
+.ticks:is([data-cycle='cycEq'], [data-cycle='cycScene']) {
+  grid-column: auto;
+}
+
+.ticks[data-cycle='cycEq'] {
+  grid-template-columns: repeat(4, 1fr);
 }
 
 .ticks legend {

@@ -15,7 +15,8 @@ namespace DacEqSwitcher
     ///   standby    after 1, 5, 10 minutes, never
     ///   arrow      remote arrows: 0 input, 1 track;  rmute  0 mute, 1 play/pause on USB
     ///   k1, k2     what a single and double press do (see KnobActions)
-    ///   cycOutput, cycFixed, cycFilter, cycScene   what the knob and remote step through, one bit each
+    ///   cycOutput, cycFixed, cycRoute, cycFilter, cycEq, cycScene   what the knob and remote step through, one bit each
+    ///              (cycRoute and cycEq belong to the DAC's own EQ)
     ///   scene      the scene just recalled on the DAC;  rate  Hz;  firmware  one byte per part
     sealed class Dx1 : DacModel
     {
@@ -27,7 +28,7 @@ namespace DacEqSwitcher
         // Frames of the Output block
         const int OutputFrames = 12, FrameState = 2, FrameHeadphones = 3, FrameLine = 4, FrameBoth = 5, FrameOptical = 6, FrameMute = 7;
         const int CycleFrames = 7;
-        static readonly string[] cycles = { null, null, "cycOutput", "cycFixed", null, "cycFilter", null, "cycScene" };   // by frame
+        static readonly string[] cycles = { null, null, "cycOutput", "cycFixed", "cycRoute", "cycFilter", "cycEq", "cycScene" };   // by frame
 
         // The DAC's own number for each choice, in the order the interface lists them
         static readonly int[] standbyCodes = { 5, 0, 1, 4 };
@@ -148,7 +149,9 @@ namespace DacEqSwitcher
                 case "k2": yield return Frame.Write(KnobDouble, KnobActions[v] << 16); break;
                 case "cycOutput":
                 case "cycFixed":
+                case "cycRoute":
                 case "cycFilter":
+                case "cycEq":
                 case "cycScene": yield return Frame.Write(Cycle, v, Array.IndexOf(cycles, key), CycleFrames); break;
                 default:
                     foreach (var kv in plain) if (kv.Value == key) yield return Frame.Write(kv.Key, v);

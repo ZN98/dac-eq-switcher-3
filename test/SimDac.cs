@@ -22,10 +22,14 @@ namespace DacEqSwitcher.Tests
             { 0x8109, 0 }, { 0x810E, 0 }, { 0x810F, 0 }, { 0x8200, 1 << 16 }, { 0x8300, 4 << 16 }, { 0x7100, 1 }, { 0x1204, 0 }, { 0x1206, 0 }, { 0x1107, 48000 },
         };
         readonly uint[] output = { 0, 0, 1, 590, 650, 600, 700, 0, 0, 0, 0, 0, 0 };   // by frame: state, headphones, line out, both, optical, mute
-        readonly uint[] cycle = { 0, 0, 127, 7, 0, 255, 0, 7 };
+        readonly uint[] cycle = { 0, 0, 127, 7, 7, 255, 15, 7 };
         readonly Dictionary<uint, uint[]> scenes = new Dictionary<uint, uint[]>();
         static readonly int[] sceneRegisters = { 0x7300, 0x7500, 0x7B00, 0x7C00 };
         bool connected;
+        int filled = Environment.TickCount;
+
+        /// Sends an empty report every millisecond when there is nothing to say, as a real one does. Windows keeps the last 512.
+        public bool Chatty;
 
         public bool Unplugged;
         public readonly List<string> Mistakes = new List<string>();
@@ -55,8 +59,17 @@ namespace DacEqSwitcher.Tests
         public void TurnedTo(int cmd, uint value) { lock (gate) { values[cmd] = value; Report(cmd, value); } }
         public void TurnedOutputTo(int frame, uint value) { lock (gate) { output[frame] = value; ReportOutput(); } }
 
+        void Fill()
+        {
+            int now = Environment.TickCount;
+            for (; Chatty && filled - now < 0; filled++) reports.Enqueue(new byte[ReportLength]);
+            while (Chatty && reports.Count > 512) reports.Dequeue();
+            filled = now;
+        }
+
         void Report(int cmd, uint value, int index = 1, int count = 1)
         {
+            Fill();
             var report = new byte[16];
             Frame.Write(cmd, value, index, count).CopyTo(report, 1);
             reports.Enqueue(report);
@@ -76,6 +89,7 @@ namespace DacEqSwitcher.Tests
 
         void RecallScene(uint n)
         {
+            Report(0x7800, n);
             Array.Copy(scenes[n], 0, output, 2, 5);
             for (int i = 0; i < sceneRegisters.Length; i++) { values[sceneRegisters[i]] = scenes[n][5 + i]; Report(sceneRegisters[i], values[sceneRegisters[i]]); }
             ReportOutput();
@@ -87,7 +101,7 @@ namespace DacEqSwitcher.Tests
         public int Read(byte[] buffer, WaitHandle wake, int timeoutMs)
         {
             if (Unplugged) throw new IOException("The DAC was unplugged");
-            lock (gate) if (reports.Count > 0) return Take(buffer);
+            lock (gate) { Fill(); if (reports.Count > 0) return Take(buffer); }
             if (WaitHandle.WaitAny(new[] { wake, ready }, timeoutMs) != 1) return 0;
             lock (gate) return Take(buffer);
         }

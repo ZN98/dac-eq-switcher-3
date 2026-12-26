@@ -16,7 +16,7 @@ namespace DacEqSwitcher.Tests
             File.WriteAllText(Path.Combine(config, "config.txt"), "Include: daceqswitcher_active.txt\r\n");
             File.WriteAllText(Path.Combine(config, "daceqswitcher_active.txt"), "");
             App.DataFolder = Path.Combine(folder, "data");
-            var sim = new SimDac();
+            var sim = new SimDac { Chatty = true };
             var around = new Surroundings();
             using (var app = new App((out DacModel model) => SimDac.Open(sim, out model), new EqualizerApo(config), around, new AudioDevices()))
             using (var tray = new Tray(app, around, false))

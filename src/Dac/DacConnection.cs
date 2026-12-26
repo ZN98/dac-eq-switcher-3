@@ -17,7 +17,9 @@ namespace DacEqSwitcher
         const int NoAnswerMs = 5000;     // this long after a question without an answer: reconnect
         const int RetryMs = 3000;        // after an error
         const int QuietAfterMs = 2000;   // the DAC may send empty reports all the time; once it has nothing to say,
-        const int BusyReadMs = 10, QuietReadMs = 100;   // they are left in Windows' buffer and read this often
+        const int BusyReadMs = 10, QuietReadMs = 30;   // they are left in Windows' buffer, which is emptied this often
+
+        public const int ReportsPerRead = 256;
 
         readonly Opener open;
         readonly SynchronizationContext main;
@@ -98,7 +100,7 @@ namespace DacEqSwitcher
 
         void Talk(IDacLink link, DacModel model)
         {
-            var buffer = new byte[link.ReportLength * 64];
+            var buffer = new byte[link.ReportLength * ReportsPerRead];
             SendAll(link, model.Hello());
             int polled = Environment.TickCount, heard = polled - 1;
             while (!stopping && !paused)
@@ -123,7 +125,7 @@ namespace DacEqSwitcher
                     heard = Environment.TickCount;
                     main.Post(_ => Received?.Invoke(frames), null);
                 }
-                else if (count > 0) wake.WaitOne(Environment.TickCount - heard > QuietAfterMs ? QuietReadMs : BusyReadMs);
+                else if (count > 0 && count < buffer.Length) wake.WaitOne(Environment.TickCount - heard > QuietAfterMs ? QuietReadMs : BusyReadMs);
             }
         }
 

@@ -27,7 +27,7 @@ namespace DacEqSwitcher
     {
         const int VendorId = 0x152A;          // Thesycon, used by TOPPING
         const int ControlUsagePage = 1;       // the DAC also has an interface for media keys
-        const int ReportsPerRead = 64, DriverBuffer = 512;
+        const int DriverBuffer = 512;         // reports; Windows drops the oldest when it is full
 
         readonly SafeFileHandle handle;
         readonly int inLength, outLength;
@@ -39,7 +39,7 @@ namespace DacEqSwitcher
         HidLink(SafeFileHandle handle, int inLength, int outLength)
         {
             this.handle = handle; this.inLength = inLength; this.outLength = outLength;
-            inBuffer = Marshal.AllocHGlobal(inLength * ReportsPerRead);
+            inBuffer = Marshal.AllocHGlobal(inLength * DacConnection.ReportsPerRead);
             outBuffer = Marshal.AllocHGlobal(outLength);
         }
 
@@ -119,7 +119,7 @@ namespace DacEqSwitcher
 
         public int Read(byte[] buffer, WaitHandle wake, int timeoutMs)
         {
-            int size = Math.Min(buffer.Length / inLength, ReportsPerRead) * inLength;
+            int size = Math.Min(buffer.Length / inLength, DacConnection.ReportsPerRead) * inLength;
             if (!ReadFile(handle, inBuffer, size, IntPtr.Zero, reading.Pointer))
             {
                 int error = Marshal.GetLastWin32Error();
