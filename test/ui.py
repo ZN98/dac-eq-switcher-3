@@ -259,7 +259,12 @@ def dac_settings(app, shots):
     check(page.is_disabled('[data-cycle=cycOutput] label:last-of-type input'), 'the last tick is locked')
     app.do(lambda p: p.click('#dialog .main'))
 
+    app.do(lambda p: p.click('[data-scene="1"]'))
+    app.do(lambda p: p.click('#dialog [data-cancel]'))
+    check(page.inner_text('#note') != 'Saved to C1', 'a scene is only replaced after a yes')
     app.do(lambda p: p.click('[data-scene="2"]'))
+    snap(app, shots, 'scene')
+    app.do(lambda p: p.click('#dialog button:has-text("Save")'))
     check(page.inner_text('#note') == 'Saved to C2', 'the settings are stored as a scene')
     app.do(lambda p: p.select_option('#p-dac [data-key=mask]', '1'), 700)
     go(app, 'home')

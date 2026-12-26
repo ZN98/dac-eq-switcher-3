@@ -56,7 +56,8 @@ function buildDx1() {
   $('#cycle').onclick = chooseCycle;
 }
 
-function saveScene(scene) {
+async function saveScene(scene) {
+  if (!(await confirm(`Save current settings to C${scene}?`, '', 'Save'))) return;
   send('scene.save', { scene });
   note('Saved to C' + scene);
 }
