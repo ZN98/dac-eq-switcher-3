@@ -3,6 +3,7 @@
 - The app no longer asks about loud volumes. Only fixed 0 dB is still asked about.
 - The EQ switches faster when you change the input: it no longer waits for Windows to report a new sample rate first.
 - DAC settings: "Save to C1", "C2" and "C3" save the current settings to that scene, with no delay or cut in the sound. It asks first. A frame shows which cards belong to a scene.
+- DAC settings: an (i) beside each setting explains it.
 - EQ profiles: the list is now a dropdown, so the sliders get the full width.
 - The EQ sliders go from -30 to +30 dB.
 - A new rule opens right away, called Rule 1, Rule 2 and so on. The name can be changed at the top.

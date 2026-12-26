@@ -3,6 +3,7 @@
 import { picker, row, segments, show, showNumber, slider, toggle, watch } from './controls.js';
 import { $, $$, confirm, esc, icon, note } from './dom.js';
 import { send } from './host.js';
+import { INFO } from './info.js';
 import { DX1_OPTIONS, FILTERS, KNOB_ACTIONS, PHONES, S, idle, inputs, isDx1, outputs } from './state.js';
 import { setVolume } from './volume.js';
 
@@ -44,7 +45,7 @@ function buildDx1() {
       segments('target', 'Knob controls', DX1_OPTIONS.target, 'uneven') +
         picker('k1', 'Single press', knobActions('k1')) +
         picker('k2', 'Double press', knobActions('k2')) +
-        `<button class="opt" id="cycle">Options to cycle through${icon('chevron')}</button>`,
+        `<button class="opt" id="cycle"><span>Options to cycle through</span>${icon('chevron')}</button>`,
     ) +
     card(
       'Remote',
@@ -54,7 +55,19 @@ function buildDx1() {
     '</div>';
   $$('[data-scene]', page).forEach((button) => (button.onclick = () => saveScene(+button.dataset.scene)));
   $('#cycle').onclick = chooseCycle;
+  for (const key in INFO) nameOf(key).insertAdjacentHTML('beforeend', infoHtml(key));
 }
+
+/** The words that name a setting: beside its control, or the title of its card. */
+function nameOf(key) {
+  if (key === 'scenes') return $('.scene h2', page);
+  if (key === 'cycle') return $('#cycle span');
+  const control = $(`[data-key=${key}]`, page);
+  return control.closest('.opt')?.firstElementChild ?? $('h2', control.closest('.head'));
+}
+
+const infoHtml = (key) =>
+  `<span class="info" tabindex="${key === 'cycle' ? -1 : 0}" role="img" aria-label="${esc(INFO[key])}" data-info="${key}">${icon('info')}</span>`;
 
 async function saveScene(scene) {
   if (!(await confirm(`Save current settings to C${scene}?`, '', 'Save'))) return;

@@ -801,6 +801,28 @@ button.opt .i {
   color: var(--muted);
 }
 
+/* What a setting does. Quiet until the mouse is on it. */
+.info {
+  display: inline-flex;
+  margin: -5px -5px -5px 1px;
+  padding: 5px;
+  border-radius: 50%;
+  vertical-align: middle;
+  cursor: default;
+}
+
+.info .i {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  opacity: 0.65;
+}
+
+.info:is(:hover, :focus-visible) .i {
+  color: var(--text);
+  opacity: 1;
+}
+
 /* ---- EQ profiles ---- */
 #editor {
   height: 100%;

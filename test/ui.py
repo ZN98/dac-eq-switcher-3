@@ -270,6 +270,11 @@ def dac_settings(app, shots):
     check(page.is_disabled('[data-cycle=cycOutput] label:last-of-type input'), 'the last tick is locked')
     app.do(lambda p: p.click('#dialog .main'))
 
+    missing = page.evaluate("[...document.querySelectorAll('#p-dac .opt, #p-dac h2')].filter((e) => !e.querySelector('.info')).map((e) => e.innerText)")
+    check(missing == ['Input', 'Output', 'Volume', 'Display', 'Power', 'Knob'], f'every setting explains itself: {missing}')
+    app.do(lambda p: p.hover('[data-info=standby]'), 300)
+    check('without a signal' in page.inner_text('#tip'), 'when the mouse is on its (i)')
+    snap(app, shots, 'info')
     app.do(lambda p: p.click('[data-scene="1"]'))
     app.do(lambda p: p.click('#dialog [data-cancel]'))
     check(page.inner_text('#note') != 'Saved to C1', 'a scene is only replaced after a yes')

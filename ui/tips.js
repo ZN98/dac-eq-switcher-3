@@ -1,9 +1,11 @@
-/* Tooltips, on EQ profiles only. They show after the mouse has rested for half a second, as in Windows, and sooner
-   when moving on from one that was showing. */
+/* Tooltips, on EQ profiles and for the (i) on DAC settings. They show after the mouse has rested for half a second, as in
+   Windows, and sooner when moving on from one that was showing. An (i) is only there for its tooltip, so that shows at once,
+   above it. */
 
 import { $ } from './dom.js';
 import { filterOf, soloed } from './eq.js';
 import { TYPES, typeName } from './filters.js';
+import { INFO } from './info.js';
 
 const REST_MS = 500;
 const NEXT_MS = 100;
@@ -17,6 +19,7 @@ function muteTip(button) {
 
 /* selector: text, or a function of the element */
 const TIPS = [
+  ['.info', (mark) => INFO[mark.dataset.info]],
   ['#swapLabel', 'Swap the left and right channels. The EQ is applied after the swap.'],
   ['#auto', 'Set the preamp automatically to prevent distortion'],
   ['#bands .type', (button) => typeName(filterOf(button).t)],
@@ -51,6 +54,7 @@ function show(text, byKeyboard) {
   tip.hidden = false;
   element.setAttribute('aria-describedby', 'tip');
   const box = element.getBoundingClientRect();
+  if (element.matches('.info')) return showAbove(box);
   const left = byKeyboard ? box.left : mouse.x + 12;
   const above = byKeyboard ? box.top : mouse.y;
   let top = byKeyboard ? box.bottom + 6 : mouse.y + 20;
@@ -59,8 +63,17 @@ function show(text, byKeyboard) {
   tip.style.top = top + 'px';
 }
 
+/** In the middle above something, or below it if there is no room. */
+function showAbove(box) {
+  const { offsetWidth: width, offsetHeight: height } = tip;
+  const left = box.left + box.width / 2 - width / 2;
+  tip.style.left = Math.max(6, Math.min(left, innerWidth - 6 - width)) + 'px';
+  tip.style.top = (box.top - height - 6 > 6 ? box.top - height - 6 : box.bottom + 6) + 'px';
+}
+
 function wait(text, byKeyboard) {
   clearTimeout(timer);
+  if (element.matches('.info')) return void (timer = setTimeout(show, NEXT_MS, text));
   timer = setTimeout(show, performance.now() - hiddenAt < STILL_MS ? NEXT_MS : REST_MS, text, byKeyboard);
 }
 
