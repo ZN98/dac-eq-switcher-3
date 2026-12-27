@@ -1,12 +1,17 @@
 /* Settings rows. Each control has the name of a setting (data-key); show() sets all of them from the values,
    and watch() reports what the user changes. The rows themselves never change. */
 
-import { $$, esc, press } from './dom.js';
+import { $$, esc, icon, press } from './dom.js';
+import { clamp, isTyped, readBalance, readNumber, readVolume, typeOver } from './fields.js';
+import { infoOf } from './info.js';
 import { MOST_BALANCE, balanceName, numbered } from './state.js';
 
 export const row = (label, control) => `<div class="opt"><span>${esc(label)}</span>${control}</div>`;
 
-const buttons = (names) => names.map((name, i) => `<button data-v="${i}">${esc(name)}</button>`).join('');
+const buttons = (names) =>
+  numbered(names)
+    .map(([value, name]) => `<button data-v="${value}">${esc(name)}</button>`)
+    .join('');
 const choices = (names) =>
   numbered(names)
     .map(([value, name]) => `<option value="${value}">${esc(name)}</option>`)
@@ -70,14 +75,32 @@ export function show(root, values, off = []) {
 export function showNumber(range, value) {
   const fromMiddle = range.matches('.balance');
   const words = fromMiddle ? balanceName : (v) => String(v).replace('-', '−') + range.dataset.unit;
-  range.nextSibling.textContent = value == null ? '' : words(value);
+  if (!isTyped(range.nextSibling)) range.nextSibling.textContent = value == null ? '' : words(value);
   const at = ((value ?? range.min) - range.min) / (range.max - range.min);
   range.style.setProperty('--from', fromMiddle ? Math.min(0.5, at) : 0);
   range.style.setProperty('--to', fromMiddle ? Math.max(0.5, at) : at);
 }
 
+/** What was typed for a slider, or NaN. */
+function readTyped(range, text) {
+  if (range.max === '0') return clamp(readVolume(text), [+range.min, 0]);
+  const value = range.matches('.balance') ? readBalance(text) : readNumber(text);
+  const step = +range.step || 1;
+  return clamp(Math.round(value / step) * step, [+range.min, +range.max]);
+}
+
 /** Calls change(name, value) for every change under root, and slide(name, value, range) while a slider is moved. */
 export function watch(root, change, slide) {
+  root.addEventListener('click', ({ target }) => {
+    if (!target.matches('.slide .db') || isTyped(target)) return;
+    const range = target.previousSibling;
+    if (range.disabled) return;
+    typeOver(target, target.textContent.replace(range.dataset.unit ?? 'dB', ''), range.ariaLabel, (text) => {
+      const value = text === null ? NaN : readTyped(range, text);
+      showNumber(range, +range.value);
+      if (!isNaN(value)) change(range.dataset.key, value);
+    });
+  });
   root.addEventListener('click', (e) => {
     const button = e.target.closest('.group[data-key] button');
     if (!button) return;
@@ -90,9 +113,19 @@ export function watch(root, change, slide) {
     target.dragged = true;
     slide(target.dataset.key, +target.value, target);
   });
+  root.addEventListener('dblclick', ({ target }) => {
+    if (!target.matches('.balance') || target.disabled) return;
+    target.value = 0;
+    showNumber(target, 0);
+    change(target.dataset.key, 0);
+  });
   root.addEventListener('change', ({ target }) => {
     if (!target.dataset.key) return;
     target.dragged = false;
     change(target.dataset.key, target.type === 'checkbox' ? +target.checked : +target.value);
   });
 }
+
+/** The (i) beside a setting. inside: it is in a button, which has the focus already. */
+export const infoHtml = (key, inside = false) =>
+  `<span class="info" tabindex="${inside ? -1 : 0}" role="img" aria-label="${esc(infoOf(key))}" data-info="${key}">${icon('info')}</span>`;

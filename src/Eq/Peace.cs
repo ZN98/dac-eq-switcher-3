@@ -45,7 +45,7 @@ namespace DacEqSwitcher
                     double gain = gains.Number("Gain" + n);
                     if (gain == 0) continue;
                     if (!types.TryGetValue(filters.Get("Filter" + n), out string type))
-                        throw new FormatException("Filter " + n + " has a type that can't be converted. Export the preset from Peace as a .txt file and import that instead");
+                        throw new FormatException("Filter " + n + " has a type that cannot be converted. Export the preset from Peace as a .txt file and import that instead");
                     o.AppendLine(string.Format(inv, "Filter: ON {0} Fc {1:0.##} Hz Gain {2:0.##} dB Q {3}", type, frequencies.Number("Frequency" + n), gain, qualities.Get("Quality" + n, "1.41")));
                 }
             }

@@ -102,7 +102,7 @@ namespace DacEqSwitcher
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                if (failure == null) Log.Write("Couldn't change the EQ: " + ex.Message);
+                if (failure == null) Log.Write("Could not change the EQ: " + ex.Message);
                 failure = ex.Message;
             }
         }
@@ -174,7 +174,7 @@ namespace DacEqSwitcher
             try { AddInclude(configFolder); return null; }
             catch (UnauthorizedAccessException) { }
             int code = RunElevated(SetupArgument, configFolder, WindowsIdentity.GetCurrent().User.Value);
-            return code == 0 ? null : code == Cancelled ? "Administrator permission is needed once" : "Equalizer APO couldn't be set up";
+            return code == 0 ? null : code == Cancelled ? "Administrator permission is needed once" : "Could not set up Equalizer APO";
         }
 
         static void AddInclude(string folder)
@@ -207,9 +207,9 @@ namespace DacEqSwitcher
             switch (code)
             {
                 case ApoDevices.Ok: return null;
-                case Cancelled: return "Administrator permission is needed to put Equalizer APO back";
+                case Cancelled: return "Administrator permission is needed to restore Equalizer APO on the DAC";
                 case ApoDevices.RestartFailed: return "Restart Windows to finish";
-                default: return "Use Device Selector to add Equalizer APO to the DAC";
+                default: return "Use Equalizer APO Device Selector to install Equalizer APO on the DAC";
             }
         }
 

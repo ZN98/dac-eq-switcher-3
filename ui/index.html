@@ -16,6 +16,9 @@
         <symbol id="i-branches" viewBox="0 0 20 20"><path d="M3 6h5l4 8h5M3 14h5l1-2M11 8l1-2h5M15 4l2 2-2 2M15 12l2 2-2 2"/></symbol>
         <symbol id="i-keyboard" viewBox="0 0 20 20"><rect x="2" y="4.5" width="16" height="11" rx="2"/><path d="M5.5 8h.01M8.5 8h.01M11.5 8h.01M14.5 8h.01M7 12.2h6"/></symbol>
         <symbol id="i-wave" viewBox="0 0 20 20"><path d="M2 11c3 0 3-6 6-6s3 10 6 10 2-4 4-4"/></symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+        <symbol id="i-link" viewBox="0 0 24 24"><path d="M9 17H7A5 5 0 0 1 7 7h2M15 7h2a5 5 0 1 1 0 10h-2M8 12h8"/></symbol>
+        <symbol id="i-local" viewBox="0 0 20 20"><rect x="2" y="11.5" width="16" height="6" rx="1.8"/><path d="M5 14.5h4M14.5 14.5h.01M3 7.5c2 0 2.3-4.5 4.5-4.5S10.3 8.5 12.5 8.5 14.8 6 17 6"/></symbol>
         <symbol id="i-sliders" viewBox="0 0 20 20"><path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></symbol>
         <!-- round buttons on Home, from Lucide -->
         <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.77.04"/></symbol>
@@ -42,13 +45,13 @@
     </svg>
 
     <nav aria-label="Pages">
-      <svg class="logo" viewBox="0 0 256 256" role="img" aria-label="DAC Control"><rect x="8" y="8" width="240" height="240" rx="54"/><path d="M72 60v136M128 60v136M184 60v136" fill="none"/><circle cx="72" cy="150" r="26"/><circle cx="128" cy="93" r="26"/><circle cx="184" cy="128" r="26"/></svg>
+      <svg class="logo" viewBox="60 90 880 880" role="img" aria-label="DAC Control"><path d="M149 242L205 205L875 349V379L823 423L149 270ZM709 111L781 127V155L331 494L244 479V450Z" stroke-width="8" stroke-linejoin="round"/><path d="M203 257v505M335 451v505M511 325v505M687 190v505M819 393v505" stroke-width="16" stroke-linecap="round"/><g stroke="none"><rect x="148" y="620" width="110" height="40" rx="10"/><rect x="280" y="752" width="110" height="40" rx="10"/><rect x="456" y="620" width="110" height="40" rx="10"/><rect x="632" y="488" width="110" height="40" rx="10"/><rect x="764" y="620" width="110" height="40" rx="10"/></g></svg>
       <button data-page="home" aria-current="page"><svg class="i"><use href="#i-home"/></svg><span>Home</span></button>
       <button data-page="dac"><svg class="i"><use href="#i-dac"/></svg><span>DAC settings</span></button>
       <button data-page="rules"><svg class="i"><use href="#i-branches"/></svg><span>Rules</span></button>
       <button data-page="hotkeys"><svg class="i"><use href="#i-keyboard"/></svg><span>Hotkeys</span></button>
-      <button data-page="eq"><svg class="i"><use href="#i-wave"/></svg><span>EAPO profiles</span></button>
-      <button data-page="set" class="last"><svg class="i"><use href="#i-sliders"/></svg><span>Settings</span></button>
+      <button data-page="eq" id="eqPage"><svg class="i"><use href="#i-wave"/></svg><span>EAPO profiles</span></button>
+      <button data-page="set" class="last"><svg class="i"><use href="#i-sliders"/></svg><span>App settings</span></button>
       <div class="status">
         <div class="stat" id="dacStat"><i id="dacRate" aria-hidden="true"></i><span id="dacName"></span><span class="v" id="dacState" role="status"></span></div>
         <button class="stat" id="apo"><i aria-hidden="true"></i><span id="eqWith"></span><span class="v" role="status"></span></button>
@@ -63,28 +66,36 @@
             <svg viewBox="0 0 260 260"></svg>
             <div><b id="vol"></b><span id="unit"></span></div>
           </div>
-          <button class="round" id="mute" aria-label="Mute"><svg class="i"><use href="#i-speaker"/></svg></button>
+          <div class="set" id="volumes" role="group" aria-label="Volume to control" hidden></div>
+          <div class="set" id="fixed" hidden><span><svg class="i"><use href="#i-lock"/></svg>LO/OPT fixed 0dB</span></div>
+          <button class="round" id="mute" aria-label="DAC mute"><svg class="i"><use href="#i-speaker"/></svg></button>
           <div class="switches">
             <div class="set" id="input" role="group" aria-label="Input"></div>
+            <button id="ratePick" aria-haspopup="menu"><span><b></b><svg class="i"><use href="#i-down"/></svg></span></button>
             <div class="set" id="route" role="group" aria-label="Output"></div>
             <select id="output" aria-label="Output"></select>
             <button class="round" id="eqOn">EQ</button>
             <button class="round" id="gain" aria-label="High headphone gain">GAIN</button>
-            <button class="round" id="mic" aria-label="Mute microphone"><svg class="i"><use href="#i-microphone"/></svg></button>
-            <div class="set" id="scene" role="group" aria-label="Recall scene"></div>
+            <button class="round" id="mic" aria-label="Microphone mute"><svg class="i"><use href="#i-microphone"/></svg></button>
+            <div class="set" id="scene" role="group" aria-label="Recall local scene"></div>
+            <div id="snapshots">
+              <button id="snapshot" aria-haspopup="menu"></button>
+              <button class="info" id="aboutSnapshots" aria-label="About snapshots"></button>
+            </div>
           </div>
         </section>
-        <label class="pick" id="eqNow">EAPO profile<select id="eqPick" data-left></select></label>
+        <label class="pick" id="eqNow"><span>Profile</span><select id="eqPick" data-left></select></label>
+        <div id="eqMode"><span>EQ mode</span><b></b></div>
         <canvas id="spectrum" aria-hidden="true"></canvas>
         <svg id="graph" role="img" aria-label="Frequency response of the active EQ"></svg>
-        <span id="cant" hidden>This EQ can't be drawn</span>
-        <div id="meter" role="img" aria-label="Level, left and right"><div>L<i></i></div><div>R<i></i></div></div>
+        <span id="cant" hidden>This EAPO profile cannot be drawn</span>
+        <div id="meter" class="meter" role="img" aria-label="Level, left and right"><div>L<i></i></div><div>R<i></i></div></div>
       </div>
 
       <div id="p-dac" class="sheet" hidden></div>
 
       <div id="p-rules" hidden>
-        <header><label class="pick">When no rule sets the EQ<select id="default" data-left></select></label><b class="live" id="defaultLive"></b><button class="btn push" id="newRule">New</button></header>
+        <header><button class="btn push" id="newRule">New</button></header>
         <div class="list" id="rules"></div>
       </div>
 
@@ -96,36 +107,64 @@
       <div id="p-eq" hidden>
         <header>
           <label class="pick">EAPO profile<select id="eqs" data-left></select></label>
-          <button class="ic push" id="eqMenu" aria-label="More" aria-haspopup="menu"><svg class="i"><use href="#i-more"/></svg></button>
-          <button class="btn" id="newEq">New</button>
+          <button class="btn push" id="newEq">New</button>
+          <button class="ic" id="eqMenu" aria-label="More" aria-haspopup="menu"><svg class="i"><use href="#i-more"/></svg></button>
+          <label class="power" id="swap">Swap L/R<input type="checkbox" class="sw" id="swapSwitch"></label>
+          <label class="power">EQ<input type="checkbox" class="sw" id="eqSwitch" aria-label="EAPO EQ"></label>
         </header>
         <div id="noEq" hidden></div>
         <div id="editor">
-          <div id="tools">
-            <div id="channels" role="group" aria-label="Channels"></div>
+          <div id="tools" class="tools">
+            <div id="channels" class="channels" role="group" aria-label="Channels"></div>
             <i></i>
             <div id="tabList" role="group" aria-label="Tabs"></div>
             <button class="ic" id="addTab" aria-label="Add tab"><svg class="i"><use href="#i-plus"/></svg></button>
-            <button class="choice push" id="swap">Swap L/R</button>
-            <button class="key" id="auto" aria-label="Automatic preamp">A</button>
-            <label class="number" id="preamp"><span>Preamp</span><input id="preampValue" inputmode="decimal">dB</label>
-            <label class="number" id="side"><span>Preamp</span><input id="sideValue" inputmode="decimal">dB</label>
+            <button class="key push" id="auto" aria-label="Automatic preamp">A</button>
+            <label class="number" id="preamp"><span>Preamp</span><b><svg class="i"><use href="#i-lock"/></svg><input id="preampValue" inputmode="decimal">dB</b></label>
+            <label class="number channel" id="side"><span>Channel preamp</span><input id="sideValue" inputmode="decimal">dB</label>
+            <div class="meter flat" role="img" aria-label="Level, left and right"><div>L<i></i></div><div>R<i></i></div></div>
           </div>
           <div id="scale" aria-hidden="true"></div>
           <div id="bands"></div>
-          <p id="locked"><b></b><span>It plays as imported, but can't be edited here.</span></p>
+          <p id="locked"><b></b><span>It plays as imported, but cannot be edited here.</span></p>
         </div>
         <footer><div id="parts"></div><button class="quiet push" id="import"><svg class="i"><use href="#i-import"/></svg>Import</button></footer>
+      </div>
+
+      <div id="p-peq" hidden>
+        <header>
+          <label class="pick">Local PEQ profile<select id="peqs" data-left></select></label>
+          <button class="ic push" id="peqMenu" aria-label="More" aria-haspopup="menu"><svg class="i"><use href="#i-more"/></svg></button>
+          <label class="power">EQ<input type="checkbox" class="sw" id="peqOn" aria-label="Local PEQ"></label>
+        </header>
+        <div id="noPeq" class="empty"><h2>Local PEQ profiles cannot be edited here yet</h2><p>Choose EQ1, EQ2 or EQ3 in DAC settings.</p></div>
+        <svg id="peqGraph" role="img" aria-label="Frequency response of this EQ"></svg>
+        <div id="points"></div>
+        <div class="tools">
+          <div class="channels" role="group" aria-label="Channels">
+            <button data-side="both" aria-label="All"><span>L+R</span></button>
+            <button data-side="L" aria-label="Left"><span>L</span></button>
+            <button data-side="R" aria-label="Right"><span>R</span></button>
+          </div>
+          <label class="number push" id="peqPre"><span>Preamp</span><input id="peqPreamp" inputmode="decimal">dB</label>
+          <div class="meter flat" role="img" aria-label="Level, left and right"><div>L<i></i></div><div>R<i></i></div></div>
+        </div>
+        <div id="peqFilters"></div>
+        <footer>
+          <span id="clips" role="status" hidden>The response exceeds 0dB and may cause clipping</span>
+          <button class="quiet push" id="peqImport"><svg class="i"><use href="#i-import"/></svg>Import</button>
+        </footer>
       </div>
 
       <div id="p-set" class="sheet" hidden></div>
     </main>
 
+    <div id="away" class="float" role="status" hidden><b></b><button class="btn main">Resume</button></div>
     <div id="menu" class="float" role="menu" hidden></div>
     <div id="tip" role="tooltip" hidden></div>
     <dialog id="ruleDialog" class="editor" aria-label="Rule"></dialog>
     <dialog id="hotkeyDialog" class="editor" aria-label="Hotkey"></dialog>
-    <dialog id="trayDialog" class="editor narrow" aria-label="Menu item"></dialog>
+    <dialog id="trayDialog" class="editor" aria-label="Tray icon menu"></dialog>
     <dialog id="dialog"></dialog>
     <div id="note" role="status"></div>
   </body>

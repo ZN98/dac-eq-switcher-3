@@ -18,6 +18,7 @@ namespace DacEqSwitcher
             {
                 string file = Path.Combine(from, "settings.json"), profiles = Path.Combine(from, "EQ profiles");
                 var old = File.Exists(file) ? (Obj)Json.Parse(File.ReadAllText(file)) : new Obj();
+                if (Directory.Exists(from)) settings.LocalPeq = false;   // version 2 only had Equalizer APO
                 if (Directory.Exists(profiles)) TakeEqs(profiles, new HashSet<string>(old.Items("SwapProfiles").OfType<string>()), eqs);
 
                 settings.DefaultEq = Known(eqs, old.Str("DefaultProfile"));
@@ -71,7 +72,7 @@ namespace DacEqSwitcher
                     case "opticalOut": outputs += 4 * value; break;
                     case "input": rule.When.Add(new Condition { Type = "input", Value = value }); break;
                     case "gain": rule.When.Add(new Condition { Type = "gain", Value = value }); break;
-                    default: Log.Write("A version 2 rule for " + field + " wasn't taken over"); return null;
+                    default: Log.Write("A version 2 rule for " + field + " was not taken over"); return null;
                 }
             }
             if (outputs > 0) rule.When.Insert(0, new Condition { Type = "out", Value = outputs });

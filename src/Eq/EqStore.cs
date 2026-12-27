@@ -17,6 +17,8 @@ namespace DacEqSwitcher
 
         public EqStore(string folder) => this.folder = folder;
 
+        public string Folder => folder;
+
         string PathOf(string name) => Path.Combine(folder, name + ".txt");
         public string FilesOf(string name) => Path.Combine(folder, name + " files");
         public bool Exists(string name) => !string.IsNullOrEmpty(name) && File.Exists(PathOf(name));
@@ -46,6 +48,13 @@ namespace DacEqSwitcher
         {
             File.Delete(PathOf(name));
             if (HasFiles(name)) Directory.Delete(FilesOf(name), true);
+        }
+
+        /// with: a folder on the same drive that takes the place of this one, or null. The old EQs go to the Recycle Bin.
+        public void ReplaceAll(string with)
+        {
+            if (Directory.Exists(folder)) RecycleBin.Put(folder);
+            if (with != null) Directory.Move(with, folder);
         }
 
         public void Rename(string from, string to)
@@ -175,7 +184,7 @@ namespace DacEqSwitcher
                     else
                     {
                         string source = Path.Combine(from, value.Replace('\\', Path.DirectorySeparatorChar)), copy = null;
-                        if (!File.Exists(source)) notes.Add(Path.GetFileName(source) + " wasn't found");
+                        if (!File.Exists(source)) notes.Add(Path.GetFileName(source) + " was not found");
                         else if (command == "Convolution") copy = AddFile(to, source, Path.GetFileName(source));
                         else
                         {
@@ -199,7 +208,7 @@ namespace DacEqSwitcher
             bool any = false;
             if (pattern.IndexOfAny(new[] { '\\', '/' }) < 0)
                 foreach (var f in Directory.GetFiles(from, pattern)) { AddFile(to, f, Path.GetFileName(f)); any = true; }
-            if (!any) notes.Add("Files for " + value + " weren't found");
+            if (!any) notes.Add("Files for " + value + " were not found");
         }
 
         /// Copies a file into a folder and returns its name there. A different file with the same name keeps that name.

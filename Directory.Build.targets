@@ -2,7 +2,8 @@
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)src\**\*.cs" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)ui\*" LogicalName="ui.%(Filename)%(Extension)" />
-    <Reference Include="System.Numerics;System.ServiceProcess;System.Windows.Forms;System.Drawing" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)NOTICE" LogicalName="NOTICE" />
+    <Reference Include="System.Numerics;System.ServiceProcess;System.Windows.Forms;System.Drawing;System.IO.Compression" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <!-- Both of WebView2's libraries go inside the program (see Resources in Window.cs) -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3856.49" GeneratePathProperty="true" ExcludeAssets="all" />

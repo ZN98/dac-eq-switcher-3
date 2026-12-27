@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Net;
+using System.Threading.Tasks;
 
 namespace DacEqSwitcher.Tests
 {
@@ -25,6 +28,7 @@ namespace DacEqSwitcher.Tests
             File.WriteAllText(ActiveFile, "");
             App.DataFolder = Folder["data"];
             App = new App((out DacModel model) => SimDac.Open(Sim, out model), new EqualizerApo(config), Around, Audio, Keyboard);
+            App.Settings.LocalPeq = false;   // most of what is checked is about Equalizer APO
             if (!start) return;
             App.Start();
             loop.Until(() => App.Dac.Known && App.Dac.State.Has("k2"));
@@ -70,6 +74,10 @@ namespace DacEqSwitcher.Tests
             Rules(loop);
             Hotkeys(loop);
             NewFirmware(loop);
+            FirmwareUpdates(loop);
+            Resets(loop);
+            Backups(loop);
+            MinimumSteps(loop);
             Balance(loop);
             FactoryReset(loop);
             LocalPeqs(loop);
@@ -111,6 +119,7 @@ namespace DacEqSwitcher.Tests
                 Check.Same(4u, t.Sim[0x7900], "standby never");
                 Check.Same(14u << 16, t.Sim[0x8200], "single press");
                 Check.Same(1u, t.Sim[0x8102], "remote locked");
+                Check.Same(2u, t.Sim[0x810F], "the remote's mute key: play/pause on USB, mute on optical");
                 Check.Same(128u, t.Sim.CycleFrame(5), "filters to cycle through");
                 Check.Same(3u, t.Sim.OutputFrame(7), "mutes both outputs");
 
@@ -229,7 +238,7 @@ namespace DacEqSwitcher.Tests
                 t.App.SetRules(new List<Rule> { t.Rule("Loud", "scene", 2.0, "gain", 1, "filter", 6) });
                 t.App.Dac.RecallScene(2);
                 t.Settle();
-                Check.Same("1 2 1 6", t.App.LiveRules.Count + " " + t.App.Dac.Scene + " " + t.App.Dac.State["gain"] + " " + t.App.Dac.State["filter"], "a rule that waits for a scene doesn't end itself");
+                Check.Same("1 2 1 6", t.App.LiveRules.Count + " " + t.App.Dac.Scene + " " + t.App.Dac.State["gain"] + " " + t.App.Dac.State["filter"], "a rule that waits for a scene does not end itself");
                 t.App.SetDac("filter", 3);
                 Check.Same("0 0", t.App.LiveRules.Count + " " + t.App.Dac.Scene, "a change by hand still ends the scene");
                 t.App.SetRules(new List<Rule>());
@@ -257,7 +266,7 @@ namespace DacEqSwitcher.Tests
                 loop.Until(() => !t.App.Dac.Connected);
                 t.App.UsePeq(true);
                 t.App.Change("eq", "Rock");
-                Check.Same("No EQ", t.App.Settings.DefaultEq, "a hotkey doesn't change the profile while it isn't used");
+                Check.Same("No EQ", t.App.Settings.DefaultEq, "a hotkey does not change the profile while it is not used");
                 t.Sim.Unplugged = false;
                 t.App.Dac.Look();
                 loop.Until(() => t.App.Dac.Known);
@@ -510,6 +519,196 @@ namespace DacEqSwitcher.Tests
             }
         }
 
+        static void Resets(Loop loop)
+        {
+            foreach (bool all in new[] { false, true })
+                using (var t = new TestApp(loop))
+                {
+                    string kind = all ? "everything" : "settings only";
+                    t.AddEq("Rock", 3);
+                    t.AddEq("Pop", 2);
+                    t.App.SetDefaultEq("Pop");
+                    t.App.SetDac("bright", 1);
+                    t.App.SetRules(new List<Rule> { t.Rule("Away", "lock", 1.0, "eq", "Rock", "mute", 1, "bright", 0) });
+                    t.App.SetHotkeys(new List<Hotkey> { new Hotkey { Key = 112, On = true, Do = { new QuickAction { Type = "mute", How = How.Toggle } } } });
+                    t.App.SetTrayMenu(new List<MenuEntry>());
+                    t.App.Settings.Notify = true;
+                    t.App.NotifyAbout(Notices.Rules, true);
+                    t.App.CheckUpdates = false;
+                    t.Around.True.Add("lock");
+                    t.App.RunRules();
+                    t.Settle();
+                    Check.Same(1.0, t.App.Dac.State["mute"], "the rule runs");
+
+                    t.App.Reset(all);
+                    t.Settle();
+                    var s = t.App.Settings;
+                    Check.That(!s.Notify && s.NotifyAbout.Count == 0 && s.CheckUpdates && s.LocalPeq && s.EqOn && s.TrayMenu.Count == QuickMenu.AtFirst.Count, kind + ": settings are as at first");
+                    Check.Same(0u, t.Sim.Peq, kind + ": Local PEQ is chosen, but not turned on");
+                    Check.Same("DX1 II", s.Model, kind + ": the DAC is still known");
+                    Check.Same(all ? 0 : 1, s.Rules.Count, kind + ": rules");
+                    Check.Same(all ? 0 : 1, s.Hotkeys.Count, kind + ": hotkeys");
+                    Check.Same(all ? 0 : 1, t.Keyboard.Count, kind + ": keys in use");
+                    Check.Same(all ? 0 : 2, t.App.Eqs.Names().Count, kind + ": EQs");
+                    Check.Same(all ? DacEqSwitcher.Settings.NoEq : "Pop", s.DefaultEq, kind + ": EQ when no rule sets one");
+                    Check.Same(all ? DacEqSwitcher.Settings.NoEq : "Rock", t.App.Eq, kind + ": EQ in use");
+                    Check.Same(all ? 0.0 : 1.0, t.App.Dac.State["mute"], kind + ": what the rule changed on the DAC");
+                    Check.Same(all ? 1.0 : 0.0, t.App.Dac.State["bright"], kind + ": and its brightness");
+                    Check.That(!t.Active.Contains("Filter"), kind + ": Equalizer APO is off");
+
+                    var stored = DacEqSwitcher.Settings.Load(Path.Combine(App.DataFolder, "settings.json"));
+                    Check.That(stored.Rules.Count == s.Rules.Count && stored.CheckUpdates && !stored.Notify, kind + ": it is stored");
+                    t.AddEq("New", 1);
+                    Check.That(t.App.Eqs.Exists("New"), kind + ": a new EQ can be made");
+                }
+
+            using (var t = new TestApp(loop))
+            {
+                t.AddEq("Rock", 3);
+                t.App.SetRules(new List<Rule> { t.Rule("Away", "lock", 1.0, "eq", "Rock") });
+                var before = RecycleBin.Put;
+                RecycleBin.Put = folder => throw new IOException("in use");
+                bool failed = false;
+                try { t.App.Reset(true); }
+                catch (IOException) { failed = true; }
+                RecycleBin.Put = before;
+                Check.That(failed && t.App.Settings.Rules.Count == 1 && t.App.Eqs.Exists("Rock"), "nothing is deleted if the EQs can't be");
+            }
+        }
+
+        static void Backups(Loop loop)
+        {
+            using (var away = new TempFolder())
+            {
+                string file = away["Backup.zip"], rules;
+                using (var t = new TestApp(loop))
+                {
+                    t.AddEq("Rock", 3);
+                    t.AddEq("Ünïcode & co", 2);
+                    string files = Path.Combine(App.DataFolder, "EQ profiles", "Room files");
+                    t.AddEq("Room", 1);
+                    Directory.CreateDirectory(files);
+                    File.WriteAllText(Path.Combine(files, "a.wav"), "sound");
+                    t.App.SetDefaultEq("Rock");
+                    t.App.SetRules(new List<Rule> { t.Rule("Away", "lock", 1.0, "eq", "Room", "mute", 1) });
+                    t.App.SetHotkeys(new List<Hotkey> { new Hotkey { Key = 112, On = true, Do = { new QuickAction { Type = "mute", How = How.Toggle } } } });
+                    t.App.SetTrayMenu(new List<MenuEntry>());
+                    t.App.NotifyAbout(Notices.Hotkeys, true);
+                    t.App.CheckUpdates = false;
+                    rules = string.Join("", t.App.Settings.Rules.Select(r => Json.Write(r.ToJson())));
+                    t.App.SaveBackup(file);
+                    t.App.SaveBackup(file);
+                    Check.Same(1, Directory.GetFiles(away.Path).Length, "a backup can replace an older one");
+                }
+
+                // on another PC, with other things
+                using (var t = new TestApp(loop))
+                {
+                    t.AddEq("Rock", -5);
+                    t.AddEq("Other", 4);
+                    t.App.SetDefaultEq("Rock");
+                    t.App.SetRules(new List<Rule> { t.Rule("Dark", "full", 1.0, "bright", 0) });
+                    double bright = t.App.Dac.State["bright"];
+                    t.Around.True.Add("full");
+                    t.App.RunRules();
+                    t.App.Settings.ApoSetup = "this PC";
+                    t.App.UsePeq(true);
+                    t.Settle();
+                    t.App.Restore(file);
+                    t.Settle();
+                    var s = t.App.Settings;
+                    Check.Same("Rock, Room, Ünïcode & co", string.Join(", ", t.App.Eqs.Names()), "restored EQs");
+                    Check.Same("sound", File.ReadAllText(Path.Combine(App.DataFolder, "EQ profiles", "Room files", "a.wav")), "with their files");
+                    Check.Same(3.0, t.App.LoadEq("Rock").Tabs[0].Filters[0].Gain, "an EQ with the same name is the one of the backup");
+                    Check.That(t.Active.Contains("Gain 3 dB"), "and plays at once");
+                    Check.Same(rules, string.Join("", s.Rules.Select(r => Json.Write(r.ToJson()))), "restored rules");
+                    Check.That(s.Hotkeys.Count == 1 && t.Keyboard.Count == 1, "restored hotkeys work");
+                    Check.That(s.TrayMenu.Count == 0 && !s.CheckUpdates && s.NotifyAbout.Contains(Notices.Hotkeys) && !s.LocalPeq, "restored settings");
+                    Check.Same("this PC", s.ApoSetup, "what belongs to this PC stays");
+                    Check.Same(bright, t.App.Dac.State["bright"], "what a rule had changed before goes back");
+                    t.Around.True.Add("lock");
+                    t.App.RunRules();
+                    t.Settle();
+                    Check.That(t.App.Eq == "Room" && t.App.Dac.State["mute"] == 1, "a restored rule runs");
+
+                    // files that can't be used change nothing
+                    string before = File.ReadAllText(Path.Combine(App.DataFolder, "settings.json"));
+                    File.WriteAllBytes(away["Broken.zip"], File.ReadAllBytes(file).Take(300).ToArray());
+                    away.Write("Text.zip", "hello");
+                    Zip(away["Other.zip"], "readme.txt", "hello");
+                    Zip(away["Newer.zip"], "settings.json", "{\"backup\":99}");
+                    Zip(away["Bad.zip"], "settings.json", "{\"backup\":1}", "EQ profiles/../../evil.txt", "x");
+                    foreach (var name in new[] { "Broken", "Text", "Other", "Newer", "Bad", "Missing" })
+                    {
+                        string problem = null;
+                        try { t.App.Restore(away[name + ".zip"]); }
+                        catch (IOException ex) { problem = ex.Message; }
+                        Check.Same(name == "Missing" ? problem : name == "Newer" ? "This backup needs a newer version of DAC Control" : name + ".zip is not a working backup of DAC Control", problem, name + " is refused");
+                        Check.That(problem != null && t.App.Eqs.Names().Count == 3 && File.ReadAllText(Path.Combine(App.DataFolder, "settings.json")) == before, name + ": nothing changes");
+                    }
+                    Check.That(!File.Exists(Path.Combine(App.DataFolder, "evil.txt")) && !Directory.Exists(Path.Combine(App.DataFolder, "EQ profiles.new")), "and nothing is left behind");
+                }
+            }
+        }
+
+        static void Zip(string file, params string[] namesAndTexts)
+        {
+            using (var zip = new ZipArchive(File.Create(file), ZipArchiveMode.Create))
+                for (int i = 0; i < namesAndTexts.Length; i += 2)
+                    using (var w = new StreamWriter(zip.CreateEntry(namesAndTexts[i]).Open())) w.Write(namesAndTexts[i + 1]);
+        }
+
+        /// Half a dB where the DAC has halves, and a whole one below -10.
+        static void MinimumSteps(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                t.App.SetDac("vol", -12);
+                string Go(How how, int times) => string.Join(" ", Enumerable.Range(0, times).Select(_ => { new QuickAction { Type = "vol", How = how, Value = 0.5 }.Run(t.App); return t.App.Dac.Volume; }));
+                Check.Same("-11 -10 -9.5 -9", Go(How.Up, 4), "minimum steps up");
+                Check.Same("-9.5 -10 -11 -12 -13", Go(How.Down, 5), "and down");
+                t.App.SetDac("vol", -30);
+                Check.Same("-29 -28 -27", Go(How.Up, 3), "each press goes somewhere");
+            }
+        }
+
+        /// Only Windows has one.
+        public static void RealRecycleBin(Action<string> put)
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return;
+            string folder = Path.Combine(Path.GetTempPath(), "dac-eq-bin-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "Rock.txt"), "Preamp: 0 dB");
+            put(folder);
+            Check.That(!Directory.Exists(folder), "a folder goes to the Recycle Bin");
+        }
+
+        /// TOPPING says whether there is newer firmware; it is only offered to the DAC that was asked for, until it is installed.
+        static void FirmwareUpdates(Loop loop)
+        {
+            string asked = null, answer = "{\"success\":true,\"data\":{\"versionName\":\"16.24.23.24\"}}";
+            var update = new FirmwareUpdate(address => { asked = address; if (answer == null) throw new WebException("offline"); return Task.FromResult(answer); });
+            string Ask() => update.Check("DX1 II", "16.07.23.07").Result;
+
+            Check.Same(null, update.For("DX1 II", "16.07.23.07"), "no firmware is known before asking");
+            Check.Same(null, Ask(), "asking for firmware");
+            Check.That(asked.EndsWith("?deviceCode=DX1II&currentVersion=16.07.23.07"), "asks for this DAC and version");
+            Check.Same("16.24.23.24", update.For("DX1 II", "16.07.23.07"), "newer firmware");
+            Check.Same(null, update.For("DX1 II", "16.24.23.24"), "not once it is installed");
+            Check.Same(null, update.For("DX5 II", "16.07.23.07"), "not for another DAC");
+            answer = null;
+            Check.Same("Could not check for new firmware", Ask(), "says so when offline");
+            Check.Same("16.24.23.24", update.For("DX1 II", "16.07.23.07"), "and still knows the last answer");
+            answer = "<html>";
+            Check.Same("Could not check for new firmware", Ask(), "an answer that is not one");
+            answer = "{\"success\":false,\"status\":200,\"code\":\"NO_UPDATE_AVAILABLE\",\"data\":null}";
+            Check.Same(null, Ask(), "no newer firmware isn't a problem");
+            Check.Same(null, update.For("DX1 II", "16.07.23.07"), "nothing is offered then");
+            asked = null;
+            Check.Same(null, update.Check("DX5 II", null).Result, "a DAC that doesn't tell its version");
+            Check.Same(null, asked, "isn't asked about");
+        }
+
         /// From firmware 16.19 on the DAC mutes its microphone itself, and reports how loud the sound is.
         static void NewFirmware(Loop loop)
         {
@@ -700,24 +899,24 @@ namespace DacEqSwitcher.Tests
                 Check.Same("", news(), "nor before something is picked");
                 foreach (var a in Notices.All) t.App.NotifyAbout(a.Key, true);
                 lockPc(true);
-                Check.Same("Rule started: Away / EQ: No EQ", news(), "a rule starts");
+                Check.Same("Rule started: Away / EAPO profile: None", news(), "a rule starts");
                 t.App.SetRules(new List<Rule> { t.App.Settings.Rules[0], new Rule { Name = "Back", When = { new Condition { Type = "lock", Not = true, Value = 1.0 } }, Do = { new RuleAction { Type = "bright", Value = 2.0 } } } });
                 lockPc(false);
-                Check.Same("Rule started: Back / EQ: No EQ", news(), "one takes over from the other: one notification");
+                Check.Same("Rule started: Back / EAPO profile: None", news(), "one takes over from the other: one notification");
                 t.App.SetRules(new List<Rule> { t.App.Settings.Rules[0] });
                 lockPc(true);
                 news();
                 lockPc(false);
-                Check.Same("Rule ended: Away / EQ: No EQ", news(), "and ends");
+                Check.Same("Rule ended: Away / EAPO profile: None", news(), "and ends");
                 t.App.SetDac("mute", 0);
                 t.Keyboard.Press(0, 0x7C);
-                Check.Same("Hotkey: F13 / Output: Headphones, Mute: on, Volume: -40 dB", news(), "a hotkey");
+                Check.Same("Hotkey: F13 / Output: Headphones, DAC mute: On, Line out / headphones volume: −40dB", news(), "a hotkey");
                 t.Settle();
                 string config = System.IO.Path.Combine(t.Folder["config"], "config.txt"), was = System.IO.File.ReadAllText(config);
                 System.IO.File.WriteAllText(config, "");
                 t.App.CheckApo();
                 t.App.CheckApo();
-                Check.Same("Equalizer APO isn't working / It needs a one-time setup", news(), "Equalizer APO doesn't work, said once");
+                Check.Same("Equalizer APO problem / Setup required", news(), "Equalizer APO does not work, said once");
                 System.IO.File.WriteAllText(config, was);
                 t.App.CheckApo();
                 Check.Same("", news(), "nothing when it does again");
@@ -730,7 +929,7 @@ namespace DacEqSwitcher.Tests
 
                 t.App.Settings.Rules[0].Notify = true;
                 lockPc(true);
-                Check.Same("Rule started: Away / EQ: No EQ", news(), "but a rule that forces it does");
+                Check.Same("Rule started: Away / EAPO profile: None", news(), "but a rule that forces it does");
                 lockPc(false);
                 news();
                 foreach (bool own in new[] { true, false })
@@ -794,12 +993,13 @@ namespace DacEqSwitcher.Tests
                 QuickMenu.Item choice(string name, string value) => item(name).Choices.First(c => c.Name == value);
                 MenuEntry entry(string name, params QuickAction[] actions) => new MenuEntry { Name = name, Do = actions.ToList() };
                 t.AddEq("Rock", 3);
-                Check.Same("EAPO profile, EQ, Scene, Output", string.Join(", ", QuickMenu.Now(t.App).Select(i => i.Name)), "what the menu has at first");
+                Check.Same("Recall local scene", MenuEntry.FromJson((Obj)Json.Parse("{\"name\":\"Scene\",\"do\":[{\"t\":\"scene\",\"how\":\"choose\",\"v\":1}]}")).Name, "a menu from an older version");
+                Check.Same("EAPO profile, EAPO EQ, Recall local scene, Output", string.Join(", ", QuickMenu.Now(t.App).Select(i => i.Name)), "what the menu has at first");
                 choice("EAPO profile", "Rock").Act();
                 Check.That(t.App.Eq == "Rock" && item("EAPO profile").Choices.Single(c => c.On).Name == "Rock", "picks an EQ");
-                item("EQ").Act();
-                Check.That(!t.App.Settings.EqOn && !item("EQ").On, "turns it off");
-                choice("Scene", "C3").Act();
+                item("EAPO EQ").Act();
+                Check.That(!t.App.Settings.EqOn && !item("EAPO EQ").On, "turns it off");
+                choice("Recall local scene", "C3").Act();
                 Check.That(loop.Until(() => (t.Sim.OutputFrame(2) & 7) == 4), "recalls a scene");
                 t.Settle();
 
@@ -924,7 +1124,7 @@ namespace DacEqSwitcher.Tests
                 Check.Same(0, t.App.InvalidFiles("C").Count, "it fits the DAC");
                 t.Audio.Rate = 44100;
                 t.App.Refresh();
-                Check.Same("B.wav", string.Join(", ", t.App.InvalidFiles("C")), "and doesn't at another rate");
+                Check.Same("B.wav", string.Join(", ", t.App.InvalidFiles("C")), "and does not at another rate");
                 var notes = new List<string>();
                 t.App.SaveEq("D", new Eq { Auto = true });
                 var refused = new List<App.Refused>();

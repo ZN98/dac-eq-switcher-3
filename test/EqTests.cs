@@ -103,7 +103,7 @@ namespace DacEqSwitcher.Tests
                 new AudioFile { SampleRate = 48000, Samples = new[] { new[] { 1f, 0.5f } } }.Save(folder["ir.wav"]);
                 var eq = store.Import(folder.Write("a.txt", "Convolution: ir.wav\nConvolution: gone.wav"), "A", notes);
                 store.Save("A", eq);
-                Check.Same("ir.wav gone.wav wasn't found", string.Join(" ", Directory.GetFiles(store.FilesOf("A")).Select(Path.GetFileName)) + " " + string.Join(" ", notes), "files an EQ needs come with it");
+                Check.Same("ir.wav gone.wav was not found", string.Join(" ", Directory.GetFiles(store.FilesOf("A")).Select(Path.GetFileName)) + " " + string.Join(" ", notes), "files an EQ needs come with it");
                 store.Copy("A", "B");
                 store.Rename("B", "C");
                 Check.That(store.HasFiles("C") && !store.Exists("B"), "also when it is copied and renamed");

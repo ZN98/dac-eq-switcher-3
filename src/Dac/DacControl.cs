@@ -39,9 +39,6 @@ namespace DacEqSwitcher
         public DacModel Model { get; private set; }
         public bool Connected { get; private set; }
 
-        /// Why there is no connection, if it isn't simply that no DAC is plugged in.
-        public string Problem { get; private set; }
-
         /// The scene in use: the one last recalled or saved, until one of its settings other than a volume changes. 0: none.
         public int Scene { get; private set; }
 
@@ -90,7 +87,6 @@ namespace DacEqSwitcher
         {
             Model = model;
             Connected = true;
-            Problem = null;
             said.Clear();
             State.Clear();
             own.Clear();
@@ -101,12 +97,11 @@ namespace DacEqSwitcher
             Changed?.Invoke(true);
         }
 
-        void OnDisconnected(string reason)
+        void OnDisconnected()
         {
             StopFade();
             resetStep.Stop();
             Connected = false;
-            Problem = reason;
             Changed?.Invoke(true);
         }
 

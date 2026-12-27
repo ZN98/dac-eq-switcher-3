@@ -31,35 +31,35 @@ namespace DacEqSwitcher
         const int GetAll = 0x710C, SetPower = 0x7101, SetVolume = 0x7102, SetMute = 0x7103, Commit = 0x7134, Recall = 0x7111, Reset = 0x710B;
         const int IndexPower = 0, IndexVolume = 9, IndexMute = 10, IndexRate = 27;
         const string OffOn = "Off|On", Memory = "By input|By output|Off";
-        const string Keys = "Switch input|Select output|Home screen|Brightness|Screen off|Mute|EQ slot|Power trigger|PCM filter|Headphone gain|EQ on or off|Crossfeed|Crossfeed setting|Play / pause|Previous track|Next track";
+        const string Keys = "Input|Output|Home screen|Screen brightness|Screen off|DAC mute|Local PEQ profile|Power trigger|PCM filter|Headphone gain|Local PEQ|Crossfeed|Crossfeed setting|Play / pause|Previous track|Next track";
 
         public static readonly Setting[] Settings =
         {
-            new Setting(11, 0x7104, "input", "Input", "Source", "USB|Optical|Coaxial|Bluetooth"),
+            new Setting(11, 0x7104, "input", "Input", "Input", "USB|Optical|Coaxial|Bluetooth"),
             new Setting(28, 0x711A, "inputMode", "Input", "Input selection", "Automatic|Manual"),
             new Setting(29, 0x7128, "spdif", "Input", "Optical input mode", "Mode 1|Mode 2"),
             new Setting(24, 0x7109, "uac", "Input", "USB audio", "UAC 1.0|UAC 2.0"),
             new Setting(20, 0x7106, "bluetooth", "Input", "Bluetooth", "Off|Always|When selected"),
-            new Setting(12, 0x7105, "out", "Output", "Play through", "All outputs|Headphones|Line out|Headphones (single-ended)|Headphones (balanced)|Line out (RCA)|Line out (balanced)"),
+            new Setting(12, 0x7105, "out", "Output", "Output", "All outputs|Headphones|Line out|Headphones (single-ended)|Headphones (balanced)|Line out (RCA)|Line out (balanced)"),
             new Setting(13, 0x7117, "gain", "Output", "Headphone gain", "Low|High"),
             new Setting(18, 0x710D, "filter", "Output", "PCM filter", "F-1|F-2|F-3|F-4|F-5|F-6|F-7|F-8"),
             new Setting(19, 0x710E, "lineMode", "Output", "Line out", "Variable|Fixed"),
             new Setting(33, 0x711D, "polarity", "Output", "Polarity", "Normal|Reversed"),
             new Setting(42, 0x712B, "crossfeed", "Output", "Crossfeed", "Convolution|Simple|Off"),
-            new Setting(32, 0x711E, "volStep", "Volume", "Volume step", "0.5 dB|1 dB"),
+            new Setting(32, 0x711E, "volStep", "Volume", "Volume step", "0.5dB|1dB"),
             new Setting(34, 0x7121, "volMemory", "Volume", "Remember volume", Memory),
-            new Setting(25, 0x710A, "bright", "Display", "Brightness", "1|2|3"),
+            new Setting(25, 0x710A, "bright", "Display", "Screen brightness", "1|2|3"),
             new Setting(14, 0x7113, "home", "Display", "Home screen", "Normal|VU meter|Spectrum"),
             new Setting(15, 0x7114, "theme", "Display", "Theme", "Aurora|Orange|Peru|Pea green|Dark khaki|Rosy brown|Blue|Purple|White"),
-            new Setting(48, 0x713A, "dim", "Display", "Dim screen after", "10 s|30 s|60 s|Never", new[] { 10, 30, 60, 0 }),
+            new Setting(48, 0x713A, "dim", "Display", "Screen dims after", "10s|30s|60s|Never", new[] { 10, 30, 60, 0 }),
             new Setting(49, 0x713B, "dimShows", "Display", "Dimmed screen shows", "Input|Nothing"),
-            new Setting(38, 0x711F, "vuLevel", "Display", "VU meter level", "+4 dBu|+10 dBu"),
+            new Setting(38, 0x711F, "vuLevel", "Display", "VU meter level", "+4dBu|+10dBu"),
             new Setting(39, 0x7120, "vuBars", "Display", "VU bars", "All on|Normal|Spectrum|All off"),
             new Setting(26, 0x7119, "language", "Display", "Language", "English|中文|日本語|繁體中文"),
-            new Setting(16, 0x7115, "powerTrigger", "Power", "Turn on with", "Signal|12 V trigger|Neither"),
+            new Setting(16, 0x7115, "powerTrigger", "Power", "Turn on with", "Signal|12V trigger|Neither"),
             new Setting(50, 0x713C, "triggerOut", "Power", "Trigger output follows", "Power|Line out"),
-            new Setting(22, 0x7108, "remote", "Keys", "Remote", OffOn),
-            new Setting(23, 0x7118, "key", "Keys", "Knob press", Keys),
+            new Setting(22, 0x7108, "remote", "Keys", "Remote control", OffOn),
+            new Setting(23, 0x7118, "key", "Keys", "Knob single press", Keys),
             new Setting(51, 0x713D, "keyDouble", "Keys", "Knob double press", Keys),
             new Setting(40, 0x7123, "remoteA", "Keys", "Remote key A", Keys),
             new Setting(41, 0x7124, "remoteB", "Keys", "Remote key B", Keys),

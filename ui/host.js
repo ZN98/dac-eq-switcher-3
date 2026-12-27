@@ -24,3 +24,30 @@ export function listen(onState, others) {
     else resolve(data.is);
   });
 }
+
+const SAVE_PAUSE_MS = 40;
+
+/** Stores something with save, one after the other. Changes meanwhile wait and are stored together. */
+export function saver(save) {
+  let pending = null;
+  let running = null;
+  async function run() {
+    try {
+      while (pending) {
+        const now = pending;
+        pending = null;
+        await save(now);
+        await new Promise((done) => setTimeout(done, SAVE_PAUSE_MS));
+      }
+    } finally {
+      running = null;
+    }
+  }
+  return {
+    store(what) {
+      pending = what;
+      running ??= run();
+    },
+    stored: () => running,
+  };
+}

@@ -23,7 +23,7 @@ namespace DacEqSwitcher
     sealed class RuleAction
     {
         public string Type;
-        public object Value;   // double, or a string for eq
+        public object Value;   // a double, or the name of an EQ
     }
 
     sealed class Rule

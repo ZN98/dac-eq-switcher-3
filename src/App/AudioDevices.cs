@@ -1,29 +1,141 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace DacEqSwitcher
 {
+    /// How sound is sent: the rate in Hz, and the bits of each sample.
+    struct SoundFormat { public int Rate, Bits; }
+
     /// The DAC's playback and recording devices in Windows: the rate it plays at, and its microphone's volume.
     class AudioDevices
     {
         const int Playback = 0, Recording = 1, Active = 1, ClassContextAll = 23;
 
-        /// The rate Windows sends to the DAC, which is also what Equalizer APO works at. 0 if it isn't there.
-        public virtual int SampleRate(string model)
+        /// What Windows sends to the DAC. The rate is also what Equalizer APO works at. Nothing if it isn't there.
+        public virtual SoundFormat Format(string model) => With(model, Playback, default(SoundFormat), device => WaveFormat.Of(device).Format);
+
+        static readonly int[] rates = { 44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000, 705600, 768000 }, depths = { 16, 24, 32 };
+
+        /// What can be chosen for it, as Windows finds it out: by asking the DAC about each one.
+        public virtual List<SoundFormat> Formats(string model)
         {
-            return With(model, Playback, 0, device =>
+            return WithClient(model, Playback, new List<SoundFormat>(), (device, client) =>
             {
-                if (device.OpenPropertyStore(0, out var properties) != 0) return 0;
+                var now = WaveFormat.Of(device);
+                var all = rates.SelectMany(r => depths.Select(b => new SoundFormat { Rate = r, Bits = b }));
+                return now.Channels == 0 ? new List<SoundFormat>() : all.Where(f => now.Working(f, client) != null).ToList();
+            });
+        }
+
+        /// Changes it as Windows' own sound settings do. The microphone goes along with the rate, as TOPPING says it should be the
+        /// same, unless it doesn't have that one. False if it didn't work.
+        public virtual bool SetFormat(string model, SoundFormat wanted)
+        {
+            if (!Set(model, Playback, wanted)) return false;
+            var mic = With(model, Recording, default(SoundFormat), device => WaveFormat.Of(device).Format);
+            if (mic.Rate > 0 && mic.Rate != wanted.Rate) Set(model, Recording, new SoundFormat { Rate = wanted.Rate, Bits = mic.Bits });
+            return true;
+        }
+
+        static bool Set(string model, int direction, SoundFormat wanted)
+        {
+            return WithClient(model, direction, false, (device, client) =>
+            {
+                byte[] format = WaveFormat.Of(device).Working(wanted, client);
+                IntPtr mix = IntPtr.Zero;
+                var windows = (IPolicyConfig)new PolicyConfig();
+                try
+                {
+                    if (format == null || device.GetId(out string id) != 0 || windows.GetMixFormat(id, out mix) != 0) return false;
+                    Marshal.WriteInt32(mix, 4, wanted.Rate);
+                    Marshal.WriteInt32(mix, 8, wanted.Rate * Marshal.ReadInt16(mix, 12));
+                    int result = windows.SetDeviceFormat(id, format, mix);
+                    if (result != 0) Log.Write("Sample rate: Windows said " + result.ToString("X8"));
+                    return result == 0;
+                }
+                finally
+                {
+                    Marshal.FreeCoTaskMem(mix);
+                    Marshal.ReleaseComObject(windows);
+                }
+            });
+        }
+
+        static T WithClient<T>(string model, int direction, T otherwise, Func<IMMDevice, Listener.IAudioClient, T> use)
+        {
+            return With(model, direction, otherwise, device =>
+            {
+                var id = typeof(Listener.IAudioClient).GUID;
+                if (device.Activate(ref id, ClassContextAll, IntPtr.Zero, out var o) != 0) return otherwise;
+                try { return use(device, (Listener.IAudioClient)o); }
+                finally { Marshal.ReleaseComObject(o); }
+            });
+        }
+
+        /// The format a device is set to, as Windows keeps it (WAVEFORMATEX, or WAVEFORMATEXTENSIBLE, which has more).
+        struct WaveFormat
+        {
+            const short Extensible = -2;
+            const int Exclusive = 1, LeftAndRight = 3, Center = 4;
+            static readonly byte[] pcm = new Guid("00000001-0000-0010-8000-00AA00389B71").ToByteArray();
+
+            public SoundFormat Format;
+            public short Channels;
+            int speakers;
+
+            public static WaveFormat Of(IMMDevice device)
+            {
+                var found = new WaveFormat();
+                if (device.OpenPropertyStore(0, out var properties) != 0) return found;
                 IntPtr value = NewValue();
                 try
                 {
                     var key = deviceFormat;
-                    if (properties.GetValue(ref key, value) != 0 || Marshal.ReadInt16(value) != TypeBlob) return 0;
-                    IntPtr format = Marshal.ReadIntPtr(value, 8 + IntPtr.Size);
-                    return Marshal.ReadInt32(value, 8) >= 8 ? Marshal.ReadInt32(format, 4) : 0;   // WAVEFORMATEX.nSamplesPerSec
+                    if (properties.GetValue(ref key, value) != 0 || Marshal.ReadInt16(value) != TypeBlob) return found;
+                    int size = Marshal.ReadInt32(value, 8);
+                    IntPtr p = Marshal.ReadIntPtr(value, 8 + IntPtr.Size);
+                    if (size < 16) return found;
+                    bool more = size >= 40 && Marshal.ReadInt16(p) == Extensible;
+                    found.Channels = Marshal.ReadInt16(p, 2);
+                    found.Format = new SoundFormat { Rate = Marshal.ReadInt32(p, 4), Bits = Marshal.ReadInt16(p, more ? 18 : 14) };
+                    found.speakers = more ? Marshal.ReadInt32(p, 20) : found.Channels == 1 ? Center : LeftAndRight;
+                    return found;
                 }
                 finally { FreeValue(value); }
-            });
+            }
+
+            /// Another format for the same speakers, the way the device takes it, or null. 24 bits can also be sent in the room of 32.
+            public byte[] Working(SoundFormat wanted, Listener.IAudioClient client)
+            {
+                foreach (int room in wanted.Bits == 24 ? new[] { 24, 32 } : new[] { wanted.Bits })
+                {
+                    byte[] format = Bytes(wanted, room);
+                    IntPtr p = Marshal.AllocHGlobal(format.Length);
+                    try
+                    {
+                        Marshal.Copy(format, 0, p, format.Length);
+                        if (client.IsFormatSupported(Exclusive, p, IntPtr.Zero) == 0) return format;
+                    }
+                    finally { Marshal.FreeHGlobal(p); }
+                }
+                return null;
+            }
+
+            byte[] Bytes(SoundFormat wanted, int room)
+            {
+                short frame = (short)(Channels * room / 8);
+                using (var stream = new MemoryStream())
+                using (var to = new BinaryWriter(stream))
+                {
+                    to.Write(Extensible); to.Write(Channels); to.Write(wanted.Rate); to.Write(wanted.Rate * frame); to.Write(frame); to.Write((short)room);
+                    to.Write((short)22); to.Write((short)wanted.Bits); to.Write(speakers); to.Write(pcm);
+                    to.Flush();
+                    return stream.ToArray();
+                }
+            }
         }
 
         public virtual Listener Listen() => new Listener();
@@ -65,28 +177,44 @@ namespace DacEqSwitcher
         /// Runs something on the DAC's active device.
         static T With<T>(string model, int direction, T otherwise, Func<IMMDevice, T> use)
         {
+            T result = otherwise;
             if (model == null) return otherwise;
-            IMMDeviceEnumerator all = null;
-            IMMDeviceCollection list = null;
-            try
+            Each(direction, device =>
             {
-                all = (IMMDeviceEnumerator)new MMDeviceEnumerator();
-                if (all.EnumAudioEndpoints(direction, Active, out list) != 0) return otherwise;
-                list.GetCount(out int count);
-                for (int i = 0; i < count; i++)
+                if (Name(device).IndexOf(model, StringComparison.OrdinalIgnoreCase) < 0) return false;
+                result = use(device);
+                return true;
+            });
+            return result;
+        }
+
+        /// Goes through the active devices until one was the right one.
+        static void Each(int direction, Func<IMMDevice, bool> use)
+        {
+            Enumerate<object>(all =>
+            {
+                if (all.EnumAudioEndpoints(direction, Active, out var list) != 0) return null;
+                try
                 {
-                    if (list.Item(i, out var device) != 0) continue;
-                    try { if (Name(device).IndexOf(model, StringComparison.OrdinalIgnoreCase) >= 0) return use(device); }
-                    finally { Marshal.ReleaseComObject(device); }
+                    list.GetCount(out int count);
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (list.Item(i, out var device) != 0) continue;
+                        try { if (use(device)) break; }
+                        finally { Marshal.ReleaseComObject(device); }
+                    }
                 }
-            }
-            catch (Exception ex) when (ex is COMException || ex is InvalidCastException) { Log.Write("Audio device: " + ex.Message); }
-            finally
-            {
-                if (list != null) Marshal.ReleaseComObject(list);
-                if (all != null) Marshal.ReleaseComObject(all);
-            }
-            return otherwise;
+                finally { Marshal.ReleaseComObject(list); }
+                return null;
+            });
+        }
+
+        static T Enumerate<T>(Func<IMMDeviceEnumerator, T> use) where T : class
+        {
+            IMMDeviceEnumerator all = null;
+            try { return use(all = (IMMDeviceEnumerator)new MMDeviceEnumerator()); }
+            catch (Exception ex) when (ex is COMException || ex is InvalidCastException) { Log.Write("Audio device: " + ex.Message); return null; }
+            finally { if (all != null) Marshal.ReleaseComObject(all); }
         }
 
         static string Name(IMMDevice device)
@@ -144,6 +272,19 @@ namespace DacEqSwitcher
         {
             [PreserveSig] int Activate(ref Guid id, int context, IntPtr parameters, [MarshalAs(UnmanagedType.IUnknown)] out object result);
             [PreserveSig] int OpenPropertyStore(int access, out IPropertyStore properties);
+            [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        }
+
+        [ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")] class PolicyConfig { }
+
+        /// What Windows' sound settings use. Microsoft doesn't describe it, but it has been the same since Windows 7.
+        [ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IPolicyConfig
+        {
+            [PreserveSig] int GetMixFormat([MarshalAs(UnmanagedType.LPWStr)] string device, out IntPtr format);
+            [PreserveSig] int GetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string device, int standard, out IntPtr format);   // only here to keep the order
+            [PreserveSig] int ResetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string device);
+            [PreserveSig] int SetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string device, [MarshalAs(UnmanagedType.LPArray)] byte[] format, IntPtr mix);
         }
 
         [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

@@ -1,12 +1,18 @@
-/* The menu of the tray icon, on Settings: what the user put in it, and the editor of an item. */
+/* The menu of the tray icon: its editor, which App settings opens. The items are on the left, and what the chosen one does is on
+   the right. Nothing changes until it is saved. */
 
 import { actionEditor, describe, say } from './actions.js';
-import { $, confirm, deleteButton, esc, icon, menu, pointer, sortable } from './dom.js';
+import { $, deleteButton, esc, icon, openEditor, sortable, tellMissing } from './dom.js';
 import { send } from './host.js';
 import { S } from './state.js';
 
 const MAX_NAME = 40;
-const change = (items) => send('tray', { items });
+const dialog = $('#trayDialog');
+
+let items = []; // being edited
+let chosen = null; // one of them
+let own = new Set(); // the ones with a name from the user
+let editor = null; // of what the chosen one does
 
 /** What an item is called unless the user gives it a name. A switch shows whether it is on by a tick. */
 const nameFor = (actions) =>
@@ -15,94 +21,89 @@ const nameFor = (actions) =>
     .join(', ')
     .slice(0, MAX_NAME);
 
-/** What an item does, without repeating its name. */
-function does(item) {
-  const words = item.do.map(describe).join(', ');
-  return words === item.name ? '' : words.startsWith(item.name + ' ') && item.do.length === 1 ? words.slice(item.name.length + 1) : words;
+const nameOf = (item) => item.name.trim() || 'New item';
+
+/** Opens the editor. */
+export function editTray() {
+  items = structuredClone(S.tray);
+  own = new Set(items.filter((item) => item.name !== nameFor(item.do)));
+  choose(items[0]);
+  openEditor(dialog);
 }
 
-const rowHtml = (item, i) => `<div class="opt entry" data-i="${i}">
-  <button class="open" aria-label="Edit item: ${esc(item.name)}"></button>
-  <button class="grip" aria-label="Move item, position ${i + 1}">${icon('grip')}</button>
-  <b>${esc(item.name)}</b><span>${esc(does(item))}</span></div>`;
-
-export const trayHtml = () =>
-  `<section id="tray"><h2>Right-click menu</h2><div class="list">${S.tray.map(rowHtml).join('')}</div>
-  <button class="adds" id="newItem">${icon('plus')}Add item</button></section>`;
-
-async function remove(i) {
-  const sure = await confirm('Delete this item?', '', 'Delete');
-  if (sure) change(S.tray.toSpliced(i, 1));
-  return sure;
+function choose(item) {
+  chosen = item ?? null;
+  editor = item && actionEditor('tray', item.do, dialog, refresh);
+  refresh();
 }
 
-/** page: what trayHtml is in, which is made anew when something changes. */
-export function setUpTray(page) {
-  const which = (e) => +e.target.closest('.entry')?.dataset.i;
-  page.addEventListener('click', (e) => {
-    if (e.target.closest('.entry .open')) edit(which(e));
-    else if (e.target.closest('#newItem')) edit(S.tray.length);
-  });
-  page.addEventListener('contextmenu', (e) => {
-    const i = which(e);
-    if (!S.tray[i]) return;
-    e.preventDefault();
-    menu(pointer(e), [
-      { label: 'Edit', act: () => edit(i) },
-      { label: 'Delete', act: () => remove(i) },
-    ]);
-  });
-  sortable(page, '.entry', (order) => change(order.map((k) => S.tray[k])));
+function add() {
+  const item = { name: '', do: [] };
+  items.push(item);
+  choose(item);
+  $('.items', dialog).lastElementChild.scrollIntoView({ block: 'nearest' });
 }
 
-/** Opens an item, or a new one if there is none at that place. */
-function edit(i) {
-  const isNew = !S.tray[i];
-  const item = isNew ? { name: '', do: [] } : structuredClone(S.tray[i]);
-  let named = item.name !== nameFor(item.do); // by the user
-  const dialog = $('#trayDialog');
-  const editor = actionEditor('tray', item.do, dialog, () => refresh());
-  const save = (items) => {
-    change(items);
-    dialog.close();
-  };
+function remove() {
+  const at = items.indexOf(chosen);
+  items.splice(at, 1);
+  choose(items[at] ?? items.at(-1));
+}
 
-  const check = () => ($('.main', dialog).disabled = !item.do.length || !item.name.trim());
+const itemHtml = (item, i) => `<div class="item${item === chosen ? ' on' : ''}" data-i="${i}">
+  <button class="grip" aria-label="Move item, position ${i + 1}"><span>${i + 1}</span>${icon('grip')}</button>
+  <button class="pick-item" aria-pressed="${item === chosen}">${esc(nameOf(item))}</button></div>`;
 
-  function refresh() {
-    const scrolled = $('[data-list=do]', dialog)?.scrollTop ?? 0;
-    if (!named) item.name = nameFor(item.do);
-    dialog.innerHTML =
-      `<div class="title"><input type="text" maxlength="${MAX_NAME}" aria-label="Name" placeholder="Name" autocomplete="off" spellcheck="false" value="${esc(item.name)}">` +
-      '<button class="btn main">Save</button><button class="btn" data-cancel>Cancel</button></div>' +
-      `<div class="sides"><section data-list="do"><h2>Do this</h2>${editor.html()}</section></div>` +
-      `<div class="strip">${isNew ? '' : deleteButton}</div>`;
-    $('[data-list=do]', dialog).scrollTop = scrolled;
-    check();
-  }
+const chosenHtml = () =>
+  `<h2>Item</h2><label class="named">Name<input type="text" maxlength="${MAX_NAME}" aria-label="Name" autocomplete="off" spellcheck="false" value="${esc(chosen.name)}"></label>` +
+  `<h2>Do this</h2>${editor.html()}`;
 
-  dialog.oninput = ({ target }) => {
-    if (!target.matches('.title input')) return;
-    item.name = target.value;
-    named = !!item.name.trim();
-    check();
-  };
-  dialog.onclick = async ({ target }) => {
+function check() {
+  const without = items.find((item) => !item.do.length);
+  tellMissing(dialog, without && (without === chosen ? 'Add an action' : `Add an action to ${nameOf(without)}`));
+}
+
+function refresh() {
+  for (const item of items) if (!own.has(item)) item.name = nameFor(item.do);
+  const lists = ['.items', '[data-list=do]'];
+  const scrolled = lists.map((list) => $(list, dialog)?.scrollTop ?? 0);
+  dialog.innerHTML =
+    '<div class="title"><h2>Tray icon menu</h2><span class="problem" role="status"></span>' +
+    '<button class="btn main">Save</button><button class="btn" data-cancel>Cancel</button></div>' +
+    `<div class="sides"><section><h2>Items</h2><div class="items">${items.map(itemHtml).join('')}</div>` +
+    `<button class="adds" id="newItem">${icon('plus')}Add item</button></section>` +
+    `<section data-list="do">${chosen ? chosenHtml() : ''}</section></div><div class="strip">${chosen ? deleteButton : ''}</div>`;
+  lists.forEach((list, i) => ($(list, dialog).scrollTop = scrolled[i]));
+  check();
+}
+
+export function setUpTray() {
+  dialog.onclick = ({ target }) => {
     const button = target.closest('button');
     if (!button) return;
     if (button.matches('[data-cancel]')) return dialog.close();
     if (button.matches('.main')) {
-      item.name = item.name.trim();
-      return save(isNew ? [...S.tray, item] : S.tray.with(i, item));
+      send('tray', { items: items.map((item) => ({ ...item, name: item.name.trim() })) });
+      return dialog.close();
     }
-    if (button.matches('[data-delete]')) return (await remove(i)) && dialog.close();
-    editor.click(button);
+    if (button.matches('#newItem')) return add();
+    if (button.matches('.pick-item')) return choose(items[button.parentNode.dataset.i]);
+    if (button.matches('[data-delete]')) return remove();
+    if (!button.matches('.grip')) editor.click(button);
+  };
+  dialog.oninput = ({ target }) => {
+    if (!target.matches('.named input')) return;
+    chosen.name = target.value;
+    if (target.value.trim() && target.value !== nameFor(chosen.do)) own.add(chosen);
+    else own.delete(chosen);
+    $('.item.on .pick-item', dialog).textContent = nameOf(chosen);
   };
   dialog.onchange = ({ target }) => {
-    if (!target.matches('.title input')) return editor.change(target);
-    if (!named) refresh(); // without a name it gets its own again
+    if (!target.matches('.named input')) return editor.change(target);
+    if (!own.has(chosen)) refresh(); // without a name it gets its own again
   };
-  refresh();
-  dialog.autofocus = true;
-  dialog.showModal();
+  sortable(dialog, '.item', (order) => {
+    items = order.map((i) => items[i]);
+    refresh();
+  });
 }

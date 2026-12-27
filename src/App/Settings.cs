@@ -10,14 +10,16 @@ namespace DacEqSwitcher
     sealed class Settings
     {
         public const string NoEq = "No EQ";
+        /// An EAPO profile's name in words: NoEq is only what it is stored as.
+        public static string EqName(string name) => name == NoEq ? "None" : name;
 
         readonly string file;
 
         public List<Rule> Rules = new List<Rule>();
         public List<Hotkey> Hotkeys = new List<Hotkey>();
-        public string DefaultEq = NoEq;       // when no rule sets one
+        public string DefaultEq = NoEq;       // the one the user picked, which a rule only takes the place of while it is active
         public bool EqOn = true;
-        public bool LocalPeq;                 // the DAC's own EQ is used instead of Equalizer APO,
+        public bool LocalPeq = true;          // the DAC's own EQ is used instead of Equalizer APO,
         public int LastPeq = 1;               // and the one that was on last
         public bool CheckUpdates = true;
         public bool Notify;                   // whether it notifies at all,
@@ -33,6 +35,22 @@ namespace DacEqSwitcher
 
         Settings(string file) => this.file = file;
 
+        /// How it all is at first. What the user made is only gone with all; what was found out about the PC and the DAC stays.
+        public Settings AtFirst(bool all)
+        {
+            var s = new Settings(file) { LastPeq = LastPeq, ApoSetup = ApoSetup, Model = Model, Firmware = Firmware, Left = Left, Top = Top, LastScene = LastScene, ToldVersion = ToldVersion };
+            if (!all) { s.Rules = Rules; s.Hotkeys = Hotkeys; s.DefaultEq = DefaultEq; }
+            return s;
+        }
+
+        /// The settings of a backup, on this PC.
+        public Settings From(Obj backup)
+        {
+            var s = AtFirst(true);
+            s.Take(backup);
+            return s;
+        }
+
         public static Settings Load(string file)
         {
             var s = new Settings(file);
@@ -40,18 +58,7 @@ namespace DacEqSwitcher
             try
             {
                 var o = (Obj)Json.Parse(File.ReadAllText(file));
-                s.Rules = o.Items("rules").OfType<Obj>().Select(Rule.FromJson).Where(r => r != null).ToList();
-                Rule.GiveNames(s.Rules);
-                s.Hotkeys = o.Items("hotkeys").OfType<Obj>().Select(Hotkey.FromJson).Where(h => h != null).ToList();
-                s.DefaultEq = o.Str("defaultEq", NoEq);
-                s.EqOn = o.Flag("eqOn", true);
-                s.LocalPeq = o.Flag("localPeq");
-                s.LastPeq = Math.Max(1, Math.Min(3, o.Int("lastPeq")));
-                s.CheckUpdates = o.Flag("checkUpdates", true);
-                s.Notify = o.Flag("notifications");
-                s.NotifyAbout = o.Items("notifyAbout").OfType<string>().ToList();
-                s.RepairApo = o.Flag("repairApo", true);
-                if (o.ContainsKey("trayMenu")) s.TrayMenu = o.Items("trayMenu").OfType<Obj>().Select(MenuEntry.FromJson).Where(e => e != null).ToList();
+                s.Take(o);
                 s.ApoSetup = o.Str("apoSetup");
                 s.Model = o.Str("model");
                 s.Firmware = o.Str("firmware");
@@ -61,27 +68,51 @@ namespace DacEqSwitcher
             }
             catch (Exception ex) when (ex is IOException || ex is FormatException || ex is InvalidCastException)
             {
-                Log.Write("Settings couldn't be read: " + ex.Message);
+                Log.Write("Settings could not be read: " + ex.Message);
                 try { File.Copy(file, file + ".damaged", true); } catch (IOException) { }
             }
             return s;
         }
 
+        /// Everything the user can set or make, as it is stored and backed up.
+        void Take(Obj o)
+        {
+            Rules = o.Items("rules").OfType<Obj>().Select(Rule.FromJson).Where(r => r != null).ToList();
+            Rule.GiveNames(Rules);
+            Hotkeys = o.Items("hotkeys").OfType<Obj>().Select(Hotkey.FromJson).Where(h => h != null).ToList();
+            DefaultEq = o.Str("defaultEq", NoEq);
+            EqOn = o.Flag("eqOn", true);
+            LocalPeq = o.Flag("localPeq");   // before there was a choice it was Equalizer APO
+            LastPeq = Math.Max(1, Math.Min(3, o.Int("lastPeq")));
+            CheckUpdates = o.Flag("checkUpdates", true);
+            Notify = o.Flag("notifications");
+            NotifyAbout = o.Items("notifyAbout").OfType<string>().ToList();
+            RepairApo = o.Flag("repairApo", true);
+            if (o.ContainsKey("trayMenu")) TrayMenu = o.Items("trayMenu").OfType<Obj>().Select(MenuEntry.FromJson).Where(e => e != null).ToList();
+        }
+
+        public Obj ToJson() => new Obj
+        {
+            ["rules"] = Rules.Select(r => (object)r.ToJson()).ToList(),
+            ["hotkeys"] = Hotkeys.Select(h => (object)h.ToJson()).ToList(),
+            ["defaultEq"] = DefaultEq, ["eqOn"] = EqOn, ["localPeq"] = LocalPeq, ["lastPeq"] = LastPeq, ["checkUpdates"] = CheckUpdates, ["notifications"] = Notify, ["notifyAbout"] = NotifyAbout.Cast<object>().ToList(), ["repairApo"] = RepairApo,
+            ["trayMenu"] = TrayMenu.Select(e => (object)e.ToJson()).ToList(),
+        };
+
         public void Save()
         {
             try
             {
-                var all = new Obj
-                {
-                    ["rules"] = Rules.Select(r => (object)r.ToJson()).ToList(),
-                    ["hotkeys"] = Hotkeys.Select(h => (object)h.ToJson()).ToList(),
-                    ["defaultEq"] = DefaultEq, ["eqOn"] = EqOn, ["localPeq"] = LocalPeq, ["lastPeq"] = LastPeq, ["checkUpdates"] = CheckUpdates, ["notifications"] = Notify, ["notifyAbout"] = NotifyAbout.Cast<object>().ToList(), ["repairApo"] = RepairApo,
-                    ["trayMenu"] = TrayMenu.Select(e => (object)e.ToJson()).ToList(), ["apoSetup"] = ApoSetup, ["model"] = Model, ["firmware"] = Firmware, ["lastScene"] = LastScene, ["toldVersion"] = ToldVersion,
-                };
+                var all = ToJson();
+                all["apoSetup"] = ApoSetup;
+                all["model"] = Model;
+                all["firmware"] = Firmware;
+                all["lastScene"] = LastScene;
+                all["toldVersion"] = ToldVersion;
                 if (Left != null) { all["left"] = Left; all["top"] = Top; }
                 SafeFile.Write(file, Json.Write(all));
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Write("Settings couldn't be saved: " + ex.Message); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Write("Settings could not be saved: " + ex.Message); }
         }
     }
 
@@ -102,6 +133,14 @@ namespace DacEqSwitcher
         const long MaxSize = 256 * 1024;
         static readonly object gate = new object();
         static string File => Path.Combine(App.DataFolder, "log.txt");
+
+        /// Shows it in the program that is used for text files. False if there is none yet.
+        public static bool Open()
+        {
+            if (!System.IO.File.Exists(File)) return false;
+            Links.Open(File);
+            return true;
+        }
 
         public static void Write(string line)
         {

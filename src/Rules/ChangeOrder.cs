@@ -7,7 +7,7 @@ namespace DacEqSwitcher
     /// the DAC unmutes it when its volume changes. The EQ comes last.
     static class ChangeOrder
     {
-        static readonly string[] first = { "power", "scene", "input", "outs", "link", "gain", "filter", "vol", "optVol", "mute", "micVol" }, last = { "eqOn", "eq", "peq" };
+        static readonly string[] first = { "rate", "power", "scene", "input", "outs", "link", "gain", "filter", "vol", "optVol", "mute", "micVol" }, last = { "eqOn", "eq", "peq" };
 
         /// What isn't listed comes in between.
         public static int Of(string type)

@@ -11,7 +11,7 @@ namespace DacEqSwitcher
         /// In the order they are shown.
         public static readonly KeyValuePair<string, string>[] All =
         {
-            Named(Rules, "Rules"), Named(Hotkeys, "Hotkeys"), Named(Apo, "Equalizer APO not working"), Named(Update, "Updates"),
+            Named(Rules, "Rules"), Named(Hotkeys, "Hotkeys"), Named(Apo, "Equalizer APO problems"), Named(Update, "Updates"),
         };
 
         static KeyValuePair<string, string> Named(string kind, string name) => new KeyValuePair<string, string>(kind, name);
@@ -21,11 +21,11 @@ namespace DacEqSwitcher
         {
             switch (state)
             {
-                case EqualizerApo.State.NotInstalled: return "It isn't installed";
-                case EqualizerApo.State.NeedsSetup: return "It needs a one-time setup";
-                case EqualizerApo.State.NotOnDac: return "It isn't on the DAC";
-                case EqualizerApo.State.OtherEq: return "It is also applying another EQ";
-                default: return "The EQ couldn't be updated";
+                case EqualizerApo.State.NotInstalled: return "Not installed";
+                case EqualizerApo.State.NeedsSetup: return "Setup required";
+                case EqualizerApo.State.NotOnDac: return "Not installed on the DAC";
+                case EqualizerApo.State.OtherEq: return "Another EAPO EQ is on. You can disable it in App settings";
+                default: return "Could not change the EAPO profile";
             }
         }
 
@@ -37,14 +37,17 @@ namespace DacEqSwitcher
             return words.Count > 0 ? string.Join("\n", words) : "A setting was changed";
         }
 
+        /// With a real minus sign, as in the window.
+        static string Minus(object number) => number.ToString().Replace('-', '−');
+
         static string Describe(App app, string type)
         {
             object now = app.Get(type);
             if (now == null) return null;
             switch (type)
             {
-                case "vol": return "Volume: " + now + " dB";
-                case "optVol": return "Optical volume: " + now + " dB";
+                case "vol": return "Line out / headphones volume: " + Minus(now) + "dB";
+                case "optVol": return "Optical volume: " + Minus(now) + "dB";
                 case "micVol": return "Microphone volume: " + now + "%";
                 default: return QuickMenu.Describe(app, type);
             }

@@ -90,7 +90,7 @@ namespace DacEqSwitcher
             {
                 if (IsDisposed) return;   // closed before it was ready
                 Log.Write("Window: " + ex);
-                MessageBox.Show(this, "The window couldn't be opened: " + ex.Message, Program.Name);
+                MessageBox.Show(this, "Could not open the window: " + ex.Message, Program.Name);
                 Close();
             }
         }

@@ -13,11 +13,17 @@ namespace DacEqSwitcher
 
         public Obj ToJson() => new Obj { ["name"] = Name, ["do"] = Do.Select(a => (object)a.ToJson()).ToList() };
 
+        /// Its name. One the app gave by itself for turning the EQ on and off goes along with which EQ is used.
+        public string Title(App app) =>
+            Do.Count == 1 && Do[0].Type == "eqOn" && (Name == "EQ" || Name == "EAPO EQ" || Name == "Local PEQ") ? QuickMenu.EqSwitch(app) : Name;
+
         /// Null if it isn't one this version knows.
         public static MenuEntry FromJson(Obj o)
         {
             var actions = QuickAction.FromJson(o.Items("do"));
-            return actions == null || string.IsNullOrWhiteSpace(o.Str("name")) ? null : new MenuEntry { Name = o.Str("name"), Do = actions };
+            string name = o.Str("name");
+            if ((name == "Scene" || name == "Recall scene") && actions?.Count == 1 && actions[0].Type == "scene") name = "Recall local scene";   // what the app called it before
+            return actions == null || string.IsNullOrWhiteSpace(name) ? null : new MenuEntry { Name = name, Do = actions };
         }
 
         /// An EQ got another name, or null: it was deleted. An item that is called after it follows.
@@ -45,7 +51,7 @@ namespace DacEqSwitcher
         /// What is in it until the user changes that.
         public static List<MenuEntry> AtFirst => new List<MenuEntry>
         {
-            One("EAPO profile", "eq", How.Choose), One("EQ", "eqOn", How.Toggle), One("Scene", "scene", How.Choose), One("Output", "outs", How.Choose),
+            One("EAPO profile", "eq", How.Choose), One("EAPO EQ", "eqOn", How.Toggle), One("Recall local scene", "scene", How.Choose), One("Output", "outs", How.Choose),
         };
 
         static MenuEntry One(string name, string type, How how) => new MenuEntry { Name = name, Do = { new QuickAction { Type = type, How = how, Value = 1.0 } } };
@@ -57,8 +63,8 @@ namespace DacEqSwitcher
         {
             var list = entry.Do.FirstOrDefault(a => a.How == How.Choose);
             if (list == null)
-                return new Item { Name = entry.Name, Enabled = entry.Do.Any(a => Works(app, a.Type)), On = entry.Do.All(a => IsOn(app, a)), Act = () => Run(app, entry.Do) };
-            var item = new Item { Name = entry.Name, Enabled = Works(app, list.Type), Choices = new List<Item>() };
+                return new Item { Name = entry.Title(app), Enabled = entry.Do.Any(a => Works(app, a.Type)), On = entry.Do.All(a => IsOn(app, a)), Act = () => Run(app, entry.Do) };
+            var item = new Item { Name = entry.Title(app), Enabled = Works(app, list.Type), Choices = new List<Item>() };
             if (!item.Enabled) return item;
             object now = app.Get(list.Type);
             foreach (var c in Choices(app, list.Type).Where(c => list.Among == null || list.Among.Contains(c.Key)))
@@ -79,24 +85,30 @@ namespace DacEqSwitcher
 
         static readonly Dictionary<string, string> names = new Dictionary<string, string>
         {
-            { "eq", "EAPO profile" }, { "peq", "Local PEQ" }, { "eqOn", "EQ" }, { "scene", "Scene" }, { "input", "Input" }, { "outs", "Output" }, { "gain", "Headphone gain" },
-            { "filter", "PCM filter" }, { "mute", "Mute" }, { "micMute", "Microphone mute" }, { "bright", "Brightness" }, { "power", "DAC power" },
+            { "eq", "EAPO profile" }, { "peq", "Local PEQ profile" }, { "scene", "Local scene" }, { "input", "Input" }, { "outs", "Output" }, { "gain", "Headphone gain" },
+            { "filter", "PCM filter" }, { "mute", "DAC mute" }, { "micMute", "Microphone mute" }, { "bright", "Screen brightness" }, { "power", "DAC power" },
+            { "rate", "Sample rate" },
         };
+
+        /// What turns the EQ on and off is called, by which of the two is used.
+        public static string EqSwitch(App app) => app.UsesPeq ? "Local PEQ" : "EAPO EQ";
 
         /// How something is now, in words. Null if there are none for it.
         public static string Describe(App app, string type)
         {
-            if (!names.TryGetValue(type, out string name) || !Works(app, type)) return null;
+            string name = type == "eqOn" ? EqSwitch(app) : names.TryGetValue(type, out string known) ? known : null;
+            if (name == null || !Works(app, type)) return null;
             object now = app.Get(type);
-            if (type == "eqOn" || type == "mute" || type == "micMute" || type == "power") return name + ": " + (1.0.Equals(now) ? "on" : "off");
+            if (type == "eqOn" || type == "mute" || type == "micMute" || type == "power") return name + ": " + (1.0.Equals(now) ? "On" : type == "power" ? "Standby" : "Off");
             string value = Choices(app, type).FirstOrDefault(c => c.Key.Equals(now)).Value;
             return value == null ? null : name + ": " + value;
         }
 
         static IEnumerable<KeyValuePair<object, string>> Choices(App app, string type)
         {
-            if (type == "eq") return app.Eqs.Names().Concat(new[] { Settings.NoEq }).Select(n => new KeyValuePair<object, string>(n, n));
+            if (type == "eq") return app.Eqs.Names().Concat(new[] { Settings.NoEq }).Select(n => new KeyValuePair<object, string>(n, Settings.EqName(n)));
             if (type == "scene") return Enumerable.Range(1, app.Dac.Model.Scenes).Select(n => new KeyValuePair<object, string>((double)n, "C" + n));
+            if (type == "rate") return app.Among(type).Select(r => new KeyValuePair<object, string>(r, ((double)r / 1000).ToString(System.Globalization.CultureInfo.InvariantCulture) + "kHz"));
             var all = app.Dac.Model.Choices(type);
             if (type == "outs" && app.Dac.State["fixed"] == 1) all = all.Where(c => ((int)c.Key & 2) == 0);   // fixed 0 dB leaves headphones out
             return all.Select(c => new KeyValuePair<object, string>(c.Key, c.Value));
@@ -106,7 +118,7 @@ namespace DacEqSwitcher
         {
             if (type == "eq") return !app.UsesPeq;
             if (type == "eqOn" && !app.UsesPeq) return app.Eq != Settings.NoEq;
-            if (!app.Dac.Known || type == "peq" && !app.UsesPeq) return false;
+            if (!app.Dac.Known || (type == "peq" || type == "peqRoute") && !app.UsesPeq) return false;
             if (type == "micMute") { app.Get(type); return app.MicMuted != null; }   // Get looks first
             if (app.Get(type) == null) return false;
             return type != "gain" || app.Dac.Model.Kind != "dx1" || ((int)app.Dac.State["mask"] & 2) != 0;

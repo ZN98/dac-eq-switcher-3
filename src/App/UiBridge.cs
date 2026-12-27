@@ -22,7 +22,7 @@ namespace DacEqSwitcher
     {
         const int StateDelayMs = 15;       // changes that come together are sent together
         const string EqFiles = "EQ files|*.txt;*.cfg;*.csv;*.peace;*.wav;*.flac;*.ogg;*.oga;*.opus;*.aif;*.aiff;*.aifc;*.w64;*.rf64;*.caf;*.mp3;*.au;*.snd|All files|*.*";
-        const string Presets = "Equalizer APO preset|*.txt", Programs = "Programs|*.exe";
+        const string Presets = "Equalizer APO preset|*.txt", Programs = "Programs|*.exe", Backups = "Backups|*.zip";
 
         readonly App app;
         readonly IUiHost host;
@@ -91,20 +91,20 @@ namespace DacEqSwitcher
                 ["dac"] = new Obj
                 {
                     ["name"] = app.ModelName, ["kind"] = dac.Model?.Kind ?? "dx1", ["scenes"] = dac.Model?.Scenes ?? 3, ["settings"] = dac.Model?.Describe()?.ToList(), ["choices"] = Choices(dac.Model ?? new Dx1()),
-                    ["on"] = dac.Known, ["paused"] = dac.Paused, ["scene"] = dac.Scene, ["firmware"] = settings.Firmware,
+                    ["on"] = dac.Known, ["paused"] = dac.Paused, ["scene"] = dac.Scene, ["firmware"] = settings.Firmware, ["newFirmware"] = app.NewFirmware,
                 },
                 ["v"] = values,
                 ["micMute"] = app.MicMuted, ["micVol"] = app.MicVolume,
-                ["eq"] = app.Eq, ["eqOn"] = app.EqOn, ["localPeq"] = app.UsesPeq, ["hasPeq"] = app.HasPeq, ["def"] = settings.DefaultEq, ["heldEq"] = app.RuleHoldsEq, ["eqVersion"] = app.EqVersion, ["eqs"] = app.Eqs.Names(),
+                ["eq"] = app.Eq, ["eqOn"] = app.EqOn, ["localPeq"] = app.UsesPeq, ["hasPeq"] = app.HasPeq, ["eqVersion"] = app.EqVersion, ["eqs"] = app.Eqs.Names(),
                 ["rules"] = settings.Rules.Select(r => r.ToJson()).ToList(),
                 ["live"] = (app.Paused ? new List<Rule>() : app.LiveRules).Select(r => settings.Rules.IndexOf(r)).ToList(),
                 ["lost"] = settings.Rules.Select(r => r.Do.Where(a => app.Overridden(r, a.Type)).Select(a => a.Type).ToList()).ToList(),
                 ["hotkeys"] = settings.Hotkeys.Select(HotkeyState).ToList(),
                 ["apo"] = app.ApoState.ToString(),
                 ["set"] = new Obj { ["start"] = Startup.On, ["notify"] = settings.Notify, ["updates"] = settings.CheckUpdates, ["repair"] = settings.RepairApo },
-                ["tray"] = settings.TrayMenu.Select(e => e.ToJson()).ToList(),
+                ["tray"] = settings.TrayMenu.Select(e => { var o = e.ToJson(); o["name"] = e.Title(app); return o; }).ToList(),
                 ["notices"] = Notices.All.Select(a => new Obj { ["key"] = a.Key, ["name"] = a.Value, ["on"] = settings.NotifyAbout.Contains(a.Key) }).ToList(),
-                ["rate"] = app.SampleRate,
+                ["rate"] = app.SampleRate, ["bits"] = app.BitDepth, ["formats"] = app.Formats.Select(f => (object)new List<object> { f.Rate, f.Bits }).ToList(),
                 ["version"] = Updater.Name(Updater.Current),
                 ["update"] = app.Updater.Available == null ? null : Updater.Name(app.Updater.Available),
             };
@@ -138,11 +138,29 @@ namespace DacEqSwitcher
             catch (Exception ex)
             {
                 Log.Write("Command " + command?.Str("do") + ": " + ex);
-                answer["error"] = ex is IOException || ex is UnauthorizedAccessException ? ex.Message : "That didn't work";
+                answer["error"] = ex is IOException || ex is UnauthorizedAccessException ? ex.Message : Failed(command?.Str("do")) + ". Details are in the log";
             }
             if (command == null || !command.ContainsKey("id")) return;
             answer["re"] = command["id"];
             host.Post(Json.Write(answer));
+        }
+
+        /// What didn't work, for something that went wrong in a way nobody thought of.
+        static string Failed(string command)
+        {
+            switch (command?.Split('.')[0])
+            {
+                case "eq": return "Could not change the EAPO profile";
+                case "peq": return "Could not change the Local PEQ profile";
+                case "rules": return "Could not save the rules";
+                case "hotkeys": case "keys": return "Could not save the hotkeys";
+                case "tray": return "Could not save the tray icon menu";
+                case "backup": return "Could not back up or restore";
+                case "app": return "Could not reset DAC Control";
+                case "apo": return "Could not change Equalizer APO";
+                case "update": return "Could not update";
+                default: return "Could not change the setting";
+            }
         }
 
         async Task<object> Do(Obj c)
@@ -155,14 +173,15 @@ namespace DacEqSwitcher
                 // the DAC
                 case "set": app.SetDac(c.Str("key"), c.Num("value")); return null;
                 case "micMute": app.MuteMic(c.Flag("value")); return null;
+                case "rate": if (!app.SetFormat((int)c.Num("rate"), (int)c.Num("bits"))) throw new IOException("Could not change the sample rate or bit depth"); return null;
                 case "micVol": app.SetMicVolume(c.Num("value")); return null;
+                case "resume": app.Paused = false; return null;
                 case "scene": app.Dac.RecallScene(c.Int("scene")); return null;
                 case "scene.save": app.Dac.SaveScene(c.Int("scene")); return null;
                 case "dac.reset": app.Dac.FactoryReset(c.Flag("ownEq")); return null;
 
                 // EQs
                 case "eq.pick": app.PickEq(name); return null;
-                case "eq.default": app.SetDefaultEq(name); return null;
                 case "eq.on": app.SetEqOn(c.Flag("value")); return null;
                 case "eq.load": return app.LoadEq(name)?.ToJson();
                 case "eq.save": return SaveEq(c);
@@ -190,18 +209,20 @@ namespace DacEqSwitcher
                 case "option": SetOption(c.Str("key"), c.Flag("value")); return null;
                 case "tray": app.SetTrayMenu(c.Items("items").OfType<Obj>().Select(MenuEntry.FromJson).Where(e => e != null).ToList()); return null;
                 case "notice": app.NotifyAbout(c.Str("key"), c.Flag("value")); return null;
+                case "backup.save": return SaveBackup();
+                case "backup.choose": return ChooseBackup();
+                case "backup.restore": app.Restore(chosen); return null;
+                case "app.reset": app.Reset(c.Flag("all")); return null;
                 case "apo.fix": return await app.FixApo();
                 case "apo.selector": app.Apo.OpenDeviceSelector(); return null;
-                case "update.check": return await app.Updater.Check() ?? (app.Updater.Available == null ? "You have the latest version" : Shown());
+                case "update.check": return await app.LookForUpdates();
+                case "firmware.page": Links.Open(FirmwareUpdate.Page); return null;
+                case "about.project": Links.Open(Links.Project); return null;
+                case "about.log": return Log.Open() ? null : "The log is empty";
+                case "licenses": using (var text = new StreamReader(Resources.Open("NOTICE"))) return text.ReadToEnd();
                 case "update.install": return await app.InstallUpdate(true);
                 default: throw new InvalidOperationException("Unknown command");
             }
-        }
-
-        string Shown()
-        {
-            OnChanged();
-            return null;
         }
 
         /// Sends the state even if it is the same, for a page that shows something else.
@@ -254,6 +275,27 @@ namespace DacEqSwitcher
             if (file == null) return null;
             app.Eqs.Export(name, file);
             return Path.GetFileName(file);
+        }
+
+        /// Where it was saved, or null.
+        object SaveBackup()
+        {
+            string file = host.SaveFile(Program.Name + " backup " + DateTime.Now.ToString("yyyy-MM-dd") + ".zip", Backups);
+            if (file == null) return null;
+            app.SaveBackup(file);
+            return Path.GetFileName(file);
+        }
+
+        string chosen;   // the backup the user is asked about
+
+        /// The day it was made, or null if none was chosen.
+        object ChooseBackup()
+        {
+            string file = host.OpenFiles(Backups, false).FirstOrDefault();
+            if (file == null) return null;
+            string day = Backup.Read(file).Str("date");
+            chosen = file;
+            return day;
         }
 
         void SetOption(string key, bool on)

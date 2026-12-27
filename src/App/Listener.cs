@@ -8,7 +8,7 @@ namespace DacEqSwitcher
     /// Equalizer APO itself, a player that takes the DAC for itself (exclusive mode, ASIO) isn't heard.
     class Listener : IDisposable
     {
-        protected const int EveryMs = 33;
+        protected const int EveryMs = 16;
         const int LookMs = 300;        // while nothing plays
         const int SilentMs = 5000;     // then it lets go of the DAC: hearing it keeps the PC and the DAC from sleeping
         const int RetryMs = 1000;
@@ -22,7 +22,7 @@ namespace DacEqSwitcher
         bool heardAny;
         Thread thread;
 
-        /// Raised on the main thread, about 30 times a second while there is sound.
+        /// Raised on the main thread, about 60 times a second while there is sound.
         public event Action<int[]> Heard;
 
         /// The DAC to listen to, or null to stop.
@@ -167,7 +167,7 @@ namespace DacEqSwitcher
         }
 
         [ComImport, Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IAudioClient
+        internal interface IAudioClient
         {
             [PreserveSig] int Initialize(int share, int flags, long buffer, long period, IntPtr format, IntPtr session);
             [PreserveSig] int GetBufferSize(out int frames);

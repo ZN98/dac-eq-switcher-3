@@ -12,7 +12,7 @@ namespace DacEqSwitcher
     sealed class Tray : ApplicationContext
     {
         const int MaxTip = 63, NoticeMs = 8000, FirstTrimMs = 10000;
-        static readonly Color orange = Color.FromArgb(255, 90, 42), grey = Color.FromArgb(120, 124, 130);
+        static readonly Color orange = Color.FromArgb(204, 76, 40), grey = Color.FromArgb(120, 124, 130);
 
         readonly App app;
         readonly NotifyIcon icon;
@@ -59,7 +59,7 @@ namespace DacEqSwitcher
             Add("Open", ShowWindow);
             menu.MenuItems[0].DefaultItem = true;
             Add(Plain(Status), null, false, false);
-            if (app.Updater.Available != null) Add("Install version " + Updater.Name(app.Updater.Available), Update);
+            if (app.Updater.Available != null) Add("Update to version " + Updater.Name(app.Updater.Available), Update);
             Add("-", null);
             var quick = QuickMenu.Now(app);
             foreach (var item in quick)
@@ -75,7 +75,7 @@ namespace DacEqSwitcher
                 menu.MenuItems.Add(line);
             }
             if (quick.Count > 0) Add("-", null);
-            Add("Pause rules, hotkeys and DAC control", () => app.Paused = !app.Paused, app.Paused);
+            Add("Pause " + Program.Name, () => app.Paused = !app.Paused, app.Paused);
             Add("Exit", ExitThread);
         }
 
@@ -84,7 +84,7 @@ namespace DacEqSwitcher
         /// Windows underlines the letter after a single &.
         static string Plain(string text) => text.Replace("&", "&&");
 
-        string Status => (app.Dac.Paused ? "Paused" : app.Dac.Connected ? app.ModelName : app.Dac.Problem ?? "DAC not connected") + ": " + (!app.EqOn ? "EQ off" : app.UsesPeq ? "Local PEQ, EQ" + app.Settings.LastPeq : app.Eq);
+        string Status => (app.Dac.Paused ? "Paused" : app.Dac.Connected ? app.ModelName : "DAC not connected") + ": " + (!app.EqOn ? QuickMenu.EqSwitch(app) + " off" : app.UsesPeq ? "Local PEQ profile EQ" + app.Settings.LastPeq : "EAPO profile " + Settings.EqName(app.Eq));
 
         void ToggleEq()
         {

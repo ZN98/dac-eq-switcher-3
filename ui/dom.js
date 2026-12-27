@@ -16,6 +16,12 @@ export function fill(element, html) {
   return true;
 }
 
+/** Gives something that is greyed out a tooltip with the reason, or takes it away. */
+export function explain(element, why) {
+  if (why) element.dataset.why = why;
+  else delete element.dataset.why;
+}
+
 /** Marks a button as pressed or not. */
 export function press(button, on) {
   button.classList.toggle('on', on);
@@ -27,6 +33,14 @@ export function note(text) {
   $('#note').textContent = text;
   clearTimeout(noteTimer);
   noteTimer = setTimeout(() => ($('#note').textContent = ''), 2600 + 40 * text.length);
+}
+
+/** Opens a window to edit something in. Enter saves it, if it can be saved already. */
+export function openEditor(dialog) {
+  dialog.tabIndex = -1;
+  dialog.showModal();
+  const save = $('.main', dialog);
+  (save.disabled ? dialog : save).focus();
 }
 
 const EDGE = 10; // what is left free at the edge of the window
@@ -93,11 +107,11 @@ const entry = (item, current) => {
       : current
         ? `role="menuitemradio" aria-checked="${item === current}"`
         : 'role="menuitem"';
-  return `<button ${role} data-key="${item.key ?? ''}"${item.disabled ? ' disabled' : ''}>${item.picture ?? ''}${esc(item.label)}</button>`;
+  return `<button ${role} data-key="${item.key ?? ''}"${item.disabled ? ' disabled' : ''}${item.why ? ` data-why="${esc(item.why)}"` : ''}>${item.picture ?? ''}<span>${esc(item.label)}</span></button>${item.more ? `<button class="ic more" role="menuitem" aria-label="More for ${esc(item.label)}">${icon('more')}</button>` : ''}`;
 };
 
 /**
- * A menu at a button or pointer. list: items { label, act, key?, picture?, disabled? }, or columns of { heading, items }.
+ * A menu at a button or pointer. list: items { label, act, key?, picture?, disabled?, more? (what its ⋯ does) }, or columns of { heading, items }.
  * current: the one that is chosen, for a menu that is a choice. Items with checked are ticks: the menu stays open
  * unless closes is set, and act returns whether it is ticked now. advanced: more columns, which open below when they are asked for.
  */
@@ -108,7 +122,7 @@ export function menu(opener, list, current, advanced = []) {
   const columns = Array.isArray(list[0]) ? list : [[{ items: list }]];
   const groupHtml = ({ heading, items }) =>
     (heading ? `<div role="group" aria-label="${heading}"><h3>${heading}</h3>` : '<div>') +
-    items.map((item) => entry(item, current)).join('') +
+    items.map((item) => (item.more ? `<div class="row-more">${entry(item, current)}</div>` : entry(item, current))).join('') +
     '</div>';
   const columnsHtml = (all) => `<div class="columns">${all.map((column) => `<div>${column.map(groupHtml).join('')}</div>`).join('')}</div>`;
   element.innerHTML =
@@ -120,7 +134,18 @@ export function menu(opener, list, current, advanced = []) {
   const close = closeOutside(element, opener, () => document.body.append(element)); // out of the window again
 
   const items = [...columns, ...advanced].flatMap((column) => column.flatMap((group) => group.items)).filter((item) => !item.disabled);
-  const buttons = $$('button:enabled', element);
+  const buttons = $$('button:enabled:not(.more)', element);
+  const more = items.filter((item) => item.more);
+  $$('button.more', element).forEach((button, i) => {
+    const open = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+      more[i].more();
+    };
+    button.onclick = open;
+    button.parentNode.oncontextmenu = open;
+  });
   buttons.forEach(
     (button, i) =>
       (button.onclick = (e) => {
@@ -161,6 +186,13 @@ export function menu(opener, list, current, advanced = []) {
 /** For a page with nothing on it yet. The button does the same as New at the top. */
 export const emptyHtml = (title, text, button) =>
   `<div class="empty"><h2>${title}</h2><p>${text}</p><button class="btn main" data-new>${button}</button></div>`;
+
+/** In an editor: what still has to be done before it can be saved, if anything. wrong: something isn't right, instead of missing. */
+export function tellMissing(dialog, what, wrong = false) {
+  $('.problem', dialog).textContent = what || '';
+  $('.problem', dialog).classList.toggle('todo', !wrong);
+  $('.main', dialog).disabled = !!what;
+}
 
 /** On the bottom line of an editor. */
 export const deleteButton = `<button class="quiet" data-delete>${icon('bin')}Delete</button>`;
@@ -235,15 +267,31 @@ export function tell(title, ...lines) {
   return ask(html, null, (dialog) => $('.main', dialog).focus());
 }
 
+/** Explains something. heading: over the parts it consists of, each a name and what belongs to it; rest: the text below them. */
+export function about(title, intro, heading, parts, rest) {
+  const list = parts.map(([name, text]) => `<div><dt>${esc(name)}</dt><dd>${esc(text)}</dd></div>`).join('');
+  const html =
+    `<form method="dialog" class="about"><h2>${esc(title)}</h2><p>${esc(intro)}</p><h3>${esc(heading)}</h3><dl>${list}</dl>` +
+    rest.map((text) => `<p>${esc(text)}</p>`).join('') +
+    '<div class="row end"><button class="btn main" data-cancel>Close</button></div></form>';
+  return ask(html, null, (dialog) => $('.main', dialog).focus());
+}
+
+/** Shows a long text to read. */
+export function read(title, text) {
+  const html = `<form method="dialog" class="read"><h2>${esc(title)}</h2><pre tabindex="0">${esc(text)}</pre><div class="row end"><button class="btn main" data-cancel>Close</button></div></form>`;
+  return ask(html, null, (dialog) => $('pre', dialog).focus());
+}
+
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 /**
  * Asks for a name. taken: names that can't be used; own: the name it has now, when renaming.
  * file: the name also becomes a file's. Undefined if cancelled.
  */
-export function askName({ title, value, ok, taken, own = '', max = 60, file = false }) {
+export function askName({ title, text = '', value, ok, taken, own = '', max = 60, file = false }) {
   const html =
-    `<form method="dialog"><h2>${esc(title)}</h2>` +
+    `<form method="dialog"><h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}` +
     `<input type="text" maxlength="${max}" aria-label="Name" aria-describedby="problem" autocomplete="off" spellcheck="false">` +
     `<p id="problem" role="status"></p>${buttonsRow(ok)}</form>`;
   const name = (dialog) => $('input', dialog).value.trim();
@@ -252,8 +300,8 @@ export function askName({ title, value, ok, taken, own = '', max = 60, file = fa
     const check = () => {
       const now = name(dialog);
       let problem = '';
-      if (file && /[\\/:*?"<>|]/.test(now)) problem = 'No \\ / : * ? " < > |';
-      else if (now && !same(now, own) && taken.some((other) => same(other, now))) problem = 'Already used';
+      if (file && /[\\/:*?"<>|]/.test(now)) problem = 'Not allowed: \\ / : * ? " < > |';
+      else if (now && !same(now, own) && taken.some((other) => same(other, now))) problem = 'Name already used';
       $('#problem', dialog).textContent = problem;
       $('.main', dialog).disabled = !now || !!problem;
     };

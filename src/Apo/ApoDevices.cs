@@ -164,8 +164,8 @@ namespace DacEqSwitcher
                     if (fx == null || child == null) { why = "the earlier device has no Equalizer APO settings to copy"; return null; }
                     var found = new bool[5];
                     for (int i = 0; i < 5; i++) found[i] = IsApo(fx.GetValue(AllFx[i]));
-                    if (!found.Any(f => f)) { why = "Equalizer APO isn't on the earlier device either"; return null; }
-                    if ((child.GetValue("Version") as string) != "2") { why = "the earlier device uses an Equalizer APO installation format this app doesn't know"; return null; }
+                    if (!found.Any(f => f)) { why = "Equalizer APO is not on the earlier device either"; return null; }
+                    if ((child.GetValue("Version") as string) != "2") { why = "the earlier device uses an Equalizer APO installation format this app does not know"; return null; }
                     string pre = child.GetValue("PreMixChild") as string ?? "", post = child.GetValue("PostMixChild") as string ?? "";
                     var st = new InstallState
                     {
@@ -226,14 +226,14 @@ namespace DacEqSwitcher
         public static int Install(string newGuid, InstallState st, string backupDir, out string message)
         {
             message = null;
-            if (!ApoRegistered()) { message = "Equalizer APO itself isn't installed properly (reinstall it from its website)"; return NotInstalled; }
+            if (!ApoRegistered()) { message = "Equalizer APO itself is not installed properly (reinstall it from its website)"; return NotInstalled; }
             try
             {
                 using (var root = Root())
                 {
                     string keyPath = RenderPath + "\\" + newGuid;
                     using (var ep = root.OpenSubKey(keyPath))
-                        if (ep == null) { message = "the new playback device wasn't found"; return NotFound; }
+                        if (ep == null) { message = "the new playback device was not found"; return NotFound; }
                     bool created = false;
                     RegistryKey fxNew;
                     using (var probe = root.OpenSubKey(keyPath + "\\FxProperties")) created = probe == null;
@@ -320,7 +320,7 @@ namespace DacEqSwitcher
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
             {
-                message = "Windows didn't allow the change (" + ex.Message + ")";
+                message = "Windows did not allow the change (" + ex.Message + ")";
                 return AccessDenied;
             }
             catch (Exception ex)
@@ -418,7 +418,7 @@ namespace DacEqSwitcher
             }
             catch (Exception ex)
             {
-                message = "Equalizer APO is installed, but Windows Audio couldn't be restarted (" + ex.Message + "). Restart Windows to finish.";
+                message = "Equalizer APO is installed, but Windows Audio could not be restarted (" + ex.Message + "). Restart Windows to finish.";
                 return false;
             }
         }

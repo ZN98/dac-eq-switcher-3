@@ -15,7 +15,7 @@ namespace DacEqSwitcher
     ///   peq        the Local PEQ, the DAC's own EQ: 0 off, 1-3 the one in use;  peqRoute  what it is for: 0 analog, 1 optical, 2 both
     ///   bright 0-2;  show  0 volume, 1 sample rate;  off  screen off after 5 s, 10 s, 30 s, 60 s, never
     ///   standby    after 1, 5, 10 minutes, never
-    ///   arrow      remote arrows: 0 input, 1 track;  rmute  0 mute, 1 play/pause on USB
+    ///   arrow      remote arrows: 0 input, 1 track;  rmute  0 mute, 1 play/pause on USB and mute on optical
     ///   k1, k2     what a single and double press do (see KnobActions)
     ///   cycOutput, cycFixed, cycRoute, cycFilter, cycEq, cycScene   what the knob and remote step through, one bit each
     ///   micMute    0, 1;  micVol  its volume, percent;  micReady  1 = the microphone can be used. Only from firmware 16.19 on; before, both were up to Windows
@@ -54,7 +54,7 @@ namespace DacEqSwitcher
         static readonly Dictionary<int, string> plain = new Dictionary<int, string>
         {
             { Filter, "filter" }, { Gain, "gain" }, { Bright, "bright" }, { Input, "input" }, { OptMode, "optMode" }, { ScreenOff, "off" },
-            { Show, "show" }, { RemoteArrow, "arrow" }, { RemoteMute, "rmute" }, { SceneCall, "scene" }, { SampleRate, "rate" }, { Firmware, "firmware" },
+            { Show, "show" }, { RemoteArrow, "arrow" }, { SceneCall, "scene" }, { SampleRate, "rate" }, { Firmware, "firmware" },
         };
 
         public override string Name => "DX1 II";
@@ -66,8 +66,8 @@ namespace DacEqSwitcher
         /// An output is a sum of bits, so that several can be on.
         static readonly Dictionary<double, string> outputs = new Dictionary<double, string>
         {
-            { LineOut, "Line out" }, { Headphones, "Headphones" }, { Optical, "Optical" }, { LineOut + Headphones, "Line out + Headphones" },
-            { LineOut + Optical, "Line out + Optical" }, { Headphones + Optical, "Headphones + Optical" }, { LineOut + Headphones + Optical, "Line out + Headphones + Optical" },
+            { LineOut, "Line out" }, { Headphones, "Headphones" }, { Optical, "Optical" }, { LineOut + Headphones, "Line out + headphones" },
+            { LineOut + Optical, "Line out + optical" }, { Headphones + Optical, "Headphones + optical" }, { LineOut + Headphones + Optical, "Line out + headphones + optical" },
         };
 
         public override IEnumerable<KeyValuePair<double, string>> Choices(string key)
@@ -152,6 +152,7 @@ namespace DacEqSwitcher
                 case Power: return s.Set("busy", v == On || v == Asleep || v == ScreenIsOff ? 0 : 1) | s.Set("power", v == Asleep ? 0 : 1);
                 case Balance: return ReadBalance(s, "bal", v);
                 case OpticalBalance: return ReadBalance(s, "optBal", v);
+                case RemoteMute: return s.Set("rmute", v == 0 ? 0 : 1);   // 1 is play/pause on both inputs, which TOPPING's own app turns into 2
                 case RemoteLock: return s.Set("remote", v == 0 ? 1 : 0);
                 case EqOn: s["peqOn"] = ((v & 4) != 0 ? (v & 2) != 0 : (v & 1) != 0) ? 1 : 0; return ReadPeq(s);
                 case EqInUse: if (v >= 0 && v < Peqs) s["peqAt"] = v; return ReadPeq(s);
@@ -263,6 +264,7 @@ namespace DacEqSwitcher
                     yield return Frame.Read(EqOn);
                     if (v != 0) yield return Frame.Read(EqInUse);
                     break;
+                case "rmute": yield return Frame.Write(RemoteMute, 2 * v); break;
                 case "standby": yield return Frame.Write(Standby, standbyCodes[v]); break;
                 case "k1": yield return Frame.Write(KnobSingle, KnobActions[v] << 16); break;
                 case "k2": yield return Frame.Write(KnobDouble, KnobActions[v] << 16); break;

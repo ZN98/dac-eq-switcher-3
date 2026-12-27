@@ -1,18 +1,20 @@
 /* Settings of the app itself. */
 
-import { row, segments, show, toggle, watch } from './controls.js';
-import { $, choose, fill, icon, note } from './dom.js';
+import { infoHtml, row, segments, show, toggle, watch } from './controls.js';
+import { $, choose, confirm, fill, icon, note, read } from './dom.js';
 import { call, send } from './host.js';
+import { APP_EXPLAINED } from './info.js';
+import { peqLimit } from './rate.js';
 import { S, eqWorks } from './state.js';
-import { setUpTray, trayHtml } from './tray.js';
+import { editTray, setUpTray } from './tray.js';
 
 /* What is wrong with Equalizer APO: beside the pages, in Settings, and the button that solves it. */
 const APO = {
   NotInstalled: ['Not installed', 'Not installed', 'Download'],
-  NeedsSetup: ['Needs setup', 'Needs a one-time setup', 'Set up'],
-  NotOnDac: ['Not on the DAC', 'Not on the DAC', 'Fix'],
-  OtherEq: ['Another EQ is on', 'Also applying another EQ', 'Turn it off'],
-  Failed: ['Not working', "Couldn't be updated", 'Try again'],
+  NeedsSetup: ['Setup required', 'Setup required', 'Set up'],
+  NotOnDac: ['Not installed', 'Not installed on the DAC', 'Install'],
+  OtherEq: ['Another EAPO EQ is on', 'Another EAPO EQ is on', 'Disable'],
+  Failed: ['Not working', 'Could not change the EAPO profile', 'Try again'],
 };
 
 const page = $('#p-set');
@@ -23,8 +25,9 @@ const opens = (act, label, off) =>
 const card = (title, rows) => `<section><h2>${title}</h2>${rows}</section>`;
 
 export function setUp() {
-  setUpTray(page);
-  watch(page, (key, value) => {
+  setUpTray();
+  watch(page, async (key, value) => {
+    if (key === 'localPeq' && !(await mayApplyWith(value))) return;
     const [, kind] = key.split('notice.');
     send(kind ? 'notice' : 'option', { key: kind ?? key, value: !!value });
   });
@@ -33,6 +36,12 @@ export function setUp() {
     if (!pressed) return;
     const { act } = pressed.dataset;
     if (act === 'dac.reset') return resetDac();
+    if (act === 'app.reset') return resetApp();
+    if (act === 'apo.fix' && S.apo === 'OtherEq' && !(await mayTurnOff())) return;
+    if (act === 'backup.save') return backUp();
+    if (act === 'backup.restore') return restore();
+    if (act === 'tray') return editTray();
+    if (act === 'licenses') return read('Licenses', await call(act));
     pressed.disabled = true;
     try {
       const message = await call(act);
@@ -43,12 +52,50 @@ export function setUp() {
   });
 }
 
+/** Only one of the two is ever on. */
+function mayApplyWith(local) {
+  if (!!local === S.localPeq) return false;
+  return local
+    ? confirm('Switch to Local PEQ?', 'Equalizer APO will be disabled.' + peqLimit(), 'Switch')
+    : confirm('Switch to Equalizer APO?', 'Local PEQ will be disabled.', 'Switch');
+}
+
+const mayTurnOff = () =>
+  confirm(
+    'Disable the other EAPO EQ?',
+    'Equalizer APO has another EAPO EQ that is not from DAC Control, and both play together. It will only be disabled, not deleted.',
+    'Disable',
+  );
+
 async function resetDac() {
-  const text = 'Its settings and scenes go back to how it came. Include the PEQs stored in the DAC?';
-  const choice = await choose('Factory reset the DAC?', text, 'Include PEQs', 'Settings only');
+  const text = 'Its settings and local scenes will be reset to factory defaults.';
+  const choice = await choose('Reset DAC?', text, 'Reset settings', 'Reset settings and Local PEQ profiles');
   if (choice == null) return;
-  send('dac.reset', { ownEq: choice === 0 });
+  send('dac.reset', { ownEq: choice === 1 });
   note('Resetting the DAC');
+}
+
+async function backUp() {
+  const file = await call('backup.save');
+  if (file) note('Saved as ' + file);
+}
+
+async function restore() {
+  const day = await call('backup.choose');
+  if (!day) return;
+  const date = new Date(day).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const text = 'Your settings, rules, hotkeys and EAPO profiles will be replaced with the ones in the backup.';
+  if (!(await confirm(`Restore the backup of ${date}?`, text, 'Restore'))) return;
+  await call('backup.restore');
+  note('Backup restored');
+}
+
+async function resetApp() {
+  const text = 'Your EAPO profiles, rules and hotkeys are kept unless you delete everything.';
+  const choice = await choose('Reset DAC Control?', text, 'Reset settings', 'Delete everything');
+  if (choice == null) return;
+  await call('app.reset', { all: choice === 1 });
+  note(choice === 1 ? 'Everything deleted. The EAPO profiles are in the Recycle Bin' : 'Settings reset');
 }
 
 /** What the EQ is applied with, and whether it works, beside the pages. */
@@ -59,40 +106,64 @@ export function renderStatus() {
   const on = S.eqOn && eqWorks();
   status.className = 'stat' + (wrong ? ' bad' : on ? '' : ' off');
   $('#eqWith').textContent = S.localPeq ? 'Local PEQ' : 'Equalizer APO';
+  $('i', status).textContent = S.localPeq ? 'PEQ' : 'EAPO';
   $('.v', status).textContent = wrong ? wrong[0] : on ? 'On' : 'Off';
 }
 
 export function render() {
-  if (page.querySelector('.drag')) return;
   const local = S.localPeq;
   const wrong = !local && APO[S.apo];
-  const apo = `<div class="opt${local ? ' dim' : ''}${wrong ? ' bad' : ''}"><span>Equalizer APO</span><span class="push${local ? '' : ' ok'}">${local ? 'Off' : wrong ? wrong[1] : 'On'}</span>${wrong ? button('apo.fix', wrong[2]) : ''}</div>`;
-  const firmware = `<span>${S.dac.firmware ?? 'Unknown'}</span>`;
-  fill(
+  const apo = `<div class="opt${local ? ' dim' : ''}${wrong ? ' bad' : ''}"><span>Equalizer APO</span><span class="push${local ? '' : ' ok'}">${local ? 'Off' : wrong ? wrong[1] : 'Configured'}</span>${wrong ? button('apo.fix', wrong[2]) : ''}</div>`;
+  const { firmware, newFirmware } = S.dac;
+  const update = newFirmware
+    ? row('Firmware update', `<span class="push">${newFirmware} is available</span>${button('firmware.page', 'Update')}`)
+    : '';
+  const anew = fill(
     page,
-    `<header><span class="version">DAC Control <b>${S.version}</b></span>` +
+    `<header><div><span class="version">DAC Control <b>${S.version}</b></span>` +
       (S.update
-        ? `<span class="push">${S.update} is available</span><button class="btn main" data-act="update.install">Install</button>`
-        : '<button class="btn push" data-act="update.check">Check for updates</button>') +
-      '</header><div class="col">' +
-      card('General', toggle('start', 'Start with Windows') + toggle('updates', 'Check for updates automatically')) +
+        ? `<span>${S.update} is available</span><button class="btn main" data-act="update.install">Update</button>`
+        : '<button class="btn" data-act="update.check">Check for updates</button>') +
+      '</div></header><div class="col">' +
+      card(
+        'General',
+        toggle('start', 'Start with Windows') + toggle('updates', 'Check for updates automatically') + opens('tray', 'Tray icon menu'),
+      ) +
       card(
         'EQ',
-        (S.hasPeq ? segments('localPeq', 'Apply EQ with', ['Equalizer APO', 'Local PEQ']) : '') +
+        (S.hasPeq
+          ? segments('localPeq', 'EQ mode', [
+              [1, 'Local PEQ'],
+              [0, 'Equalizer APO'],
+            ])
+          : '') +
           apo +
-          opens('apo.selector', 'Device Selector', local) +
-          toggle('repair', 'Restore if Windows removes it'),
+          opens('apo.selector', 'Equalizer APO Device Selector', local) +
+          toggle('repair', 'Automatically restore Equalizer APO on the DAC'),
       ) +
-      card(S.dac.name ?? 'DAC', row('Firmware', firmware) + opens('dac.reset', 'Factory reset', !S.dac.on)) +
+      card(
+        S.dac.name ?? 'DAC',
+        row('Firmware', `<span>${firmware ?? 'Unknown'}</span>`) + update + opens('dac.reset', 'Reset DAC', !S.dac.on),
+      ) +
       '</div><div class="col">' +
       card(
-        'Notifications',
-        toggle('notify', 'Allow notifications') + S.notices.map(({ key, name }) => toggle('notice.' + key, name)).join(''),
+        'Backup and reset',
+        opens('backup.save', 'Back up DAC Control') + opens('backup.restore', 'Restore backup') + opens('app.reset', 'Reset DAC Control'),
       ) +
-      trayHtml() +
+      card('About', opens('about.project', 'Project page on GitHub') + opens('about.log', 'Open log') + opens('licenses', 'Licenses')) +
+      // last, so that nothing moves when there are more of them
+      card(
+        'Notifications',
+        toggle('notify', 'Allow notifications') +
+          (S.set.notify ? S.notices.map(({ key, name }) => toggle('notice.' + key, name)).join('') : ''),
+      ) +
       '</div>',
   );
+  if (anew)
+    for (const key of APP_EXPLAINED) {
+      const row = $(`button[data-act="${key}"]`, page) ?? $(`[data-key="${key}"]`, page)?.closest('.opt');
+      row?.firstElementChild.insertAdjacentHTML('beforeend', infoHtml(key, row.matches('button')));
+    }
   const notices = Object.fromEntries(S.notices.map(({ key, on }) => ['notice.' + key, on]));
-  const idle = [...(S.set.notify ? [] : Object.keys(notices)), ...(local ? ['repair', 'notice.apo'] : [])];
-  show(page, { ...S.set, ...notices, localPeq: +local }, idle);
+  show(page, { ...S.set, ...notices, localPeq: +local }, local ? ['repair', 'notice.apo'] : []);
 }

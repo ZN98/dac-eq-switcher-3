@@ -1,12 +1,12 @@
 /* EAPO profiles: the picker and the editor. Every change is stored and heard right away. */
 
 import { $, $$, askName, confirm, emptyHtml, esc, fill, icon, iconButton, menu, note, pointer, tell, unused } from './dom.js';
+import { STEPS, clamp, connectFields, fieldHtml, readNumber, signed, stepper, wheelUp } from './fields.js';
 import { TYPES, filterInGap, flatFilters, hasGain, retype, shape, typeName } from './filters.js';
-import { call } from './host.js';
-import { NO_EQ, S, kiloHertz } from './state.js';
+import { call, saver, send } from './host.js';
+import { NO_EQ, S, eqWorks, kiloHertz } from './state.js';
 
-const CHANNELS = { all: 'All', L: 'Left', R: 'Right' };
-const SAVE_PAUSE_MS = 40;
+const CHANNELS = { all: ['L+R', 'All'], L: ['L', 'Left'], R: ['R', 'Right'] }; // on the button, and in words
 const LIMITS = { fc: [1, 100000], g: [-30, 30], q: [0.01, 100] };
 const PREAMP_LIMITS = [-60, 30];
 
@@ -46,34 +46,18 @@ async function load(name, channel = 'all') {
   renderEditor();
 }
 
-let pending = null;
-let storing = null;
-
-/** Stores the EQ. While that goes on, further changes wait and are stored together. */
-function store() {
-  pending = E;
-  storing ??= storeAll();
-}
-const stored = () => storing;
-
-async function storeAll() {
-  try {
-    while (pending) {
-      const now = pending;
-      pending = null;
-      const at = now.solo && now.eq.tabs.findIndex((t) => t.f.includes(now.solo));
-      const solo = now.solo && { tab: at, filter: now.eq.tabs[at].f.indexOf(now.solo) };
-      const preamp = await call('eq.save', { name: now.name, eq: now.eq, solo });
-      if (now.eq.auto && preamp != null) {
-        now.eq.pre = preamp;
-        if (now === E) showPreamps();
-      }
-      await new Promise((done) => setTimeout(done, SAVE_PAUSE_MS));
-    }
-  } finally {
-    storing = null;
-  }
-}
+/** Stores the EQ. */
+const { store: put, stored } = saver(async (now) => {
+  const at = now.solo && now.eq.tabs.findIndex((t) => t.f.includes(now.solo));
+  const solo = now.solo && { tab: at, filter: now.eq.tabs[at].f.indexOf(now.solo) };
+  const preamp = await call('eq.save', { name: now.name, eq: now.eq, solo });
+  if (!now.eq.auto || preamp == null) return;
+  now.eq.pre = preamp;
+  if (now === E) showPreamps();
+});
+const store = () => {
+  put(E);
+};
 
 /* ---- the list ---- */
 const list = $('#eqs');
@@ -88,7 +72,7 @@ function renderList() {
 const askEqName = (title, value, ok, own) => askName({ title, value, ok, own, taken: [NO_EQ, ...S.eqs], file: true });
 
 async function create() {
-  const name = await askEqName('New profile', unused('New profile', S.eqs), 'Create');
+  const name = await askEqName('New EAPO profile', unused('New profile', S.eqs), 'Create');
   if (!name) return;
   await call('eq.new', { name });
   await load(name);
@@ -96,7 +80,7 @@ async function create() {
 
 async function rename() {
   const from = E.name;
-  const name = await askEqName('Rename profile', from, 'Rename', from);
+  const name = await askEqName('Rename EAPO profile', from, 'Rename', from);
   if (!name || name === from) return;
   await stored();
   E.name = name;
@@ -105,7 +89,7 @@ async function rename() {
 
 async function duplicate() {
   const from = E.name;
-  const name = await askEqName('Duplicate profile', unused(from, S.eqs), 'Duplicate');
+  const name = await askEqName('Duplicate EAPO profile', unused(from, S.eqs), 'Duplicate');
   if (!name) return;
   await stored();
   await call('eq.copy', { from, name });
@@ -119,11 +103,11 @@ function usedBy(name) {
   const keys = [...S.hotkeys, ...S.tray].some((item) => uses(item.do));
   return [
     rules.length > 1
-      ? `The rules ${rules.join(', ')} use it and will be switched off.`
+      ? `The rules ${rules.join(', ')} use it and will be disabled.`
       : rules.length
-        ? `The rule ${rules[0]} uses it and will be switched off.`
+        ? `The rule ${rules[0]} uses it and will be disabled.`
         : '',
-    keys ? 'Hotkeys and menu items that set it will set No EQ.' : '',
+    keys ? 'Hotkeys and menu items that set it will be set to None.' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -131,7 +115,7 @@ function usedBy(name) {
 
 async function remove() {
   const { name } = E;
-  if (!(await confirm(`Delete ${name}?`, usedBy(name), 'Delete'))) return;
+  if (!(await confirm(`Delete the EAPO profile ${name}?`, usedBy(name), 'Delete'))) return;
   const next = S.eqs[S.eqs.indexOf(name) + 1] ?? S.eqs[S.eqs.indexOf(name) - 1];
   await stored();
   await call('eq.delete', { name });
@@ -165,7 +149,7 @@ function tellRefused(files, others) {
     return tell(
       'Some files are invalid',
       ...files.map(({ file, needs, rate }) => `${file}${needs ? ` (${needs})` : ''}: ${kiloHertz(rate)}`),
-      `They aren't at ${kiloHertz(S.rate)} like the DAC. ${end}`,
+      `They are not at ${kiloHertz(S.rate)} like the DAC. ${end}`,
     );
   const [{ file, needs, rate }] = files;
   return tell(
@@ -178,7 +162,8 @@ function tellRefused(files, others) {
 function setUpList() {
   list.onchange = () => load(list.value);
   $('#newEq').onclick = create;
-  $('#noEq').innerHTML = emptyHtml('No EAPO profiles', 'Create one, then change it with sliders or import files into it.', 'New profile');
+  $('#eqSwitch').onchange = (e) => send('eq.on', { value: e.target.checked });
+  $('#noEq').innerHTML = emptyHtml('No EAPO profiles', 'Create one to add filters or import files.', 'New EAPO profile');
   $('#noEq [data-new]').onclick = create;
   $('#eqMenu').onclick = () =>
     menu($('#eqMenu'), [
@@ -231,10 +216,10 @@ async function checkFiles() {
 
 function renderEditor() {
   for (const part of ['#parts', '#editor', '#import']) $(part).hidden = !E;
-  $('#eqMenu').disabled = !E;
+  $('#eqMenu').disabled = $('#swapSwitch').disabled = !E;
+  $('#swapSwitch').checked = !!E?.eq.swap;
   if (!E) return;
   const { eq } = E;
-  $('#swap').setAttribute('aria-pressed', !!eq.swap);
   const locked = !!eq.locked;
   $('#editor').classList.toggle('locked', locked);
   for (const part of ['#channels', '#tabList', '#addTab', '#auto', '#preamp', '#side']) $(part).inert = locked;
@@ -244,12 +229,14 @@ function renderEditor() {
   showParts();
   checkFiles();
   if (locked) {
-    $('#locked b').textContent = `This EQ uses ${eq.locked}.`;
+    $('#locked b').textContent = `This EAPO profile uses ${eq.locked}`;
     $('#channels').innerHTML = Object.keys(CHANNELS).map(channelHtml('all')).join('');
     $('#tabList').innerHTML = '';
     $('#preamp').hidden = false;
     $('#side').hidden = true;
+    $('#auto').hidden = false;
     $('#preampValue').value = '–';
+    $('#preamp').classList.remove('locked');
   } else {
     renderTabs();
     renderFilters();
@@ -257,9 +244,8 @@ function renderEditor() {
   }
 }
 
-/** Channels are shown by the letters of the sides they play on. */
 const channelHtml = (open) => (ch) =>
-  `<button data-channel="${ch}" aria-pressed="${ch === open}"${ch === open ? ' class="current"' : ''}><span aria-hidden="true"><i>L</i><i>R</i></span>${CHANNELS[ch]}</button>`;
+  `<button data-channel="${ch}" aria-label="${CHANNELS[ch][1]}" aria-pressed="${ch === open}"><span>${CHANNELS[ch][0]}</span></button>`;
 
 function openTab(t) {
   E.tab = E.eq.tabs.indexOf(t);
@@ -271,10 +257,9 @@ function renderTabs() {
   E.last[open.ch] = open;
   $('#channels').innerHTML = Object.keys(CHANNELS).map(channelHtml(open.ch)).join('');
   const tabs = tabsOf(open.ch);
-  const canClose = tabs.length > 1 || open.name;
   $('#tabList').innerHTML = tabs
     .map((t, i) => {
-      const close = t === open && canClose ? iconButton('x', `Remove ${tabName(t)}`) : '';
+      const close = t === open ? iconButton('more', `More for ${tabName(t)}`) : '';
       return `<div class="tab${t === open ? ' current' : ''}${t.off ? ' off' : ''}"><button class="choice" data-tab="${i}" aria-pressed="${t === open}">${esc(tabName(t))}</button>${close}</div>`;
     })
     .join('');
@@ -291,12 +276,11 @@ function showPreamps() {
   $('#side').hidden = all;
   $('#sideValue').value = signed(eq.side[tab().ch]?.pre ?? 0);
   $('#preampValue').value = signed(eq.pre);
-  $('#preampValue').readOnly = eq.auto;
+  $('#preampValue').disabled = eq.auto;
+  $('#preamp').classList.toggle('locked', eq.auto);
   $('#auto').setAttribute('aria-pressed', eq.auto);
-  $('#auto').disabled = !all;
+  $('#auto').hidden = !all;
 }
-
-const clamp = (value, [least, most]) => Math.max(least, Math.min(most, value));
 
 function setPreamp(owner, db) {
   if (!isNaN(db) && !(owner === E.eq && owner.auto)) {
@@ -336,7 +320,7 @@ async function renameTab(t) {
 }
 
 async function removeTab(t) {
-  if (!isIdle(t) && !(await confirm(`Remove ${tabName(t)}?`, '', 'Remove'))) return;
+  if (!isIdle(t) && !(await confirm(`Delete the tab ${tabName(t)}?`, '', 'Delete'))) return;
   if (t.f.includes(E.solo)) E.solo = null;
   const tabs = tabsOf(t.ch);
   const next = tabs[tabs.indexOf(t) - 1] ?? tabs[1];
@@ -353,27 +337,11 @@ function switchTab(t) {
   store();
 }
 
-/** Arrow keys and the wheel change a number; with Shift in small steps. */
-function stepper(input, step) {
-  input.addEventListener('keydown', (e) => {
-    const move = { ArrowUp: 1, ArrowDown: -1 }[e.key];
-    if (move) {
-      e.preventDefault();
-      step(move, e.shiftKey);
-    } else if (e.key === 'Enter') input.blur();
-  });
-  input.addEventListener('focus', () => input.select());
-  input.addEventListener('wheel', (e) => (e.preventDefault(), step(wheelUp(e), e.shiftKey)), { passive: false });
-}
-
-const wheelUp = (e) => ((e.deltaY || e.deltaX) < 0 ? 1 : -1); // Shift turns the wheel sideways
-
 function setUpEditor() {
   $('#import').onclick = importFiles;
   $('#addTab').onclick = addTab;
-  $('#swap').onclick = () => {
-    E.eq.swap = !E.eq.swap;
-    $('#swap').setAttribute('aria-pressed', E.eq.swap);
+  $('#swapSwitch').onchange = (e) => {
+    E.eq.swap = e.target.checked;
     store();
   };
   $('#auto').onclick = () => {
@@ -391,13 +359,19 @@ function setUpEditor() {
     if (ch) openTab(E.eq.tabs.includes(E.last[ch]) ? E.last[ch] : tabsOf(ch)[0]);
   };
 
+  const more = (opener, t) =>
+    menu(opener, [
+      { label: 'Rename', act: () => renameTab(t) },
+      { label: t.off ? 'Enable' : 'Disable', act: () => switchTab(t) },
+      ...(tabsOf(t.ch).length > 1 || t.name || !isIdle(t) ? [{ label: 'Delete', act: () => removeTab(t) }] : []),
+    ]);
   const tabs = $('#tabList');
   tabs.addEventListener('wheel', (e) => (e.preventDefault(), (tabs.scrollLeft += e.deltaY || e.deltaX)), { passive: false });
   const which = (e) => tabsOf(tab().ch)[e.target.closest('.tab')?.querySelector('[data-tab]').dataset.tab];
   tabs.onclick = (e) => {
     const t = which(e);
     if (!t) return;
-    if (e.target.closest('.ic')) removeTab(t);
+    if (e.target.closest('.ic')) more(e.target.closest('.ic'), t);
     else if (t !== tab()) openTab(t);
   };
   tabs.ondblclick = (e) => which(e) && !e.target.closest('.ic') && renameTab(which(e));
@@ -406,31 +380,20 @@ function setUpEditor() {
     const t = which(e);
     if (!t) return;
     openTab(t);
-    menu(pointer(e), [
-      { label: 'Rename', act: () => renameTab(t) },
-      { label: t.off ? 'Enable' : 'Disable', act: () => switchTab(t) },
-      ...(tabsOf(t.ch).length > 1 || t.name || !isIdle(t) ? [{ label: 'Remove', act: () => removeTab(t) }] : []),
-    ]);
+    more(pointer(e), t);
   };
 }
 
 /* ---- the filters ---- */
 const bands = $('#bands');
 
-const field = (f, i, key, unit, label) =>
-  `<label class="number${key === 'g' && !hasGain(f.t) ? ' none' : ''}"><input data-field="${key}" inputmode="decimal" aria-label="Filter ${i + 1} ${label}">${unit}</label>`;
-
 const filterHtml = (f, i) => `<div class="band">
   <span class="top">${i + 1}</span>${iconButton('x', `Remove filter ${i + 1}`)}
-  ${field(f, i, 'fc', 'Hz', 'frequency')}
+  ${fieldHtml(f, i, 'fc')}
   <input type="range" min="${LIMITS.g[0]}" max="${LIMITS.g[1]}" step="0.1" value="${f.g}"${hasGain(f.t) ? '' : ' disabled'} aria-label="Filter ${i + 1} gain"><i class="fader${hasGain(f.t) ? '' : ' none'}"></i>
-  ${field(f, i, 'g', 'dB', 'gain')}${field(f, i, 'q', 'Q', 'Q')}
+  ${fieldHtml(f, i, 'g')}${fieldHtml(f, i, 'q')}
   <button class="type" aria-haspopup="menu" aria-label="Filter ${i + 1} type: ${typeName(f.t)}">${shape(f.t)}${icon('down')}</button>
   <div class="ms"><button class="key" data-m aria-label="Mute filter ${i + 1}">M</button><button class="key" data-s aria-label="Solo filter ${i + 1}">S</button></div></div>`;
-
-/** With its sign, as −2.5. */
-const signed = (db) => (db > 0 ? '+' : '') + db.toFixed(1).replace('-', '−').replace('−0.0', '0.0');
-const FORMAT = { fc: (f) => +f.fc.toFixed(2), g: (f) => signed(f.g), q: (f) => +f.q.toFixed(3) };
 
 function renderFilters() {
   const scrolled = bands.scrollLeft;
@@ -440,41 +403,21 @@ function renderFilters() {
   showMarks();
 }
 
-/** "1.2k" and "1200,5" work as well. */
-function readNumber(text) {
-  const m = /^\s*([-−+]?)\s*([\d.,]+)\s*(k?)/i.exec(text);
-  return m ? parseFloat(m[2].replace(',', '.')) * (/[-−]/.test(m[1]) ? -1 : 1) * (m[3] ? 1000 : 1) : NaN;
-}
-
-const STEPS = {
-  fc: (f, move, fine) => +(f.fc * (fine ? 1.01 : 1.06) ** move).toFixed(f.fc >= 1000 ? 0 : 1),
-  g: (f, move, fine) => +(f.g + move * (fine ? 0.1 : 0.5)).toFixed(1),
-  q: (f, move, fine) => +(f.q * (fine ? 1.02 : 1.1) ** move).toFixed(3),
-};
-
 function connect(band, f) {
-  const fields = Object.fromEntries($$('[data-field]', band).map((input) => [input.dataset.field, input]));
   const range = $('[type=range]', band);
-  const showField = (key) => {
-    fields[key].value = FORMAT[key](f);
-    if (key === 'g') $('.fader', band).style.setProperty('--g', hasGain(f.t) ? f.g : 0);
-  };
-  const set = (key, value) => {
-    if (!isNaN(value) && value !== f[key]) {
-      f[key] = clamp(value, LIMITS[key]);
+  const { set, show } = connectFields(
+    band,
+    f,
+    LIMITS,
+    (key) => {
       if (key === 'g') range.value = f.g;
       store();
-    }
-    showField(key);
-  };
-  for (const [key, input] of Object.entries(fields)) {
-    showField(key);
-    input.onchange = () => set(key, readNumber(input.value));
-    stepper(input, (move, fine) => set(key, STEPS[key](f, move, fine)));
-  }
+    },
+    (key) => key === 'g' && $('.fader', band).style.setProperty('--g', hasGain(f.t) ? f.g : 0),
+  );
   range.oninput = () => {
     f.g = +range.value;
-    showField('g');
+    show('g');
     store();
   };
   range.ondblclick = () => set('g', 0);
@@ -569,12 +512,11 @@ export const soloed = () => E.solo;
 
 /* ---- the page ---- */
 export function setUp() {
-  $('#scale').innerHTML = [30, 20, 10, 0, -10, -20, -30]
-    .map((db) => {
-      const top = `style="top: ${(30 - db) * 5.8}px"`;
-      return `<i${db ? '' : ' class="zero"'} ${top}></i><span ${top}>${db > 0 ? '+' : ''}${String(db).replace('-', '−')}${db === 30 ? ' dB' : ''}</span>`;
-    })
-    .join('');
+  const lines = [30, 20, 10, 0, -10, -20, -30].map((db) => {
+    const top = `style="top: ${(30 - db) * 5.8}px"`;
+    return `<i${db ? '' : ' class="zero"'} ${top}></i><span ${top}>${db > 0 ? '+' : ''}${String(db).replace('-', '−')}${db === 30 ? 'dB' : ''}</span>`;
+  });
+  $('#scale').innerHTML = lines.join('');
   setUpList();
   setUpEditor();
   setUpFilters();
@@ -590,6 +532,8 @@ export function leave() {
 }
 
 export function render() {
+  $('#eqSwitch').checked = S.eqOn && eqWorks();
+  $('#eqSwitch').disabled = !eqWorks();
   if (loading) return;
   if (E ? !S.eqs.includes(E.name) : S.eqs.length) load(S.eqs[0]);
   else renderList();

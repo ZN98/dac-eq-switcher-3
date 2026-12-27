@@ -4,12 +4,12 @@ Controls a TOPPING DX1 II from Windows, and switches [Equalizer APO](https://sou
 
 ![Home](assets/home.png)
 
-- **The whole DAC.** Volume, output, input, gain, filter, scenes, screen, knob, remote and standby. Turning the knob or using the remote shows at once.
-- **EAPO profiles with sliders.** Separate settings for left and right, tabs to keep things apart, automatic preamp, mute and solo. Imports Equalizer APO, Peace and AutoEQ presets, graphic EQ curves and impulse responses, and sorts them into channels as Equalizer APO does.
-- **Rules.** "When the output is Headphones, use this EQ." Rules can wait for the output, input, gain, a program, a full-screen program, the time, the day, being away (nothing used or playing), a locked PC, or under Advanced any other setting. They can set the EQ, the microphone and every setting of the DAC except scenes and fixed 0 dB.
-- **Or the DAC's own PEQ.** Settings chooses whether the EQ is applied by Equalizer APO or by the PEQs stored in the DX1 II.
-- **Tray menu.** Right-click the icon by the clock to switch the EQ, scene, output and more. You make the menu yourself on Settings; an item can open a list or do several things at once.
-- **Hotkeys.** One key can do several things: toggle mute, turn the volume up, go to the next EQ, switch the output, or unmute the microphone only while it is held. They work everywhere in Windows.
+- **The whole DAC.** Volume, output, input, gain, filter, local scenes, screen, knob, remote and standby. Turning the knob or using the remote shows at once.
+- **EAPO profiles with sliders.** Separate settings for left and right, tabs to keep things apart, automatic preamp, mute and solo. Imports Equalizer APO, Peace and AutoEq presets, graphic EQ curves and impulse responses, and sorts them into channels as Equalizer APO does.
+- **Rules.** "When the output is Headphones, use this EAPO profile." Rules can wait for the output, input, gain, a program, a full-screen program, the time, the day, the PC not being used or playing, a locked PC, or under Advanced any other setting. They can set the EAPO profile or Local PEQ profile, the microphone and every setting of the DAC except local scenes and line out / optical fixed 0dB.
+- **Or Local PEQ.** EQ mode on App settings chooses between Equalizer APO and the Local PEQ profiles stored in the DAC.
+- **Tray icon menu.** Right-click the icon by the clock to change the EAPO profile, local scene, output and more. You make the menu yourself on App settings; an item can open a list or do several things at once.
+- **Hotkeys.** One key can do several things: toggle mute, turn the volume up, go to the next EAPO profile, switch the output, or unmute the microphone only while it is held. They work everywhere in Windows.
 - **Light.** It waits in the notification area and only does something when the DAC or Windows says that something changed. The window is taken out of memory when it is closed.
 
 The DX5 II is supported too, but hasn't been tried on a real one with this version.
@@ -22,7 +22,7 @@ The program isn't signed, so Windows may ask before it runs it the first time.
 
 EQs, rules and settings of [version 2](https://github.com/ZN98/dac-eq-switcher) are taken over on the first start. Version 2 stays as it is, but only one of them can run at a time.
 
-The program goes online only to look for updates on GitHub, once a day. That can be switched off in Settings.
+The program goes online only to look for updates, once a day: its own on GitHub, and new firmware for the DAC at TOPPING. That can be switched off in App settings. Firmware is installed from TOPPING's page.
 
 ## How it is made
 
@@ -40,7 +40,7 @@ To build it, use `dotnet build DacEqSwitcher.csproj -c Release` on Windows. Ever
 
 The repository, the file and the settings folder still have the name the app had before, DAC EQ Switcher.
 
-## Licence
+## License
 
 GPL-3.0-or-later. [NOTICE](NOTICE) lists the parts that come from others.
 

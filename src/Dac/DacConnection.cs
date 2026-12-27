@@ -32,7 +32,7 @@ namespace DacEqSwitcher
 
         /// All raised on the main thread.
         public event Action<DacModel> Connected;
-        public event Action<string> Disconnected;   // with the reason, or null if there simply is no DAC
+        public event Action Disconnected;
         public event Action<List<Frame>> Received;
         public event Action<Levels> LevelsRead;
 
@@ -73,7 +73,6 @@ namespace DacEqSwitcher
         {
             while (!stopping)
             {
-                string reason = null;
                 bool error = false;
                 if (!paused)
                 {
@@ -91,12 +90,11 @@ namespace DacEqSwitcher
                     catch (Exception ex)
                     {
                         error = true;
-                        reason = ex.Message;
                         Log.Write("DAC: " + ex.Message);
                     }
                 }
                 if (stopping) return;
-                main.Post(_ => Disconnected?.Invoke(reason), null);
+                main.Post(_ => Disconnected?.Invoke(), null);
                 wake.WaitOne(error ? RetryMs : Timeout.Infinite);
             }
         }

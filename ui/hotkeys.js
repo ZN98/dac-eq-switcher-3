@@ -1,7 +1,7 @@
 /* Hotkeys: when a key is pressed, do these things. The app runs them; this is the list and the editor. */
 
 import { actionEditor, sayHtml, splitNotify, withNotify } from './actions.js';
-import { $, confirm, deleteButton, emptyHtml, esc, fill, menu, pointer } from './dom.js';
+import { $, confirm, deleteButton, emptyHtml, esc, fill, icon, menu, openEditor, pointer, tellMissing } from './dom.js';
 import { call, send } from './host.js';
 import { S } from './state.js';
 
@@ -17,36 +17,40 @@ const rowHtml = (hotkey, i) => `<div class="rule hotkey${hotkey.on ? '' : ' no'}
   <button class="open" aria-label="Edit hotkey: ${esc(hotkey.names.join(' '))}"></button>
   <div class="who"><div>${caps(hotkey.names)}</div>${hotkey.refused ? `<span class="problem">${REFUSED}</span>` : ''}</div>
   <div class="say">${sayHtml(withNotify(hotkey))}</div>
+  <button class="ic more" aria-label="More for ${esc(hotkey.names.join(' '))}" aria-haspopup="menu">${icon('more')}</button>
   <input type="checkbox" class="sw" aria-label="Hotkey on"${hotkey.on ? ' checked' : ''}></div>`;
 
 export function render() {
   fill(
     list,
-    S.hotkeys.map(rowHtml).join('') || emptyHtml('No hotkeys', 'Create one to control the DAC and the EQ from the keyboard.', 'New hotkey'),
+    S.hotkeys.map(rowHtml).join('') ||
+      emptyHtml('No hotkeys', 'Create one to control the DAC, the EAPO profile or the Local PEQ profile from the keyboard.', 'New hotkey'),
   );
 }
 
 async function remove(i) {
-  const sure = await confirm('Delete this hotkey?', '', 'Delete');
+  const sure = await confirm(`Delete the hotkey ${S.hotkeys[i].names.join(' + ')}?`, '', 'Delete');
   if (sure) change(S.hotkeys.toSpliced(i, 1));
   return sure;
 }
+
+const more = (opener, i) =>
+  menu(opener, [
+    { label: 'Edit', act: () => edit(i) },
+    { label: 'Delete', act: () => remove(i) },
+  ]);
 
 export function setUp() {
   const which = (e) => +e.target.closest('.hotkey')?.dataset.i;
   list.onclick = (e) => {
     if (e.target.closest('[data-new]')) return edit(0);
-    if (e.target.closest('.open')) edit(which(e));
+    if (e.target.closest('.open, .lost')) edit(which(e));
+    else if (e.target.closest('.more')) more(e.target.closest('.more'), which(e));
     else if (e.target.closest('.sw')) change(S.hotkeys.with(which(e), { ...S.hotkeys[which(e)], on: e.target.checked }));
   };
   list.oncontextmenu = (e) => {
     e.preventDefault();
-    const i = which(e);
-    if (!S.hotkeys[i]) return;
-    menu(pointer(e), [
-      { label: 'Edit', act: () => edit(i) },
-      { label: 'Delete', act: () => remove(i) },
-    ]);
+    if (S.hotkeys[which(e)]) more(pointer(e), which(e));
   };
   $('#newHotkey').onclick = () => edit(S.hotkeys.length);
 }
@@ -100,12 +104,14 @@ function edit(i) {
   };
 
   const showKeys = (html) => ($('#keys', dialog).innerHTML = html);
-  const showHeld = (names) => showKeys(names.length ? caps(names) + '…' : 'Press your keys');
+  const showHeld = (names) => showKeys(names.length ? caps(names) + '…' : 'Press the keys');
 
   function showState() {
     const works = hotkey.do.some(({ t }) => t !== 'notify');
-    $('.main', dialog).disabled = !hotkey.key || !works || (!!keysProblem && !asBefore()) || !!stop;
-    $('.problem', dialog).textContent = stop ? '' : (keysProblem ?? '');
+    if (keysProblem && !stop) tellMissing(dialog, keysProblem, true);
+    else tellMissing(dialog, !hotkey.key ? 'Press the keys' : !works && 'Add an action');
+    if (stop) $('.main', dialog).disabled = true;
+    else if (keysProblem && asBefore() && works) $('.main', dialog).disabled = false;
     $('.part', dialog).classList.toggle('bad', !stop && !!keysProblem);
     $('#keys', dialog).classList.toggle('waiting', !!stop);
     if (!stop) showKeys(caps(hotkey.names) || 'Choose');
@@ -116,6 +122,7 @@ function edit(i) {
     keysProblem = null;
     stop = record(showHeld, async (keys) => {
       stop = null;
+      dialog.focus(); // or what had it gets a ring, as keys were pressed
       if (keys) {
         const { names, problem } = await call('keys.check', { ...keys, at: i });
         Object.assign(hotkey, keys, { names });
@@ -129,7 +136,7 @@ function edit(i) {
   function refresh() {
     const scrolled = $('[data-list=do]', dialog)?.scrollTop ?? 0;
     dialog.innerHTML =
-      `<div class="title"><h2>${isNew ? 'New hotkey' : 'Hotkey'}</h2><span class="problem" role="status"></span>` +
+      `<div class="title"><h2>${isNew ? 'New hotkey' : 'Edit hotkey'}</h2><span class="problem" role="status"></span>` +
       '<button class="btn main">Save</button><button class="btn" data-cancel>Cancel</button></div>' +
       '<div class="sides"><section><h2>When pressed</h2><div class="part"><span>Keys</span><div><button id="keys"></button></div></div></section>' +
       `<section data-list="do"><h2>Do this</h2>${editor.html()}</section></div><div class="strip">${isNew ? '' : deleteButton}</div>`;
@@ -153,7 +160,6 @@ function edit(i) {
   dialog.onchange = ({ target }) => editor.change(target);
   dialog.onclose = () => stop?.();
   refresh();
-  dialog.autofocus = true;
-  dialog.showModal();
+  openEditor(dialog);
   if (isNew) choose();
 }

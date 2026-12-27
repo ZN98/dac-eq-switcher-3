@@ -1,17 +1,18 @@
-/* Tooltips, on EAPO profiles and for the (i) on DAC settings. They show after the mouse has rested for half a second, as in
+/* Tooltips: on the EQ pages, for the (i) on DAC settings, and for what is greyed out, with the reason (data-why). They show after the mouse has rested for half a second, as in
    Windows, and sooner when moving on from one that was showing. An (i) is only there for its tooltip, so that shows at once,
    above it. */
 
 import { $ } from './dom.js';
 import { filterOf, soloed } from './eq.js';
 import { TYPES, typeName } from './filters.js';
-import { INFO } from './info.js';
+import { infoOf } from './info.js';
 
 const REST_MS = 500;
 const NEXT_MS = 100;
 const STILL_MS = 300; // how long after one tooltip the next one counts as moving on
 
 function muteTip(button) {
+  if (button.closest('#p-peq')) return button.matches('.on') ? 'Unmute this filter' : 'Mute this filter';
   const f = filterOf(button);
   if (soloed()) return soloed() === f ? '' : 'Muted by solo';
   return f.on ? 'Mute this filter' : 'Unmute this filter';
@@ -19,16 +20,19 @@ function muteTip(button) {
 
 /* selector: text, or a function of the element */
 const TIPS = [
-  ['.info', (mark) => INFO[mark.dataset.info]],
-  ['#swap', 'Swap the left and right channels. The EQ is applied after the swap.'],
-  ['#auto', 'Set the preamp automatically to prevent distortion'],
+  ['.info', (mark) => infoOf(mark.dataset.info, !!mark.closest('.opt')?.matches('.dim, :has(.several :disabled)'))],
+  ['[data-why]', (greyed) => greyed.dataset.why],
+  ['#swap', 'Swaps the left and right channels before the EAPO profile is applied.'],
+  ['#auto', 'Automatic preamp: offsets the maximum boost of the EAPO profile to prevent clipping.'],
+  ['#peqImport', 'Filters from Equalizer APO, REW or AutoEq\n.txt, .req, .csv or .json, up to 10 filters'],
+  ['.filter .type', (button) => $('.type', button.parentNode).getAttribute('aria-label').split(': ')[1]],
   ['#bands .type', (button) => typeName(filterOf(button).t)],
   ['#menu [role=menuitemradio]:has(.shape)', (item) => TYPES.find(([type]) => type === item.dataset.key)[2]],
   ['[data-m]', muteTip],
-  ['[data-s]', (button) => (soloed() === filterOf(button) ? 'End solo' : 'Mute everything else')],
+  ['[data-s]', (button) => (soloed() === filterOf(button) ? 'End solo' : 'Mute all other filters')],
   [
     '#import',
-    'Add files to this EQ:\n• EQ presets (.txt, .cfg, .peace)\n• Graphic EQ curves (.txt, .csv)\n• Impulse responses (.wav, .flac, .ogg, .aiff, .mp3 …)',
+    'Add files to this EAPO profile:\n• Presets (.txt, .cfg, .peace)\n• Graphic EQ curves (.txt, .csv)\n• Impulse responses (.wav, .flac, .ogg, .aiff, .mp3 …)',
   ],
 ];
 
@@ -49,8 +53,11 @@ function hide() {
 
 function show(text, byKeyboard) {
   const words = typeof text === 'string' ? text : text(element);
-  if (!words || !element.isConnected || $('dialog[open]')) return;
+  const dialog = $('dialog[open]');
+  if (!words || !element.isConnected || (dialog && !dialog.contains(element))) return;
+  (dialog ?? document.body).append(tip); // a window that is open covers everything outside it
   tip.textContent = words;
+  tip.style.left = 0; // near the edge of the window it would wrap sooner
   tip.hidden = false;
   element.setAttribute('aria-describedby', 'tip');
   const box = element.getBoundingClientRect();

@@ -2,16 +2,16 @@
 
 /** [type, name, what it does]. Shelves can be set by the centre of their slope or by the corner where it starts. */
 export const TYPES = [
-  ['PK', 'Peak', 'Boost or cut around the frequency'],
-  ['LS', 'Low shelf', 'Boost or cut below the frequency'],
-  ['HS', 'High shelf', 'Boost or cut above the frequency'],
-  ['LSc', 'Low shelf (corner)', 'Boost or cut below the frequency, set at the start of the slope'],
-  ['HSc', 'High shelf (corner)', 'Boost or cut above the frequency, set at the start of the slope'],
-  ['LP', 'Low-pass', 'Remove everything above the frequency'],
-  ['HP', 'High-pass', 'Remove everything below the frequency'],
-  ['BP', 'Band-pass', 'Remove everything except around the frequency'],
-  ['NO', 'Notch', 'Remove a very narrow band at the frequency'],
-  ['AP', 'All-pass', 'Change the phase without changing the volume'],
+  ['PK', 'Peak', 'Boosts or attenuates frequencies around the center frequency.'],
+  ['LS', 'Low shelf', 'Boosts or attenuates frequencies below the center frequency of the slope.'],
+  ['HS', 'High shelf', 'Boosts or attenuates frequencies above the center frequency of the slope.'],
+  ['LSc', 'Low shelf (corner)', 'Boosts or attenuates frequencies below the corner frequency of the slope.'],
+  ['HSc', 'High shelf (corner)', 'Boosts or attenuates frequencies above the corner frequency of the slope.'],
+  ['LP', 'Low-pass', 'Attenuates frequencies above the cutoff frequency.'],
+  ['HP', 'High-pass', 'Attenuates frequencies below the cutoff frequency.'],
+  ['BP', 'Band-pass', 'Attenuates frequencies outside a band around the center frequency.'],
+  ['NO', 'Notch', 'Attenuates a narrow band around the center frequency.'],
+  ['AP', 'All-pass', 'Changes the phase without affecting the level.'],
 ];
 
 const isShelf = (type) => type[1] === 'S';

@@ -29,7 +29,7 @@ namespace DacEqSwitcher
         {
             try
             {
-                var release = (Obj)Json.Parse(await Download(Latest, s => new StreamReader(s).ReadToEnd()));
+                var release = (Obj)Json.Parse(await Read(Latest));
                 var file = release.Items("assets").OfType<Obj>().FirstOrDefault(a => a.Str("name") == FileName);
                 string digest = file?.Str("digest") ?? "";
                 if (!Version.TryParse(release.Str("tag_name", "").TrimStart('v'), out var version) || !digest.StartsWith("sha256:")) return null;
@@ -44,9 +44,12 @@ namespace DacEqSwitcher
             catch (Exception ex) when (ex is WebException || ex is IOException || ex is FormatException || ex is InvalidCastException)
             {
                 Log.Write("Update check: " + ex.Message);
-                return "Couldn't check for updates";
+                return "Could not check for updates";
             }
         }
+
+        /// The text at an address.
+        public static Task<string> Read(string from) => Download(from, s => new StreamReader(s).ReadToEnd());
 
         static async Task<T> Download<T>(string from, Func<Stream, T> read)
         {
@@ -79,7 +82,7 @@ namespace DacEqSwitcher
             {
                 Log.Write("Update: " + ex.Message);
                 try { File.Delete(fresh); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
-                return "Couldn't install the update";
+                return "Could not update";
             }
         }
 

@@ -53,7 +53,7 @@ namespace DacEqSwitcher
             { 0x21, "Page Up" }, { 0x22, "Page Down" }, { 0x23, "End" }, { 0x24, "Home" }, { 0x25, "Left" }, { 0x26, "Up" }, { 0x27, "Right" }, { 0x28, "Down" },
             { 0x2C, "Print Screen" }, { 0x2D, "Insert" }, { 0x2E, "Delete" }, { 0x5D, "Menu" }, { 0x6A, "Num *" }, { 0x6B, "Num +" }, { 0x6D, "Num -" }, { 0x6E, "Num ." }, { 0x6F, "Num /" },
             { 0x90, "Num Lock" }, { 0x91, "Scroll Lock" }, { 0xA6, "Browser Back" }, { 0xA7, "Browser Forward" }, { 0xA8, "Browser Refresh" }, { 0xA9, "Browser Stop" },
-            { 0xAA, "Browser Search" }, { 0xAB, "Browser Favourites" }, { 0xAC, "Browser Home" }, { 0xAD, "Volume Mute" }, { 0xAE, "Volume Down" }, { 0xAF, "Volume Up" },
+            { 0xAA, "Browser Search" }, { 0xAB, "Browser Favorites" }, { 0xAC, "Browser Home" }, { 0xAD, "Volume Mute" }, { 0xAE, "Volume Down" }, { 0xAF, "Volume Up" },
             { 0xB0, "Next Track" }, { 0xB1, "Previous Track" }, { 0xB2, "Stop" }, { 0xB3, "Play/Pause" }, { 0xB4, "Mail" }, { 0xB5, "Media" }, { 0xB6, "App 1" }, { 0xB7, "App 2" },
         };
 

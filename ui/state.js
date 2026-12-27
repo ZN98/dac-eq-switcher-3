@@ -4,46 +4,64 @@
 export const S = { v: {} };
 
 export const NO_EQ = 'No EQ';
+/** An EAPO profile's name in words: NO_EQ is only what it is stored as. */
+export const eqName = (name) => (name === NO_EQ ? 'None' : name);
+
+export const FIXED = 'Line out / optical fixed 0dB';
+/** Where there is no room for it. */
+export const FIXED_SHORT = 'LO/OPT fixed 0dB';
+/** In the middle of a sentence. */
+export const FIXED_WITHIN = 'line out / optical fixed 0dB';
 
 /** What a press of the knob can do, as [value, name]. The two for the DAC's own PEQ have the highest values. */
 export const KNOB_ACTIONS = [
-  'Switch input',
+  'Input',
   'Screen brightness',
   'PCM filter',
-  'Select output',
+  'Output',
   'Headphone gain',
-  'Recall scene',
-  'What the screen shows',
-  'Volume link',
-  'What the knob adjusts',
+  'Recall local scene',
+  'Screen shows',
+  'Link LO/HP and OPT volumes',
+  'Volume to control',
   'Screen off',
-  'Mute',
+  'DAC mute',
   'Play / pause',
   'Previous track',
   'Next track',
 ].map((name, i) => [i, name]);
-KNOB_ACTIONS.push([15, 'Local PEQ'], [16, 'PEQ output routing'], [14, 'Nothing']);
+KNOB_ACTIONS.push([15, 'Local PEQ profile'], [16, 'Local PEQ output routing'], [14, 'Nothing']);
 
 /** The two for the DAC's own PEQ do nothing while Equalizer APO is used: the DAC's is then turned off again right away. */
 export const idleKnob = (value) => value > 14 && !S.localPeq;
 
+/** The highest rate for Local PEQ and the optical output, by TOPPING's manual. */
+export const MOST_RATE = 192000;
+
 /** Whether an EQ changes what is heard. Equalizer APO only gets the sound that comes from the PC, which is the first input. */
-export const eqWorks = () => S.localPeq || (S.eq !== NO_EQ && !S.v.input);
+export const eqWorks = () => (S.localPeq ? !(S.v.rate > MOST_RATE) : S.eq !== NO_EQ && !S.v.input);
+
+/** One of the DAC's own EQs, with the name it was given. */
+export const peqTitle = (at) => {
+  const own = 'EQ' + (at + 1);
+  const name = S.peqs[at].name;
+  return name && name !== own ? `${own}: ${name}` : own;
+};
 
 /** Names as [value, name], numbered unless they have their values already. */
 export const numbered = (names) => names.map((name, i) => (Array.isArray(name) ? name : [i, name]));
 
 /* The choices of the DX1 II's other settings. press: what a press of the knob can do. */
 export const DX1_OPTIONS = {
-  peqRoute: ['Analog', 'Optical', 'Both'],
+  peqRoute: ['Line out / headphones', 'Optical', 'Line out / headphones + optical'],
   optMode: ['Mode 1', 'Mode 2'],
   target: ['Line out / headphones', 'Optical'],
   show: ['Volume', 'Sample rate'],
-  off: ['5 s', '10 s', '30 s', '60 s', 'Never'],
-  standby: ['1 min', '5 min', '10 min', 'Never'],
+  off: ['5s', '10s', '30s', '60s', 'Never'],
+  standby: ['1min', '5min', '10min', 'Never'],
   press: KNOB_ACTIONS,
   arrow: ['Input', 'Track'],
-  rmute: ['Mute', 'Play/pause on USB, mute on optical'],
+  rmute: ['DAC mute', 'Play / pause on USB, DAC mute on optical'],
 };
 
 /* On the DX1 II an output is a sum of bits, so that several can be on. */
@@ -80,8 +98,11 @@ export const idle = {
   target: (v) => !both(v) || v.fixed || v.link,
 };
 
+/** Why nothing that needs the DAC works. It holds for all of it: unplugged, off, or plugged in but not answering. */
+export const whyAway = () => (S.dac.paused ? 'DAC Control is paused' : 'DAC not connected');
+
 /* Balance in dB: to the left below 0, to the right above. */
 export const MOST_BALANCE = 9.5;
-export const balanceName = (db) => (db ? `${db < 0 ? 'L' : 'R'} ${Math.abs(db).toFixed(1)} dB` : 'Center');
+export const balanceName = (db) => (db ? `${db < 0 ? 'L' : 'R'} ${Math.abs(db).toFixed(1)}dB` : 'Center');
 
 export const hasMic = () => S.micMute != null && !(isDx1() && S.v.input === 1);

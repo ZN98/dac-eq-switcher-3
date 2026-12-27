@@ -149,7 +149,7 @@ namespace DacEqSwitcher
                 {
                     CancelIoEx(handle, writing.Pointer);
                     GetOverlappedResult(handle, writing.Pointer, out _, true);
-                    throw new IOException("The DAC didn't accept a command");
+                    throw new IOException("The DAC did not accept a command");
                 }
             }
             if (!GetOverlappedResult(handle, writing.Pointer, out _, true)) throw new Win32Exception(Marshal.GetLastWin32Error());
