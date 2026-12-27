@@ -1,6 +1,13 @@
 /* The window is a fixed 1300 x 770. The side takes 64; a page has its content from 128 to 1236, in two columns of 506 where
    it is a list of settings. Bars on top are 72 high, rows 40. The lighter colour is only for bars and the side. */
 
+/* Only has the letters of the app's name */
+@font-face {
+  font-family: 'Chakra Petch';
+  font-weight: 600;
+  src: url('chakra-petch.woff2') format('woff2');
+}
+
 @font-face {
   font-family: Inter;
   font-weight: 100 900;
@@ -497,11 +504,24 @@ nav:is(:hover, :has(:focus-visible)) span {
   opacity: 1;
 }
 
+/* The logo, and beside it the name */
+.brand {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 40px;
+  margin-bottom: 4px;
+  color: var(--bright);
+  font:
+    600 20px 'Chakra Petch',
+    Inter;
+}
+
 .logo {
   flex: none;
   width: 40px;
   height: 40px;
-  margin: 0 12px 4px;
+  margin: 0 12px;
   fill: var(--accent);
   stroke: var(--accent);
 }

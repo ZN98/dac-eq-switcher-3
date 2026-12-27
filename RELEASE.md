@@ -17,6 +17,9 @@
 - Editing a rule that is active only applies what was changed.
 - Two rules that would keep undoing each other cannot be saved.
 
+**Look**
+- The side menu shows the name of the app when it is open.
+
 **Fixed**
 - The spectrum and the sample rate work on PCs where the DAC was not found among the playback devices.
 - Linked volumes are linked again after a rule, and both are shown correctly while they fade.
