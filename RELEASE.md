@@ -3,10 +3,14 @@
 - A copy of the profiles as they were is stored in the settings folder before anything can be changed.
 
 **Snapshots**
-- A snapshot saves the complete setup under a name: all DAC settings, the EQ, the sample rate and the bit depth. Recall it from Home, with a hotkey or from the tray menu.
+- A snapshot saves the complete setup under a name: all DAC settings, the EQ, the sample rate and the bit depth. Recall it from Home, with a hotkey or from the tray icon menu.
+
+**EAPO profiles**
+- The EAPO profiles page and Home always show the same profile: the one in use. Choosing one on either page uses it.
+- Home shows which rule has set the profile.
 
 **Fixed 0dB**
-- It can be used in rules, hotkeys and the tray menu, always together with its output. It asks when it is added.
+- It can be used in rules, hotkeys and the tray icon menu, always together with its output. It asks when it is added.
 - The switch on DAC settings only asks the first time.
 
 **Rules**
@@ -19,10 +23,6 @@
 
 **Look**
 - The side menu shows the name of the app when it is open.
-
-**EAPO profiles**
-- The EAPO profiles page and Home always show the same profile: the one in use. Choosing one on either page uses it.
-- Home shows which rule has set the profile.
 
 **Fixed**
 - The spectrum and the sample rate work on PCs where the DAC was not found among the playback devices.
