@@ -85,6 +85,7 @@ namespace DacEqSwitcher.Tests
             Snapshots(loop);
             SnapshotsAndRules(loop);
             RuleChanges(loop);
+            LastChange(loop);
             RuleVolumes(loop);
             FixedLevel(loop);
             Loops();
@@ -353,7 +354,7 @@ namespace DacEqSwitcher.Tests
             {
                 t.AddEq("Speakers", 3);
                 t.AddEq("Headphones", 6);
-                t.App.SetDefaultEq("Speakers");
+                t.App.PickEq("Speakers");
                 Check.That(t.Active.Contains("Gain 3 dB"), "the EQ to use when no rule sets one");
 
                 t.App.SetRules(new List<Rule>
@@ -537,7 +538,7 @@ namespace DacEqSwitcher.Tests
                     string kind = all ? "everything" : "settings only";
                     t.AddEq("Rock", 3);
                     t.AddEq("Pop", 2);
-                    t.App.SetDefaultEq("Pop");
+                    t.App.PickEq("Pop");
                     t.App.SetDac("bright", 1);
                     t.App.SetRules(new List<Rule> { t.Rule("Away", "lock", 1.0, "eq", "Rock", "mute", 1, "bright", 0) });
                     t.App.SetHotkeys(new List<Hotkey> { new Hotkey { Key = 112, On = true, Do = { new QuickAction { Type = "mute", How = How.Toggle } } } });
@@ -560,7 +561,6 @@ namespace DacEqSwitcher.Tests
                     Check.Same(all ? 0 : 1, s.Hotkeys.Count, kind + ": hotkeys");
                     Check.Same(all ? 0 : 1, t.Keyboard.Count, kind + ": keys in use");
                     Check.Same(all ? 0 : 2, t.App.Eqs.Names().Count, kind + ": EQs");
-                    Check.Same(all ? DacEqSwitcher.Settings.NoEq : "Pop", s.DefaultEq, kind + ": EQ when no rule sets one");
                     Check.Same(all ? DacEqSwitcher.Settings.NoEq : "Rock", t.App.Eq, kind + ": EQ in use");
                     Check.Same(all ? 0.0 : 1.0, t.App.Dac.State["mute"], kind + ": what the rule changed on the DAC");
                     Check.Same(all ? 1.0 : 0.0, t.App.Dac.State["bright"], kind + ": and its brightness");
@@ -570,6 +570,9 @@ namespace DacEqSwitcher.Tests
                     Check.That(stored.Rules.Count == s.Rules.Count && stored.CheckUpdates && !stored.Notify, kind + ": it is stored");
                     t.AddEq("New", 1);
                     Check.That(t.App.Eqs.Exists("New"), kind + ": a new EQ can be made");
+                    t.Around.True.Clear();
+                    t.App.RunRules();
+                    Check.Same(all ? DacEqSwitcher.Settings.NoEq : "Pop", t.App.Eq, kind + ": EQ when no rule sets one");
                 }
 
             using (var t = new TestApp(loop))
@@ -599,7 +602,7 @@ namespace DacEqSwitcher.Tests
                     t.AddEq("Room", 1);
                     Directory.CreateDirectory(files);
                     File.WriteAllText(Path.Combine(files, "a.wav"), "sound");
-                    t.App.SetDefaultEq("Rock");
+                    t.App.PickEq("Rock");
                     t.App.SetRules(new List<Rule> { t.Rule("Away", "lock", 1.0, "eq", "Room", "mute", 1) });
                     t.App.SetHotkeys(new List<Hotkey> { new Hotkey { Key = 112, On = true, Do = { new QuickAction { Type = "mute", How = How.Toggle } } } });
                     t.App.SetTrayMenu(new List<MenuEntry>());
@@ -616,7 +619,7 @@ namespace DacEqSwitcher.Tests
                 {
                     t.AddEq("Rock", -5);
                     t.AddEq("Other", 4);
-                    t.App.SetDefaultEq("Rock");
+                    t.App.PickEq("Rock");
                     t.App.SetRules(new List<Rule> { t.Rule("Dark", "full", 1.0, "bright", 0) });
                     double bright = t.App.Dac.State["bright"];
                     t.Around.True.Add("full");
@@ -1337,7 +1340,8 @@ namespace DacEqSwitcher.Tests
                 t.App.SetRules(new List<Rule> { Rule.FromJson(edited) });
                 Check.Same("0 5 -45", dac.State["bright"] + " " + dac.State["filter"] + " " + dac.Volume, "only what was changed in it");
                 run("game", false);
-                Check.Same("1 4 -45", dac.State["bright"] + " " + dac.State["filter"] + " " + dac.Volume, "at the end everything goes back, but a volume stays where it was put");
+                Check.Same("0 4 -45", dac.State["bright"] + " " + dac.State["filter"] + " " + dac.Volume, "at the end everything goes back, but what was changed since stays");
+                t.App.SetDac("bright", 1);
 
                 // a local scene
                 t.App.SetDac("vol", vol);
@@ -1397,6 +1401,64 @@ namespace DacEqSwitcher.Tests
                         Check.Same($"1 1 {line} {phones}", t.Sim[0x7A00] + " " + (t.Sim.OutputFrame(2) & 7) + " " + t.Sim.Decibels(4) + " " + t.Sim.Decibels(3), still ? "and its end is the end" : "over meanwhile: everything goes back");
                     }
                 }
+        }
+
+        /// The last change wins, whoever made it.
+        static void LastChange(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                var app = t.App;
+                var run = Runs(t);
+                foreach (var name in new[] { "Own", "Phones", "Line", "Other" }) t.AddEq(name, 3);
+                app.PickEq("Own");
+                app.SetDac("mask", 7);
+                app.SetRules(new List<Rule> { t.Rule("P", "out", 2.0, "eq", "Phones"), t.Rule("L", "out", 1.0, "eq", "Line") });
+                Func<string> now = () => app.Eq + " " + (app.EqSetBy ?? "-");
+                Check.Same("Own -", now(), "no rule");
+                app.SetDac("mask", 2);
+                Check.Same("Phones P", now(), "a rule sets it, and says so");
+                app.PickEq("Other");
+                Check.Same("Other -", now(), "chosen by hand");
+                app.RunRules();
+                app.SetDac("bright", 0);
+                Check.Same("Other - True", now() + " " + app.Overridden(app.LiveRules[0], "eq"), "it stays, though the rule is active");
+                app.SetDac("mask", 1);
+                Check.Same("Line L", now(), "until another starts");
+                app.SetDac("mask", 2);
+                Check.Same("Phones P", now(), "or the same one again");
+                app.SetDac("mask", 7);
+                Check.Same("Other -", now(), "what was last chosen by hand comes back when rules end");
+                app.SetDac("mask", 2);
+                app.PickEq("Own");
+                app.SetDac("mask", 7);
+                Check.Same("Own -", now(), "and what was chosen since stays");
+
+                // two at once: the higher one, and when it ends the other doesn't undo a choice
+                app.SetRules(new List<Rule> { t.Rule("High", "run", "a", "eq", "Phones"), t.Rule("Low", "run", "b", "eq", "Line") });
+                run("b", true);
+                run("a", true);
+                Check.Same("Phones High", now(), "the higher one");
+                run("a", false);
+                Check.Same("Line Low", now(), "then the other");
+                run("a", true);
+                app.PickEq("Other");
+                run("a", false);
+                Check.Same("Other -", now(), "a choice since both started stays");
+                run("b", false);
+                Check.Same("Other -", now(), "to the end");
+                app.UsePeq(true);
+                t.Settle();
+                app.SetRules(new List<Rule> { t.Rule("Eq", "run", "a", "peq", 3) });
+                run("a", true);
+                t.Settle();
+                Check.Same("2 Eq", app.PeqAt + " " + app.EqSetBy, "the same with Local PEQ");
+                app.PickPeq(1);
+                t.Settle();
+                run("a", false);
+                t.Settle();
+                Check.Same("1 -", app.PeqAt + " " + (app.EqSetBy ?? "-"), "one chosen since stays");
+            }
         }
 
         /// Each output has its own volume.

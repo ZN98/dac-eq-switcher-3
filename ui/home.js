@@ -262,6 +262,7 @@ function renderPick() {
   fill(pick, choices(list, chosen));
   pick.value = chosen;
   pick.disabled = local && !S.peqs;
+  $('#setBy').textContent = S.setBy ? `Set by rule: ${S.setBy}` : '';
 }
 
 /** What Windows sends to the DAC, the same as in Windows' sound settings. Only what the DAC takes can be chosen.

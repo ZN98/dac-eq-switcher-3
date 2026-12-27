@@ -63,6 +63,9 @@ namespace DacEqSwitcher
         /// Which of the DAC's own EQs is in use, from 0, or the next one while Local PEQ is off.
         public int PeqAt => (Dac.State["peq"] > 0 ? (int)Dac.State["peq"] : Settings.LastPeq) - 1;
 
+        /// The name of the rule that chose the EQ in use, or null: it was chosen by hand.
+        public string EqSetBy => Dac.Known && !Paused ? engine.SetBy(UsesPeq ? "peq" : "eq")?.Name : null;
+
         /// Counts up whenever an EQ or the rate it plays at changes, so that the window knows when to draw it again.
         public int EqVersion { get; private set; }
         public int SampleRate { get; private set; }   // 0: not known yet
@@ -301,8 +304,13 @@ namespace DacEqSwitcher
             if (value == null) return;   // going back to what a setting was that this DAC doesn't have
             switch (type)
             {
-                case "eq": solo = null; Eq = Eqs.Exists((string)value) ? (string)value : Settings.NoEq; break;
-                case "eqDefault": Settings.DefaultEq = (string)value; Settings.Save(); break;
+                case "eq":
+                    solo = null;
+                    Eq = Eqs.Exists((string)value) ? (string)value : Settings.NoEq;
+                    if (Settings.DefaultEq == Eq) break;
+                    Settings.DefaultEq = Eq;   // to start with next time
+                    Settings.Save();
+                    break;
                 case "outs": if (CanPlay((double)value)) SetOutputs(OutputKey, (double)value); break;
                 case "fixed": if (MayFix((double)value)) SetOutputs("fixed", (double)value); break;
                 case "peq": if (UsesPeq) Dac.Set("peq", (double)value, true); break;
@@ -468,20 +476,10 @@ namespace DacEqSwitcher
             }
         }
 
-        /// Picks an EQ. It stays until another is picked. While a rule sets the EQ, it lasts until that rule ends.
+        /// Picks an EQ. It stays until another is picked or a rule that sets one starts.
         public void PickEq(string name)
         {
             Set("eq", name);
-            if (!engine.HoldsEq) { Settings.DefaultEq = Eq; Settings.Save(); }
-            ApplyEq();
-            ChangedByHand("eq");
-        }
-
-        public void SetDefaultEq(string name)
-        {
-            Settings.DefaultEq = name;
-            Settings.Save();
-            if (engine.HoldsEq) engine.EqAfter = name; else Set("eq", name);
             ApplyEq();
             ChangedByHand("eq");
         }
@@ -650,7 +648,6 @@ namespace DacEqSwitcher
                 {
                     Settings.EqOn = s.EqOn;
                     Set("eq", s.Eq);
-                    Settings.DefaultEq = Eq;
                 }
                 if (HasPeq)
                 {
@@ -1002,7 +999,7 @@ namespace DacEqSwitcher
         }
 
         // ------------------------------------------------------ backup and reset --
-        public void SaveBackup(string file) => Backup.Save(file, Settings, Startup.On, Eqs.Folder);
+        public void SaveBackup(string file) => Backup.Save(file, Settings, engine.Before("eq") as string, Startup.On, Eqs.Folder);
 
         /// Replaces everything with what is in a backup. The EQs of now go to the Recycle Bin.
         public void Restore(string file)
@@ -1021,8 +1018,11 @@ namespace DacEqSwitcher
         /// Puts the app's settings back to how they were at first. all: the EQs, rules and hotkeys are deleted too.
         public void Reset(bool all)
         {
+            string own = engine.Before("eq") as string;   // while a rule sets another
             if (all) ReplaceEqs(null);
-            Use(Settings.AtFirst(all), false, false);   // as when it is new, no EQ is turned on
+            var next = Settings.AtFirst(all);
+            if (!all && own != null) next.DefaultEq = own;
+            Use(next, false, false);   // as when it is new, no EQ is turned on
         }
 
         /// with: a folder of EQs, or null for none.
@@ -1042,14 +1042,14 @@ namespace DacEqSwitcher
         {
             StopListening();
             Hotkeys.Use(next.Hotkeys);
-            if (next.Rules != Settings.Rules) SetRules(new List<Rule>());   // ends them
+            SetRules(new List<Rule>());   // ends them; the ones there are then start anew
             Settings.LastPeq = next.LastPeq;
             UsePeq(next.LocalPeq, peqOn);
             Settings = next;
             Startup.On = startWithWindows;
             CheckUpdates = next.CheckUpdates;
             around.Watch(next.Rules);
-            SetDefaultEq(Eqs.Exists(next.DefaultEq) ? next.DefaultEq : Settings.NoEq);
+            PickEq(Eqs.Exists(next.DefaultEq) ? next.DefaultEq : Settings.NoEq);
             RunRules();
         }
 

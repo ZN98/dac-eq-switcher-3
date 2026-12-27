@@ -1,10 +1,11 @@
-/* EAPO profiles: the picker and the editor. Every change is stored and heard right away. */
+/* EAPO profiles: the picker and the editor. The page always has the profile in use, the same as Home, so that what is changed is what
+   is heard. Every change is stored right away. */
 
 import { $, $$, askName, confirm, emptyHtml, esc, fill, icon, iconButton, menu, note, pointer, tell, unused } from './dom.js';
 import { STEPS, clamp, connectFields, fieldHtml, readNumber, signed, stepper, wheelUp } from './fields.js';
 import { TYPES, filterInGap, flatFilters, hasGain, retype, shape, typeName } from './filters.js';
 import { call, saver, send } from './host.js';
-import { NO_EQ, S, eqWorks, kiloHertz } from './state.js';
+import { NO_EQ, S, eqName, eqWorks, kiloHertz } from './state.js';
 
 const CHANNELS = { all: ['L+R', 'All'], L: ['L', 'Left'], R: ['R', 'Right'] }; // on the button, and in words
 const LIMITS = { fc: [1, 100000], g: [-30, 30], q: [0.01, 100] };
@@ -14,6 +15,8 @@ const PREAMP_LIMITS = [-60, 30];
    that is listened to on its own. */
 let E = null;
 let loading = false;
+let opened; // the profile that was loaded last, or null for none
+const inUse = () => (S.eq === NO_EQ ? null : S.eq);
 
 const tab = () => E.eq.tabs[E.tab];
 const tabsOf = (channel) => E.eq.tabs.filter((t) => t.ch === channel);
@@ -30,6 +33,7 @@ function complete(eq) {
 /* ---- loading and storing ---- */
 async function load(name, channel = 'all') {
   loading = true;
+  opened = name;
   try {
     await stored();
     const eq = name && (await call('eq.load', { name }));
@@ -44,6 +48,7 @@ async function load(name, channel = 'all') {
   }
   renderList();
   renderEditor();
+  if (opened !== inUse()) await load(inUse()); // it changed meanwhile
 }
 
 /** Stores the EQ. */
@@ -63,10 +68,14 @@ const store = () => {
 const list = $('#eqs');
 
 function renderList() {
-  fill(list, S.eqs.map((name) => `<option>${esc(name)}</option>`).join('') || '<option>None</option>');
+  const none = inUse() ? '' : `<option value="${NO_EQ}" hidden>${eqName(NO_EQ)}</option>`; // only listed while it is so
+  fill(list, S.eqs.map((name) => `<option>${esc(name)}</option>`).join('') + none);
   list.disabled = !S.eqs.length;
-  $('#noEq').hidden = S.eqs.length > 0;
-  if (E) list.value = E.name;
+  list.value = inUse() ?? NO_EQ;
+  const empty = $('#noEq');
+  empty.hidden = !!inUse();
+  if (S.eqs.length) fill(empty, emptyHtml('No EAPO profile selected', 'Select one above, or create a new one.', 'New EAPO profile'));
+  else fill(empty, emptyHtml('No EAPO profiles', 'Create one to add filters or import files.', 'New EAPO profile'));
 }
 
 const askEqName = (title, value, ok, own) => askName({ title, value, ok, own, taken: [NO_EQ, ...S.eqs], file: true });
@@ -75,7 +84,7 @@ async function create() {
   const name = await askEqName('New EAPO profile', unused('New profile', S.eqs), 'Create');
   if (!name) return;
   await call('eq.new', { name });
-  await load(name);
+  await call('eq.pick', { name });
 }
 
 async function rename() {
@@ -83,7 +92,7 @@ async function rename() {
   const name = await askEqName('Rename EAPO profile', from, 'Rename', from);
   if (!name || name === from) return;
   await stored();
-  E.name = name;
+  E.name = opened = name;
   await call('eq.rename', { from, name });
 }
 
@@ -93,7 +102,7 @@ async function duplicate() {
   if (!name) return;
   await stored();
   await call('eq.copy', { from, name });
-  await load(name);
+  await call('eq.pick', { name });
 }
 
 /** What happens to the rules, snapshots, hotkeys and menu items with a profile that is deleted. */
@@ -122,10 +131,8 @@ function usedBy(name) {
 async function remove() {
   const { name } = E;
   if (!(await confirm(`Delete the EAPO profile ${name}?`, usedBy(name), 'Delete'))) return;
-  const next = S.eqs[S.eqs.indexOf(name) + 1] ?? S.eqs[S.eqs.indexOf(name) - 1];
   await stored();
   await call('eq.delete', { name });
-  await load(next);
 }
 
 async function exportEq() {
@@ -166,11 +173,10 @@ function tellRefused(files, others) {
 }
 
 function setUpList() {
-  list.onchange = () => load(list.value);
+  list.onchange = () => call('eq.pick', { name: list.value });
   $('#newEq').onclick = create;
   $('#eqSwitch').onchange = (e) => send('eq.on', { value: e.target.checked });
-  $('#noEq').innerHTML = emptyHtml('No EAPO profiles', 'Create one to add filters or import files.', 'New EAPO profile');
-  $('#noEq [data-new]').onclick = create;
+  $('#noEq').onclick = (e) => e.target.closest('[data-new]') && create();
   $('#eqMenu').onclick = () =>
     menu($('#eqMenu'), [
       { label: 'Rename', act: rename },
@@ -528,20 +534,19 @@ export function setUp() {
   setUpFilters();
 }
 
-export const enter = () => E || load(S.eq === NO_EQ ? S.eqs[0] : S.eq);
-
 export function leave() {
-  if (!E?.solo) return;
-  E.solo = null;
-  renderEditor();
-  store();
+  if (E?.solo) {
+    E.solo = null;
+    renderEditor();
+    store();
+  }
 }
 
 export function render() {
   $('#eqSwitch').checked = S.eqOn && eqWorks();
   $('#eqSwitch').disabled = !eqWorks();
   if (loading) return;
-  if (E ? !S.eqs.includes(E.name) : S.eqs.length) load(S.eqs[0]);
+  if (opened !== inUse()) load(inUse());
   else renderList();
   if (E && S.rate !== checkedRate) checkFiles();
 }

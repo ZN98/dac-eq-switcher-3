@@ -1145,7 +1145,21 @@ nav [data-page]:disabled {
   top: 336px;
   left: 128px;
   z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+#eqNow .pick {
   gap: 12px;
+}
+
+#setBy {
+  max-width: 420px;
+  overflow: hidden;
+  color: var(--dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 #eqNow.off select {

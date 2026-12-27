@@ -13,10 +13,12 @@ namespace DacEqSwitcher
         const int Format = 1;   // goes up when an older version couldn't read it any more
         const string SettingsEntry = "settings.json", Eqs = "EQ profiles/";
 
-        public static void Save(string file, Settings settings, bool startWithWindows, string eqs)
+        /// ownEq: the EQ to go back to while a rule sets another, or null.
+        public static void Save(string file, Settings settings, string ownEq, bool startWithWindows, string eqs)
         {
             var all = settings.ToJson();
             all["backup"] = Format;
+            if (ownEq != null) all["defaultEq"] = ownEq;   // not the one a rule has set for now
             all["date"] = DateTime.Now.ToString("yyyy-MM-dd");
             all["start"] = startWithWindows;
             string fresh = file + ".new";

@@ -24,7 +24,7 @@ namespace DacEqSwitcher.Tests
                 var eq = new Eq { Auto = true };
                 eq.Tabs.Add(new EqTab { Filters = { new EqFilter { Type = "LS", Fc = 105, Gain = 5, Q = 0.7 }, new EqFilter { Fc = 2900, Gain = -3.2, Q = 1.6 }, new EqFilter { Type = "HS", Fc = 9000, Gain = 2, Q = 0.7 } } });
                 app.SaveEq("Headphones", eq);
-                app.SetDefaultEq("Headphones");
+                app.PickEq("Headphones");
                 app.Start();
                 // the script opens and closes the window in turn
                 var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\DacEqSwitcherTest.Show");

@@ -26,6 +26,7 @@ namespace DacEqSwitcher
         CoreWebView2Controller view;
         CoreWebView2Environment environment;
         int dpi = Dpi;
+        bool opening, closeOnceOpen;   // WebView2 can't be stopped while it starts: its processes would stay
 
         public Window(App app)
         {
@@ -79,15 +80,18 @@ namespace DacEqSwitcher
         protected override async void OnShown(EventArgs e)
         {
             base.OnShown(e);
+            opening = true;
             try { await Open(); }
             catch (WebView2RuntimeNotFoundException)
             {
+                opening = false;
                 if (MessageBox.Show(this, "The window needs Microsoft Edge WebView2, which is missing on this PC. Open its download page?", Program.Name, MessageBoxButtons.OKCancel) == DialogResult.OK)
                     Links.Open(Links.WebView);
                 Close();
             }
             catch (Exception ex) when (ex is COMException || ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
             {
+                opening = false;
                 if (IsDisposed) return;   // closed before it was ready
                 Log.Write("Window: " + ex);
                 MessageBox.Show(this, "Could not open the window: " + ex.Message, Program.Name);
@@ -100,7 +104,8 @@ namespace DacEqSwitcher
             environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Resources.LocalFolder, "WebView"));
             if (IsDisposed) return;
             var created = await environment.CreateCoreWebView2ControllerAsync(Handle);
-            if (IsDisposed) { created.Close(); return; }
+            opening = false;
+            if (IsDisposed || closeOnceOpen) { created.Close(); Close(); return; }
             view = created;
             view.DefaultBackgroundColor = back;
             view.AllowExternalDrop = false;
@@ -186,6 +191,22 @@ namespace DacEqSwitcher
             base.WndProc(ref m);
             const int Move = 0x0003;
             if (m.Msg == Move) view?.NotifyParentWindowPositionChanged();
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            base.OnFormClosing(e);
+            if (!opening || e.CloseReason != CloseReason.UserClosing) return;
+            e.Cancel = true;
+            Hide();
+            closeOnceOpen = true;
+        }
+
+        /// It can be asked for again before that.
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if (Visible) closeOnceOpen = false;
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)

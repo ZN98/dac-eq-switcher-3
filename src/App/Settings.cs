@@ -19,7 +19,7 @@ namespace DacEqSwitcher
         public List<Hotkey> Hotkeys = new List<Hotkey>();
         public List<Snapshot> Snapshots = new List<Snapshot>();
         public string Snapshot;               // the one that was recalled or saved last
-        public string DefaultEq = NoEq;       // the one the user picked, which a rule only takes the place of while it is active
+        public string DefaultEq = NoEq;       // the one in use last, to start with
         public bool EqOn = true;
         public bool LocalPeq = true;          // the DAC's own EQ is used instead of Equalizer APO,
         public int LastPeq = 1;               // and the one that was on last

@@ -99,7 +99,7 @@ namespace DacEqSwitcher
                 },
                 ["v"] = values,
                 ["micMute"] = app.MicMuted, ["micVol"] = app.MicVolume,
-                ["eq"] = app.Eq, ["eqOn"] = app.EqOn, ["localPeq"] = app.UsesPeq, ["hasPeq"] = app.HasPeq, ["eqVersion"] = app.EqVersion, ["eqs"] = app.Eqs.Names(),
+                ["eq"] = app.Eq, ["setBy"] = app.EqSetBy, ["eqOn"] = app.EqOn, ["localPeq"] = app.UsesPeq, ["hasPeq"] = app.HasPeq, ["eqVersion"] = app.EqVersion, ["eqs"] = app.Eqs.Names(),
                 ["snapshots"] = settings.Snapshots.Select(s => (object)s.Name).ToList(), ["snapshot"] = app.CurrentSnapshot,
                 ["snapshotEqs"] = settings.Snapshots.Select(s => (object)s.Eq).ToList(),
                 ["peqs"] = app.UsesPeq ? dac.Peqs?.Select(p => (object)p.ToJson()).ToList() : null, ["peqAt"] = app.PeqAt, ["peqVersion"] = app.PeqVersion, ["peqReadOnly"] = !app.MayEditPeqs,
@@ -149,6 +149,7 @@ namespace DacEqSwitcher
             }
             if (command == null || !command.ContainsKey("id")) return;
             answer["re"] = command["id"];
+            if (sending) { send.Stop(); SendState(); }   // first what it changed
             host.Post(Json.Write(answer));
         }
 

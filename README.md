@@ -1,48 +1,114 @@
-# DAC Control
+<p align="center">
+  <img src="assets/banner.svg" alt="DAC Control" width="720">
+</p>
 
-Controls a TOPPING DX1 II from Windows, and switches [Equalizer APO](https://sourceforge.net/projects/equalizerapo/)'s EQ to suit what you are doing.
+<p align="center">
+  Windows control for the TOPPING DX1 II, with EQ profiles, rules, hotkeys and snapshots.
+</p>
+
+<p align="center">
+  <a href="../../releases/latest"><b>Download</b></a> ·
+  <a href="#features">Features</a> ·
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#building">Building</a>
+</p>
 
 ![Home](assets/home.png)
 
-- **The whole DAC.** Volume, output, input, gain, filter, local scenes, screen, knob, remote and standby. Turning the knob or using the remote shows at once.
-- **EAPO profiles with sliders.** Separate settings for left and right, tabs to keep things apart, automatic preamp, mute and solo. Imports Equalizer APO, Peace and AutoEq presets, graphic EQ curves and impulse responses, and sorts them into channels as Equalizer APO does.
-- **Rules.** "When the output is Headphones, use this EAPO profile." Rules can wait for the output, input, gain, a program, a full-screen program, the time, the day, the PC not being used or playing, a locked PC, or under Advanced any other setting. They can set the EAPO profile or Local PEQ profile, the microphone and every setting of the DAC except local scenes.
-- **Or Local PEQ.** EQ mode on App settings chooses between Equalizer APO and the Local PEQ profiles stored in the DAC, which can be edited, named, imported and exported.
-- **Snapshots.** Save the complete setup under a name, and recall it from Home, with a hotkey or from the tray menu.
-- **Tray icon menu.** Right-click the icon by the clock to change the EAPO profile, local scene, output and more. You make the menu yourself on App settings; an item can open a list or do several things at once.
-- **Hotkeys.** One key can do several things: toggle mute, turn the volume up, go to the next EAPO profile, switch the output, or unmute the microphone only while it is held. They work everywhere in Windows.
-- **Light.** It waits in the notification area and only does something when the DAC or Windows says that something changed. The window is taken out of memory when it is closed.
+DAC Control puts every setting of the DAC in one window and switches the EQ automatically: one profile for headphones, another for speakers, or one for a specific program. It runs from the notification area, needs no installation and works without an account.
 
-The DX5 II is supported too, but hasn't been tried on a real one with this version.
+## Features
 
-## Getting it
+### DAC control
+- Volume, output, input, sample rate, bit depth, headphone gain, PCM filter, balance and DAC mute.
+- Screen, auto standby, knob and remote control settings.
+- Local scenes C1, C2 and C3: recall and save.
+- Microphone mute and volume.
+- Changes made with the knob or the remote control show immediately.
 
-Download `DacEqSwitcher.exe` from the [releases](../../releases) and start it. There is nothing to install. You need Windows 10 or 11 and, for the EQ, Equalizer APO.
+![DAC settings](assets/dac-settings.png)
 
-The program isn't signed, so Windows may ask before it runs it the first time.
+### EQ
+Two EQ modes are available, one at a time.
 
-EQs, rules and settings of [version 2](https://github.com/ZN98/dac-eq-switcher) are taken over on the first start. Version 2 stays as it is, but only one of them can run at a time.
+| | Equalizer APO | Local PEQ |
+|---|---|---|
+| Processed by | Windows | The DAC |
+| Profiles | Unlimited | 3, stored in the DAC |
+| Filters | Unlimited | 10 per channel |
+| Filter types | Peak, low and high shelf, low-pass, high-pass, band-pass, notch, all-pass | Peak, low and high shelf, low-pass, high-pass |
+| Inputs | USB | USB and optical |
+| Sample rate | Any | Up to 192kHz |
 
-The program goes online only to look for updates, once a day: its own on GitHub, and new firmware for the DAC at TOPPING. That can be switched off in App settings. Firmware is installed from TOPPING's page.
+Both have separate left and right channels, a preamp, import and export, and a graph of the frequency response. Equalizer APO profiles add automatic preamp, tabs, mute and solo.
 
-## How it is made
+**Import formats:** Equalizer APO and AutoEq presets, Peace configurations, graphic EQ curves and impulse responses. Local PEQ imports presets that consist of filters and a preamp.
 
-| Folder | |
+![EAPO profiles](assets/eapo-profiles.png)
+![Local PEQ profiles](assets/local-peq.png)
+
+### Rules
+Rules change settings automatically when their conditions are met.
+
+- **Conditions:** output, input, local scene, open or full-screen program, time, day, PC idle or locked, sample rate, and any other DAC setting.
+- **Actions:** EQ profile, output, volume, gain, filter, microphone, sample rate and most other DAC settings.
+- The last change wins. A rule applies its settings when it starts, and anything changed afterwards stays.
+- When a rule ends, the previous settings are restored.
+
+![Rules](assets/rules.png)
+
+### Snapshots
+A snapshot saves the complete setup under a name: all DAC settings, the EQ mode and profile, the sample rate and the bit depth. Recall it from Home, with a hotkey or from the tray icon menu.
+
+### Hotkeys and tray icon menu
+- Hotkeys work in every program. One hotkey can perform several actions, step through a list, or apply a setting only while it is held.
+- The tray icon menu is customizable and can contain any of the same actions.
+
+![Hotkeys](assets/hotkeys.png)
+
+### Metering
+Home shows a real-time spectrum of the sound that Windows sends to the DAC. Level meters with clipping indication require DAC firmware 16.19 or later.
+
+### Backup
+Settings, snapshots, rules, hotkeys and EAPO profiles can be backed up to a single file and restored on any PC.
+
+## Getting started
+
+1. Download `DacEqSwitcher.exe` from the [latest release](../../releases/latest).
+2. For Equalizer APO profiles, install [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) and select the DAC in its Device Selector. Local PEQ does not need it.
+3. Open the program. The setup of [version 2](https://github.com/ZN98/dac-eq-switcher) is imported on first start.
+
+The program is not signed, so Windows may show a warning the first time it is opened.
+
+### Requirements
+- Windows 10 or 11, 64-bit
+- TOPPING DX1 II, connected by USB
+
+The TOPPING DX5 II is also supported, without Local PEQ, but this version has not been tested on one.
+
+### Privacy
+The program connects to the internet only to check for updates: its own on GitHub, and DAC firmware on the TOPPING website. Automatic checks can be disabled in App settings. Firmware is never installed by the program.
+
+## Building
+
+```
+dotnet build DacEqSwitcher.csproj -c Release
+```
+
+| Folder | Contents |
 |---|---|
-| `src/Dac` | Talking to the DAC over USB |
-| `src/Eq` | EQs as Equalizer APO text, importing, frequency response |
-| `src/Apo` | Equalizer APO on this PC |
-| `src/Rules` | Rules and what they wait for |
-| `src/App` | Bringing it together, tray icon, window, updates |
-| `ui` | The interface: a web page without any libraries, shown by the WebView2 that comes with Windows |
-| `test` | Tests, with a simulated DAC |
+| `src/Dac` | USB communication with the DAC |
+| `src/Eq` | EQ profiles, import and frequency response |
+| `src/Apo` | Equalizer APO setup |
+| `src/Rules`, `src/Hotkeys` | Rules and hotkeys |
+| `src/App` | Application core, window, tray icon and updates |
+| `ui` | Interface, shown with the WebView2 runtime of Windows |
+| `test` | Tests with a simulated DAC |
 
-To build it, use `dotnet build DacEqSwitcher.csproj -c Release` on Windows. Every push is built and tested by [GitHub](.github/workflows/build.yml).
-
-The repository, the file and the settings folder still have the name the app had before, DAC EQ Switcher.
+Every push is built and tested on Windows by [GitHub Actions](.github/workflows/build.yml). The program file and the settings folder keep the former name of the app, DAC EQ Switcher.
 
 ## License
 
-GPL-3.0-or-later. [NOTICE](NOTICE) lists the parts that come from others.
+[GPL-3.0-or-later](LICENSE). Third-party components are listed in [NOTICE](NOTICE).
 
-This project is not affiliated with or endorsed by TOPPING or the Equalizer APO project. It only uses the DAC's USB control interface and contains nothing of TOPPING's software. Use it at your own risk.
+DAC Control is an independent project. It is not affiliated with or endorsed by TOPPING or the Equalizer APO project, and contains no TOPPING software. Use at your own risk.

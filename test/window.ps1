@@ -53,13 +53,23 @@ function Color-At([int]$X, [int]$Y) {
     '#{0:x2}{1:x2}{2:x2}' -f $c.R, $c.G, $c.B
 }
 
+# A slow PC can take a minute to show the page, or to take it down
+function Wait-For([scriptblock]$What, [int]$Seconds = 90) {
+    $end = (Get-Date).AddSeconds($Seconds)
+    while (-not (& $What) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 500 }
+}
+
+function Has-Window { $app.Refresh(); $app.MainWindowHandle -ne 0 }
+
 function Check([bool]$Ok, [string]$What) { if (-not $Ok) { Write-Host "FAIL  $What"; $script:failed = $true } }
 
 Start-Sleep 15
 Check (-not $app.HasExited) 'it is running'
 $tray = Measure-App 'In the tray, window never opened' 20
 [void]$show.Set()
-Start-Sleep 12
+Wait-For { Has-Window }
+Wait-For { Shot 'window'; (Color-At 508 118) -eq '#3a1b13' }
+Start-Sleep 1
 Shot 'window'
 $places = @(
     @(508, 118, '#3a1b13', 'that the DAC is on'), @(10, 300, '#110e0e', 'the side'), @(200, 30, '#110e0e', 'the controls'),
@@ -73,11 +83,12 @@ Check ($open.WebProcesses -gt 0) 'the window shows its page'
 $app.Refresh()
 [void][Native.Window]::SetWindowPos($app.MainWindowHandle, [IntPtr]::Zero, 0, 3, 0, 0, 5)   # moved, same size
 [void]$app.CloseMainWindow()
-Start-Sleep 8
+Wait-For { (Web).Count -eq 0 }
 $closed = Measure-App 'Window closed again' 30
 Check ($closed.WebProcesses -eq 0) 'nothing of the page is left after closing the window'
 Check ($closed.CpuPercent -lt 0.1) 'next to nothing is used in the background'
 [void]$show.Set()
+Wait-For { (Web).Count -gt 0 }
 Start-Sleep 6
 $app.Refresh()
 Check ((Web).Count -gt 0) 'the window opens again'
@@ -94,7 +105,18 @@ $app.Refresh()
 Check ($app.MainWindowHandle -ne 0) 'from where it comes back'
 Shot 'restored'
 [void]$app.CloseMainWindow()
-Start-Sleep 3
+Wait-For { (Web).Count -eq 0 }
+[void]$show.Set()
+Wait-For { Has-Window } 20
+[void]$app.CloseMainWindow()   # while it is still starting
+Start-Sleep 5
+Wait-For { (Web).Count -eq 0 }
+Check ((Web).Count -eq 0) 'nothing is left either after closing it while it opens'
+Check (-not (Has-Window)) 'and there is no message'
 Stop-Process $app
-if (Test-Path "$folder\data\log.txt") { Get-Content "$folder\data\log.txt" }
+if (Test-Path "$folder\data\log.txt") {
+    $log = Get-Content "$folder\data\log.txt"
+    $log
+    Check (-not ($log -match 'Window:')) 'nothing went wrong with the window'
+}
 if ($failed) { exit 1 }

@@ -327,7 +327,9 @@ export const sayHtml = (actions, lost = [], winner = () => '') =>
   actions
     .map((action) => {
       const [name, value] = say(action);
-      const why = unusable(action.t) ? whyUnusable() : lost.includes(action.t) && `Set by the rule ${winner(action.t)}`;
+      const why = unusable(action.t)
+        ? whyUnusable()
+        : lost.includes(action.t) && (winner(action.t) ? `Set by the rule ${winner(action.t)}` : 'Changed since the rule started');
       return `<span${why ? ` class="lost" data-why="${esc(why)}"` : ''}>${name ? `<i>${esc(name)}</i>` : ''}${esc(value)}</span>`;
     })
     .join('');
