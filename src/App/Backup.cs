@@ -71,7 +71,11 @@ namespace DacEqSwitcher
 
         static T Open<T>(string file, Func<ZipArchive, T> read)
         {
-            try { using (var zip = new ZipArchive(File.OpenRead(file), ZipArchiveMode.Read)) return read(zip); }
+            try
+            {
+                using (var from = File.OpenRead(file))   // by itself: a file that is no zip would stay open
+                using (var zip = new ZipArchive(from, ZipArchiveMode.Read)) return read(zip);
+            }
             catch (Exception ex) when (ex is InvalidDataException || ex is FormatException || ex is InvalidCastException || ex is ArgumentException || ex is NotSupportedException) { throw NotOne(file); }
         }
 
