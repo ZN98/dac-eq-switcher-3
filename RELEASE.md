@@ -1,27 +1,27 @@
-**New**
-- Sample rate and bit depth can be changed from Home, a rule, a hotkey or the tray menu.
-- App settings can back up and restore everything, and reset the app or the DAC.
-- App settings says when TOPPING has new firmware for the DAC. It is installed from TOPPING's page.
-- Level bars for left and right on the EQ pages, next to the preamp. L or R turns red when that side clips. They need DAC firmware 16.19 or newer.
-- Numbers can be typed everywhere, also the volume on Home. Escape undoes what was typed.
-- Local PEQ output routing has a button for each output, and can be used in rules, hotkeys and the tray menu.
-- The tray menu has its own window to edit it in.
+**Local PEQ**
+- The three Local PEQ profiles in the DAC can be edited, renamed, imported, exported and reset. Changes are stored in the DAC at once, and read back to make sure.
+- A copy of the profiles as they were is stored in the settings folder before anything can be changed.
 
-**Look**
-- New icon, and calmer colors.
-- The spectrum on Home is a line that follows the music more closely.
-- Swap L/R is a switch beside the EQ switch. The left and right channels show "Channel preamp".
-- Settings that are not available are greyed, and most of them say why on DAC settings.
+**Snapshots**
+- A snapshot saves the complete setup under a name: all DAC settings, the EQ, the sample rate and the bit depth. Recall it from Home, with a hotkey or from the tray menu.
 
-**Wording and behavior**
-- One name for each thing throughout the app, and clearer explanations on DAC settings.
-- Switching between Equalizer APO and Local PEQ says what will be disabled.
-- Rule times are always 24-hour. "8", "930" and "10 pm" can be typed as well.
-- Long profile names no longer push buttons off the page.
-- A volume in a rule or hotkey that is not a number keeps what it was, instead of becoming 0dB.
+**Fixed 0dB**
+- It can be used in rules, hotkeys and the tray menu, always together with its output. It asks when it is added.
+- The switch on DAC settings only asks the first time.
 
-**Not ready yet**
-- Local PEQ profiles can be chosen, but not edited in the app.
-- Snapshots on Home is greyed until it works.
+**Rules**
+- A local scene or snapshot that is recalled takes priority over a rule that is active.
+- The volume of a rule also applies to an output that is selected later, and each output gets its own volume back.
+- Settings changed by hand during a rule go back when it ends. Volumes stay where they were put.
+- Closing the app during a rule no longer makes its changes permanent.
+- Editing a rule that is active only applies what was changed.
+- Two rules that would keep undoing each other cannot be saved.
+
+**Fixed**
+- The spectrum and the sample rate work on PCs where the DAC was not found among the playback devices.
+- Linked volumes are linked again after a rule, and both are shown correctly while they fade.
+- Turning the knob right after a volume change in the app shows at once.
+- Pausing puts back what a held hotkey had changed.
+- Solo ends when the window is minimized.
 
 To update, use "Check for updates" in App settings. Your EQs, rules and settings stay.
