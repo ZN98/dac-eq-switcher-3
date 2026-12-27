@@ -549,7 +549,7 @@ def local_peq(app, shots):
     check(page.inner_text('#eqWith') == 'Local PEQ' and page.text_content('#apo .v') == 'On', 'it says so beside the pages')
     snap(app, shots, 'local-set')
     go(app, 'home')
-    check(page.is_disabled('#eqPick') and page.locator('#graph path[fill=none]').count() == 0, 'no profile and no curve on Home')
+    check(page.locator('#eqPick option').all_inner_texts() == ['EQ1', 'EQ2', 'EQ3'] and page.is_enabled('#eqPick'), 'the profiles of the DAC on Home')
     app.do(lambda p: p.click('#eqOn'), 700)
     check(app.ask()['peq'] == 0, 'EQ turns it off')
     app.do(lambda p: p.click('#eqOn'), 700)
@@ -580,6 +580,137 @@ def local_peq(app, shots):
     app.do(lambda p: p.click('[data-key=localPeq] [data-v="0"]'))
     app.do(lambda p: p.click('#dialog .main'), 900)
     check(app.ask()['peq'] == 0 and page.get_attribute('#eqPage', 'data-page') == 'eq', 'back to Equalizer APO')
+    check(app.ask()['mistakes'] == '', 'nothing wrong was sent to the DAC')
+
+
+def peq_profiles(app, shots):
+    """Editing the EQs that are stored in the DAC."""
+    page = app.page
+    go(app, 'set')
+    app.do(lambda p: p.click('[data-key=localPeq] [data-v="1"]'))
+    app.do(lambda p: p.click('#dialog .main'), 900)
+    go(app, 'peq')
+    check(page.is_hidden('#noPeq') and page.locator('#peqFilters .filter').count() == 0, 'an empty one')
+    app.do(lambda p: p.click('#peqFilters .add'))
+    app.do(lambda p: p.fill('#peqFilters [data-field=g]', '-4.5'))
+    app.do(lambda p: p.keyboard.press('Enter'), 500)
+    check(app.ask()['peqs'][0].startswith('EQ1|0:PK 1000 -4.5 1.41 True|0:PK 1000 -4.5'), f"a filter is in the DAC: {app.ask()['peqs'][0]}")
+    app.do(lambda p: p.click('#p-peq [data-side=R]'))
+    app.do(lambda p: p.fill('#peqPreamp', '-3'))
+    app.do(lambda p: p.keyboard.press('Enter'), 500)
+    check(app.ask()['peqs'][0] == 'EQ1|0:PK 1000 -4.5 1.41 True|-3:PK 1000 -4.5 1.41 True', 'a preamp for one side')
+    app.do(lambda p: p.click('#peqMenu'))
+    app.do(lambda p: p.click('#menu button:has-text("Rename")'))
+    app.do(lambda p: p.fill('#dialog input', 'Bright room set'))
+    check(len(page.input_value('#dialog input')) == 14, 'a name as long as the DAC has room for')
+    app.do(lambda p: p.fill('#dialog input', 'Room'))
+    app.do(lambda p: p.click('#dialog .main'), 2500)
+    check(page.inner_text('#peqs option:checked') == 'EQ1: Room' and app.ask()['peqs'][0].startswith('Room|'), 'its name')
+    check(page.get_attribute('#p-peq [data-side=R]', 'aria-pressed') == 'true', 'the page stays where it was after the DAC was asked')
+    snap(app, shots, 'peq-profile')
+    app.tell('!files ' + shot_file(shots, 'In.txt', 'Preamp: -2 dB\r\nFilter: ON LSC Fc 100 Hz Gain 3 dB Q 0.7\r\n'))
+    app.do(lambda p: p.click('#peqImport'), 600)
+    check(app.ask()['peqs'][0] == 'Room|-2:LS 100 3 0.7 True|-2:LS 100 3 0.7 True' and page.locator('#peqFilters .filter').count() == 1, 'from a file')
+    app.tell('!files ' + shot_file(shots, 'Bad.txt', 'Preamp: -30 dB\r\nFilter: ON PK Fc 100 Hz Gain 3 dB Q 0.7\r\n'))
+    app.do(lambda p: p.click('#peqImport'), 600)
+    check(page.inner_text('#note').startswith('Could not import Bad.txt. Its preamp'), page.inner_text('#note'))
+    app.tell('!files ')
+    app.do(lambda p: p.select_option('#peqs', '1'), 900)
+    check(app.ask()['peq'] == 2 and page.locator('#peqFilters .filter').count() == 0, 'another one')
+    app.tell('!peq 1')
+    app.do(lambda p: None, 900)
+    check(page.locator('#peqFilters .filter').count() == 1, 'changed elsewhere, the page shows it')
+    app.tell('!keeps on')
+    app.do(lambda p: p.click('#peqFilters .filter [data-m]'), 3000)
+    check(page.inner_text('#note') == 'Could not save the change to the DAC' and page.get_attribute('#peqFilters .filter [data-m]', 'aria-pressed') == 'false', 'what the DAC refuses is said, and undone')
+    app.tell('!keeps off')
+    app.do(lambda p: p.click('#peqMenu'))
+    app.do(lambda p: p.click('#menu button:has-text("Reset")'))
+    app.do(lambda p: p.click('#dialog .main'), 900)
+    check(app.ask()['peqs'][1] == 'EQ2|0:|0:' and page.locator('#peqFilters .filter').count() == 0, 'reset')
+    check(app.ask()['mistakes'] == '', 'nothing wrong was sent to the DAC')
+
+
+def shot_file(shots, name, text):
+    import os, tempfile
+    path = os.path.join(tempfile.mkdtemp(), name)
+    with open(path, 'w', newline='') as f:
+        f.write(text)
+    return path
+
+
+def snapshots(app, shots):
+    page = app.page
+    go(app, 'home')
+
+    def save(name):
+        app.do(lambda p: p.click('#snapshot'))
+        app.do(lambda p: p.click('#menu button:has-text("Save as new snapshot")'))
+        app.do(lambda p: p.fill('#dialog input', name))
+        app.do(lambda p: p.click('#dialog .main'), 300)
+
+    on = lambda: page.inner_text('#snapshot span') if 'on' in (page.get_attribute('#snapshot', 'class') or '').split() else None
+    check(page.is_enabled('#snapshot') and on() is None, 'none at first')
+    save('Phones')
+    check(on() == 'Phones', 'saved, its name is on the button')
+    app.do(lambda p: p.select_option('#eqPick', 'Night'), 300)
+    check(on() is None, 'until something is changed')
+    save('Late')
+    app.do(lambda p: p.click('#snapshot'))
+    snap(app, shots, 'snapshots')
+    app.do(lambda p: p.click('#menu button:has-text("Phones")'), 1500)
+    check(on() == 'Phones' and page.input_value('#eqPick') != 'Night', 'recalled')
+    app.do(lambda p: p.click('#snapshot'))
+    app.do(lambda p: p.click('#menu button[aria-label="More for Late"]'))
+    app.do(lambda p: p.click('#menu button:has-text("Rename")'))
+    app.do(lambda p: p.fill('#dialog input', 'phones'))
+    check(page.is_disabled('#dialog .main'), 'no two with the same name')
+    app.do(lambda p: p.fill('#dialog input', 'Evening'))
+    app.do(lambda p: p.click('#dialog .main'), 300)
+    check(app.ask()['snapshots'] == ['Phones', 'Evening'], 'renamed')
+
+    go(app, 'hotkeys')
+    app.do(lambda p: p.click('#newHotkey'))
+    app.do(lambda p: p.keyboard.press('Control+Alt+s'))
+    app.do(lambda p: p.click('#hotkeyDialog [data-add]'))
+    app.do(lambda p: p.click('#menu [data-key=snapshot]'))
+    check(page.locator('#hotkeyDialog [data-list=do] select').count() == 1, 'only which one')
+    app.do(lambda p: p.select_option('#hotkeyDialog [data-list=do] select', label='Evening'))
+    app.do(lambda p: p.click('#hotkeyDialog [data-add]'))
+    check(page.is_disabled('#menu [data-key=mute]') and page.is_enabled('#menu [data-key=notify]'), 'nothing goes with it but a notification')
+    snap(app, shots, 'snapshot-hotkey')
+    app.do(lambda p: p.keyboard.press('Escape'))
+    app.do(lambda p: p.click('#hotkeyDialog .main'), 300)
+    check('Recall snapshot' in page.inner_text('#hotkeys') and 'Evening' in page.inner_text('#hotkeys'), 'in the list')
+    app.tell('!press 3 83')
+    app.do(lambda p: None, 1500)
+    go(app, 'home')
+    check(on() == 'Evening' and page.input_value('#eqPick') == 'Night', 'the hotkey recalls it')
+
+    go(app, 'set')
+    app.do(lambda p: p.click('[data-act=tray]'))
+    app.do(lambda p: p.click('#newItem'))
+    app.do(lambda p: p.click('#trayDialog [data-add]'))
+    app.do(lambda p: p.click('#menu [data-key=snapshot]'))
+    check(page.input_value('#trayDialog .named input') == 'Recall snapshot', 'an item of the tray menu to choose one')
+    app.do(lambda p: p.click('#trayDialog .main'), 300)
+
+    go(app, 'eq')
+    app.do(lambda p: p.select_option('#p-eq select', 'Night'), 400)
+    app.do(lambda p: p.click('#p-eq [aria-label=More]'))
+    app.do(lambda p: p.click('#menu button:has-text("Delete")'))
+    check('The snapshot Evening uses it and will be set to None.' in page.inner_text('#dialog'), page.inner_text('#dialog'))
+    app.do(lambda p: p.click('#dialog [data-cancel]'))
+
+    go(app, 'home')
+    app.do(lambda p: p.click('#snapshot'))
+    app.do(lambda p: p.click('#menu button[aria-label="More for Evening"]'))
+    app.do(lambda p: p.click('#menu button:has-text("Delete")'))
+    check('Hotkeys and menu items that recall it will also be deleted.' in page.inner_text('#dialog'), 'it says what goes with it')
+    app.do(lambda p: p.click('#dialog .main'), 400)
+    check(app.ask()['snapshots'] == ['Phones'] and on() is None, 'deleted')
+    go(app, 'hotkeys')
+    check('No hotkeys' in page.inner_text('#hotkeys'), 'and the hotkey')
     check(app.ask()['mistakes'] == '', 'nothing wrong was sent to the DAC')
 
 
@@ -963,7 +1094,7 @@ def reasons(app, shots):
     check(page.is_hidden('#away'), 'and back')
 
 
-TESTS = [pages, side, reasons, home, dac_settings, typed_values, fields, eq_profiles, impulse_response, local_peq, rules, hotkeys, settings]
+TESTS = [pages, side, reasons, home, dac_settings, typed_values, fields, eq_profiles, impulse_response, local_peq, peq_profiles, snapshots, rules, hotkeys, settings]
 
 if __name__ == '__main__':
     main()

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -31,6 +32,8 @@ namespace DacEqSwitcher
 
         readonly IRuleTarget target;
         readonly List<Held> held = new List<Held>();
+        readonly Dictionary<Rule, HashSet<string>> quiet = new Dictionary<Rule, HashSet<string>>();   // what rules leave alone until they end, because a snapshot was recalled
+        Func<string, bool> recalled;
         bool running;
 
         public RuleEngine(IRuleTarget target) => this.target = target;
@@ -42,7 +45,9 @@ namespace DacEqSwitcher
         public bool HoldsEq => held.Any(h => h.Type == "eq");
 
         /// True if a higher rule sets the same thing.
-        public bool Overridden(Rule rule, string type) => Live.Contains(rule) && held.Any(h => h.Type == type && h.By != rule);
+        public bool Overridden(Rule rule, string type) => Live.Contains(rule) && (IsQuiet(rule, type) || held.Any(h => h.Type == type && h.By != rule));
+
+        bool IsQuiet(Rule rule, string type) => quiet.TryGetValue(rule, out var types) && types.Contains(type);
 
         /// The EQ to go back to when the rule that sets it ends.
         public string EqAfter { set { foreach (var h in held.Where(h => h.Type == "eq")) h.Was = value; } }
@@ -61,6 +66,16 @@ namespace DacEqSwitcher
         /// What a rule sets is set anew with the next check, because it could not be done before.
         public void Again(string type) { foreach (var h in held.Where(h => h.Type == type)) h.Asked = null; }
 
+        /// The user recalled a snapshot. What it saves stays as it is now: nothing goes back, and the rules that match now, or start because
+        /// of it, leave that alone until they end.
+        public List<string> Recalled(IList<Rule> rules, Func<string, bool> saves)
+        {
+            held.RemoveAll(h => saves(h.Type));
+            recalled = saves;
+            try { return Run(rules); }
+            finally { recalled = null; }
+        }
+
         /// Checks all rules. Returns the names of the ones that started.
         public List<string> Run(IList<Rule> rules)
         {
@@ -75,6 +90,8 @@ namespace DacEqSwitcher
                     bool changed = !now.SequenceEqual(Live);
                     started.AddRange(now.Except(Live).Select(r => r.Name));
                     Live = now;
+                    foreach (var ended in quiet.Keys.Except(now).ToList()) quiet.Remove(ended);
+                    if (recalled != null) foreach (var rule in now) quiet[rule] = new HashSet<string>(rule.Do.Select(a => a.Type).Where(recalled));
                     changed |= Apply(now);
                     if (!changed) break;
                 }
@@ -88,7 +105,7 @@ namespace DacEqSwitcher
             var wanted = new Dictionary<string, KeyValuePair<Rule, object>>();
             foreach (var rule in now)
                 foreach (var a in rule.Do)
-                    if (!wanted.ContainsKey(a.Type)) wanted[a.Type] = new KeyValuePair<Rule, object>(rule, a.Value);
+                    if (!wanted.ContainsKey(a.Type) && !IsQuiet(rule, a.Type)) wanted[a.Type] = new KeyValuePair<Rule, object>(rule, a.Value);
 
             bool changed = false;
             foreach (var h in held.Where(h => !wanted.ContainsKey(h.Type)).OrderByDescending(h => ChangeOrder.Of(h.Type)).ToList())   // back in the opposite order

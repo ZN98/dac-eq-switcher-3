@@ -22,7 +22,7 @@ namespace DacEqSwitcher
     {
         const int StateDelayMs = 15;       // changes that come together are sent together
         const string EqFiles = "EQ files|*.txt;*.cfg;*.csv;*.peace;*.wav;*.flac;*.ogg;*.oga;*.opus;*.aif;*.aiff;*.aifc;*.w64;*.rf64;*.caf;*.mp3;*.au;*.snd|All files|*.*";
-        const string Presets = "Equalizer APO preset|*.txt", Programs = "Programs|*.exe", Backups = "Backups|*.zip";
+        const string FilterFiles = "EQ files|*.txt;*.cfg;*.peace|All files|*.*", Presets = "Equalizer APO preset|*.txt", Programs = "Programs|*.exe", Backups = "Backups|*.zip";
 
         readonly App app;
         readonly IUiHost host;
@@ -36,6 +36,7 @@ namespace DacEqSwitcher
             this.host = host;
             send = new Later(SendState);
             app.Changed += OnChanged;
+            app.PeqRefused += TellPeqRefused;
             app.Dac.LevelsRead += SendLevels;
             app.Listener.Heard += SendSpectrum;
         }
@@ -79,6 +80,8 @@ namespace DacEqSwitcher
             if (awake) host.Post(Json.Write(new Obj { ["t"] = "levels", ["left"] = levels.Left, ["right"] = levels.Right, ["clips"] = new List<object> { levels.LeftClips, levels.RightClips } }));
         }
 
+        void TellPeqRefused() => host.Post(Json.Write(new Obj { ["t"] = "problem", ["text"] = "Could not save the change to the DAC" }));
+
         Obj State()
         {
             var dac = app.Dac;
@@ -96,6 +99,9 @@ namespace DacEqSwitcher
                 ["v"] = values,
                 ["micMute"] = app.MicMuted, ["micVol"] = app.MicVolume,
                 ["eq"] = app.Eq, ["eqOn"] = app.EqOn, ["localPeq"] = app.UsesPeq, ["hasPeq"] = app.HasPeq, ["eqVersion"] = app.EqVersion, ["eqs"] = app.Eqs.Names(),
+                ["snapshots"] = settings.Snapshots.Select(s => (object)s.Name).ToList(), ["snapshot"] = app.CurrentSnapshot,
+                ["snapshotEqs"] = settings.Snapshots.Select(s => (object)s.Eq).ToList(),
+                ["peqs"] = app.UsesPeq ? dac.Peqs?.Select(p => (object)p.ToJson()).ToList() : null, ["peqAt"] = app.PeqAt, ["peqVersion"] = app.PeqVersion, ["peqReadOnly"] = !app.MayEditPeqs,
                 ["rules"] = settings.Rules.Select(r => r.ToJson()).ToList(),
                 ["live"] = (app.Paused ? new List<Rule>() : app.LiveRules).Select(r => settings.Rules.IndexOf(r)).ToList(),
                 ["lost"] = settings.Rules.Select(r => r.Do.Where(a => app.Overridden(r, a.Type)).Select(a => a.Type).ToList()).ToList(),
@@ -152,6 +158,7 @@ namespace DacEqSwitcher
             {
                 case "eq": return "Could not change the EAPO profile";
                 case "peq": return "Could not change the Local PEQ profile";
+                case "snapshot": return "Could not save or recall the snapshot";
                 case "rules": return "Could not save the rules";
                 case "hotkeys": case "keys": return "Could not save the hotkeys";
                 case "tray": return "Could not save the tray icon menu";
@@ -193,6 +200,20 @@ namespace DacEqSwitcher
                 case "eq.export": return Export(name);
                 case "eq.curves": return app.Curves(c.Items("at").OfType<double>().ToArray());
                 case "eq.invalid": return app.InvalidFiles(name);
+
+                // the DAC's own EQs
+                case "peq.pick": app.PickPeq(c.Int("at")); return null;
+                case "peq.save": app.SavePeq(c.Int("at"), c.Sub("eq")); return null;
+                case "peq.rename": app.RenamePeq(c.Int("at"), name); return null;
+                case "peq.restore": app.ResetPeq(c.Int("at")); return null;
+                case "peq.export": return ExportPeq(c.Int("at"));
+                case "peq.import": return ImportPeq(c.Int("at"));
+
+                // snapshots
+                case "snapshot.save": app.SaveSnapshot(name); return null;
+                case "snapshot.recall": app.RecallSnapshot(name); return null;
+                case "snapshot.rename": app.RenameSnapshot(c.Str("from"), name); return null;
+                case "snapshot.delete": app.DeleteSnapshot(name); return null;
 
                 // rules
                 case "rules": app.SetRules(c.Items("rules").OfType<Obj>().Select(Rule.FromJson).Where(r => r != null).ToList()); return null;
@@ -278,6 +299,24 @@ namespace DacEqSwitcher
         }
 
         /// Where it was saved, or null.
+        object ExportPeq(int at)
+        {
+            string name = EqStore.Clean(app.Dac.Peqs[at].Name);
+            string file = host.SaveFile((name == "" ? "EQ" + (at + 1) : name) + ".txt", Presets);
+            if (file == null) return null;
+            app.ExportPeq(at, file);
+            return Path.GetFileName(file);
+        }
+
+        /// What to tell the user, or null.
+        object ImportPeq(int at)
+        {
+            string file = host.OpenFiles(FilterFiles, false).FirstOrDefault();
+            string problem = file == null ? null : app.ImportPeq(at, file);
+            return problem == null ? null : "Could not import " + Path.GetFileName(file) + ". " + problem;
+        }
+
+        /// Where it was saved, or null.
         object SaveBackup()
         {
             string file = host.SaveFile(Program.Name + " backup " + DateTime.Now.ToString("yyyy-MM-dd") + ".zip", Backups);
@@ -314,6 +353,7 @@ namespace DacEqSwitcher
         public void Dispose()
         {
             app.Changed -= OnChanged;
+            app.PeqRefused -= TellPeqRefused;
             app.Dac.LevelsRead -= SendLevels;
             app.Listener.Heard -= SendSpectrum;
             app.Listener.Model = null;

@@ -11,7 +11,7 @@ namespace DacEqSwitcher.Tests
     sealed class SimDac : IDacLink
     {
         const int Output = 0x810A, Cycle = 0x810D;
-        static readonly int[] safeToRead = { Output, 0x7100, 0x1204, 0x1206 };
+        static readonly int[] safeToRead = { Output, 0x7100, 0x1204, 0x1206, 0x1106 };
 
         readonly object gate = new object();
         readonly Queue<byte[]> reports = new Queue<byte[]>();
@@ -41,6 +41,57 @@ namespace DacEqSwitcher.Tests
         public uint MicMuted, MicVolume = 70, MetersOn;
         public uint Peq { get { lock (gate) return values[0x1204] == 6 ? values[0x1206] + 1 : 0; } }
 
+        /// Its own EQs as it stores them: name, preamps, then type and gain, frequency and Q of 11 filters for left and for right, and four more.
+        public readonly uint[][] Peqs = Enumerable.Range(1, 3).Select(n => FlatPeq("EQ" + n)).ToArray();
+        public bool KeepsPeqs;     // doesn't take changes of them
+        public int PeqWrites;
+        uint peqNamed;
+
+        static uint[] FlatPeq(string name)
+        {
+            var w = new uint[78];
+            for (int i = 0; i < name.Length; i++) w[i / 4] |= (uint)name[i] << i % 4 * 8;
+            w[3] |= 11u << 24;
+            w[4] = w[6] = 1;
+            w[5] = w[7] = 0x2000000;
+            for (int i = 0; i < 22; i++) SetFilter(w, i / 11, i % 11, 1, 632, 0, 0.707, false);
+            return w;
+        }
+
+        public static void SetFilter(uint[] w, int side, int i, int type, int hz, double gain, double q, bool on)
+        {
+            int at = 8 + 33 * side + 3 * i;
+            w[at] = (on ? 1u : 0) | (uint)type << 8 | (uint)((int)Math.Round(gain * 10) & 0xFF) << 16;
+            w[at + 1] = (uint)hz;
+            w[at + 2] = (uint)Math.Round(q * 10000);
+        }
+
+        void ReportPeqs()
+        {
+            Report(0x1106, 3, 0, 2);
+            Report(0x1106, 0, 1, 2);
+            foreach (var w in Peqs) for (int i = 0; i < w.Length; i++) Report(0x1106, w[i], i, w.Length);
+        }
+
+        void SetPeq(int cmd, uint value)
+        {
+            PeqWrites++;
+            if (KeepsPeqs) return;
+            var w = Peqs[values[0x1206]];
+            int number = cmd & 0xFF;
+            if (cmd >> 8 == 0x9C) { if (number < 1 || number > 4) Mistakes.Add("preamp " + number); else w[number % 2 == 1 ? 4 + number : 2 + number] = value; return; }
+            int at = 8 + 33 * (number > 5 ? 1 : 0) + 3 * ((cmd >> 8) - 0x91);
+            if (number < 1 || number > 10) Mistakes.Add("filter setting " + number);
+            switch ((number - 1) % 5)
+            {
+                case 0: if (value < 1 || value > 5) Mistakes.Add("filter type " + value); w[at] = w[at] & ~0xFF00u | value << 8; break;
+                case 1: if (value < 20 || value > 20000) Mistakes.Add("filter frequency " + value); w[at + 1] = value; break;
+                case 2: if (Math.Abs((int)value) > 120) Mistakes.Add("filter gain " + (int)value); w[at] = w[at] & ~0xFF0000u | (value & 0xFF) << 16; break;
+                case 3: if (value < 1000 || value > 150000) Mistakes.Add("filter Q " + value); w[at + 2] = value; break;
+                case 4: if (value > 1) Mistakes.Add("filter on " + value); w[at] = w[at] & ~0xFFu | value; break;
+            }
+        }
+
         /// Which resets were done, in order. While it is busy with one it reports that as its state.
         public string Resets = "";
         const int ResetMs = 2200;
@@ -69,6 +120,10 @@ namespace DacEqSwitcher.Tests
         public uint OutputFrame(int frame) { lock (gate) return output[frame]; }
         public uint CycleFrame(int frame) { lock (gate) return cycle[frame]; }
         public double Decibels(int frame) => OutputFrame(frame) / 10.0 - 99;
+
+        /// The highest volume that line out or headphones played at.
+        public uint Loudest;
+        void Hear() { if ((output[2] & 3) != 0) Loudest = Math.Max(Loudest, output[(output[2] & 3) == 3 ? 5 : (output[2] & 3) == 2 ? 3 : 4]); }
 
         /// Someone changes something on the DAC itself.
         public void TurnedTo(int cmd, uint value) { lock (gate) { values[cmd] = value; Report(cmd, value); } }
@@ -187,10 +242,12 @@ namespace DacEqSwitcher.Tests
                 {
                     if (!safeToRead.Contains(cmd)) Mistakes.Add("asked for " + cmd.ToString("X4"));
                     else if (cmd == Output) ReportOutput();
+                    else if (cmd == 0x1106) ReportPeqs();
                     else Report(cmd, values[cmd]);
                     return;
                 }
                 Written++;
+                if (cmd >= 0x9100 && cmd <= 0x9CFF) { SetPeq(cmd, value); return; }
                 switch (cmd)
                 {
                     case 0x1101: connected = true; return;
@@ -204,6 +261,11 @@ namespace DacEqSwitcher.Tests
                         values[0x1206] = value;
                         values[0x1204] = 6;
                         Report(cmd, value);
+                        return;
+                    case 0x110C: peqNamed = value; return;
+                    case 0x110D:
+                        if (count != 4 || index > 3) Mistakes.Add("name frame " + index + " of " + count);
+                        Peqs[peqNamed][index] = index < 3 ? value : Peqs[peqNamed][3] & 0xFF000000 | value & 0xFFFFFF;
                         return;
                     case 0x7700: StoreScene(value); return;
                     case 0x7800: RecallScene(value); return;
@@ -226,6 +288,7 @@ namespace DacEqSwitcher.Tests
                             return;
                         }
                         output[index] = value;
+                        Hear();
                         ReportOutput();
                         return;
                     case Cycle:

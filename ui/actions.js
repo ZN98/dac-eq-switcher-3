@@ -53,6 +53,12 @@ const SHARED = {
     options: () => Array.from({ length: S.dac.scenes }, (_, i) => [i + 1, 'C' + (i + 1)]),
     start: () => 1,
   },
+  snapshot: {
+    name: 'Recall snapshot',
+    kind: 'list',
+    options: () => S.snapshots.map((name) => [name, name]),
+    start: () => S.snapshot ?? S.snapshots[0],
+  },
   outs: { name: 'Output', kind: 'list', options: () => outputs(), start: () => S.v[outputKey()] },
   input: { name: 'Input', kind: 'list', options: () => numbered(inputs()) },
   gain: { name: 'Headphone gain', kind: 'list', options: () => numbered(['Low', 'High']) },
@@ -114,6 +120,7 @@ const HAND = [
 const KEYS = [
   [
     ['EQ', ['eq', 'peq', 'eqOn']],
+    ['Snapshots', ['snapshot']],
     ['Local scenes', ['scene']],
     ['Input', ['input']],
   ],
@@ -214,7 +221,26 @@ function withRest(usual, advanced) {
 /** For the EQ that isn't used: Settings says whether it is Equalizer APO's or the DAC's own. */
 export const unusable = (t) => (S.localPeq ? t === 'eq' : t === 'peq' || t === 'peqRoute');
 
+/** A snapshot sets everything, so it is the only thing that is done. Notifying goes along with it. */
+const isAlone = (t, used) => {
+  const others = used.filter((other) => other !== 'notify');
+  return t !== 'notify' && (t === 'snapshot' ? others.length > 0 : others.includes('snapshot'));
+};
+
 const whyUnusable = () => `EQ mode is ${S.localPeq ? 'Local PEQ' : 'Equalizer APO'} in App settings`;
+
+function whyNot(key, used) {
+  const why = unusable(key)
+    ? whyUnusable()
+    : used.includes(key)
+      ? 'Already added'
+      : isAlone(key, used)
+        ? 'A snapshot cannot be combined with other actions'
+        : key === 'snapshot' && !S.snapshots.length
+          ? 'No snapshots'
+          : '';
+  return { disabled: !!why, why };
+}
 
 /**
  * Opens the menu for adding to where: one of MENUS. used: what is there already, which is greyed out.
@@ -234,8 +260,7 @@ export function addMenu(button, where, used, nameOf, add, known = {}) {
             items: keys.map((key) => ({
               key,
               label: nameOf(key),
-              disabled: used.includes(key) || unusable(key),
-              why: unusable(key) ? whyUnusable() : used.includes(key) ? 'Already added' : '',
+              ...whyNot(key, used),
               act: () => add(key),
             })),
           })),
@@ -415,6 +440,8 @@ const CHOOSE = ['choose', null, 'Choose from a list'];
 /** The ways there are. where: 'hotkeys' or 'tray'. chooses: another action of the same item opens a list already. */
 function hows(t, where, chooses) {
   const all = waysOf(t);
+  const only = t === 'snapshot' ? all.filter(([how]) => how === 'set') : null;
+  if (only) return where === 'tray' ? [CHOOSE, ...only] : only;
   // no scene to go back to when the key is let go
   if (where === 'hotkeys') return all.filter(([how]) => !(t === 'scene' && how === 'hold'));
   const lists = !chooses && (t === 'eq' || t === 'scene' || t === 'rate' || t in S.dac.choices);
@@ -460,6 +487,7 @@ function howControls(action, list) {
   if (kind === 'none') return '';
   const chosen = list.findIndex((one) => isWay(one, action));
   const way = select('how', `How ${name} changes`, numbered(list.map(([, , words]) => words)), chosen);
+  if (list.length === 1) return valueControl(action);
   if (kind === 'switch') return way;
   if (isLeast(action)) return way;
   if (isStep(how)) return way + number('Step', v, STEPS[kind]);

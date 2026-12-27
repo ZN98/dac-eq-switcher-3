@@ -26,6 +26,15 @@ namespace DacEqSwitcher
             return actions == null || string.IsNullOrWhiteSpace(name) ? null : new MenuEntry { Name = name, Do = actions };
         }
 
+        const string SnapshotName = "Recall snapshot ";
+
+        /// A snapshot got another name. An item that is called after it follows.
+        public void RenameSnapshot(string from, string to)
+        {
+            foreach (var a in Do) a.RenameSnapshot(from, to);
+            if (Name == SnapshotName + from) Name = SnapshotName + to;
+        }
+
         /// An EQ got another name, or null: it was deleted. An item that is called after it follows.
         public void RenameEq(string from, string to)
         {
@@ -85,7 +94,7 @@ namespace DacEqSwitcher
 
         static readonly Dictionary<string, string> names = new Dictionary<string, string>
         {
-            { "eq", "EAPO profile" }, { "peq", "Local PEQ profile" }, { "scene", "Local scene" }, { "input", "Input" }, { "outs", "Output" }, { "gain", "Headphone gain" },
+            { "eq", "EAPO profile" }, { "peq", "Local PEQ profile" }, { "scene", "Local scene" }, { "snapshot", "Snapshot" }, { "input", "Input" }, { "outs", "Output" }, { "gain", "Headphone gain" },
             { "filter", "PCM filter" }, { "mute", "DAC mute" }, { "micMute", "Microphone mute" }, { "bright", "Screen brightness" }, { "power", "DAC power" },
             { "rate", "Sample rate" },
         };
@@ -107,6 +116,7 @@ namespace DacEqSwitcher
         static IEnumerable<KeyValuePair<object, string>> Choices(App app, string type)
         {
             if (type == "eq") return app.Eqs.Names().Concat(new[] { Settings.NoEq }).Select(n => new KeyValuePair<object, string>(n, Settings.EqName(n)));
+            if (type == "snapshot") return app.Settings.Snapshots.Select(s => new KeyValuePair<object, string>(s.Name, s.Name));
             if (type == "scene") return Enumerable.Range(1, app.Dac.Model.Scenes).Select(n => new KeyValuePair<object, string>((double)n, "C" + n));
             if (type == "rate") return app.Among(type).Select(r => new KeyValuePair<object, string>(r, ((double)r / 1000).ToString(System.Globalization.CultureInfo.InvariantCulture) + "kHz"));
             var all = app.Dac.Model.Choices(type);
@@ -118,6 +128,7 @@ namespace DacEqSwitcher
         {
             if (type == "eq") return !app.UsesPeq;
             if (type == "eqOn" && !app.UsesPeq) return app.Eq != Settings.NoEq;
+            if (type == "snapshot") return app.Dac.Known && app.Settings.Snapshots.Count > 0;
             if (!app.Dac.Known || (type == "peq" || type == "peqRoute") && !app.UsesPeq) return false;
             if (type == "micMute") { app.Get(type); return app.MicMuted != null; }   // Get looks first
             if (app.Get(type) == null) return false;

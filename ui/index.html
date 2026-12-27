@@ -137,7 +137,7 @@
           <button class="ic push" id="peqMenu" aria-label="More" aria-haspopup="menu"><svg class="i"><use href="#i-more"/></svg></button>
           <label class="power">EQ<input type="checkbox" class="sw" id="peqOn" aria-label="Local PEQ"></label>
         </header>
-        <div id="noPeq" class="empty"><h2>Local PEQ profiles cannot be edited here yet</h2><p>Choose EQ1, EQ2 or EQ3 in DAC settings.</p></div>
+        <div id="noPeq" class="empty"><h2>Local PEQ profiles not available</h2><p>Could not read them from the DAC.</p></div>
         <svg id="peqGraph" role="img" aria-label="Frequency response of this EQ"></svg>
         <div id="points"></div>
         <div class="tools">
@@ -151,6 +151,7 @@
         </div>
         <div id="peqFilters"></div>
         <footer>
+          <span id="peqReadOnly" hidden>Read-only: could not back up the profiles in the DAC</span>
           <span id="clips" role="status" hidden>The response exceeds 0dB and may cause clipping</span>
           <button class="quiet push" id="peqImport"><svg class="i"><use href="#i-import"/></svg>Import</button>
         </footer>

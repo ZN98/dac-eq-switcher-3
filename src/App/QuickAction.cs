@@ -36,7 +36,7 @@ namespace DacEqSwitcher
             o.TryGetValue("v", out var value);
             o.TryGetValue("among", out var among);
             bool listed = how == How.Next || how == How.Previous || how == How.Choose;
-            if (!listed && how != How.Toggle && !(o.Str("t") == "eq" ? value is string : value is double)) return null;
+            if (!listed && how != How.Toggle && !(o.Str("t") == "eq" || o.Str("t") == "snapshot" ? value is string : value is double)) return null;
             if (listed && among != null && (!(among is List<object> l) || l.Count == 0)) return null;
             return new QuickAction { Type = o.Str("t"), How = how, Value = value, Among = among as List<object> };
         }
@@ -56,6 +56,14 @@ namespace DacEqSwitcher
             if (Among == null) return;
             Among = Among.Where(v => to != null || !from.Equals(v)).Select(v => from.Equals(v) ? to : v).ToList();
             if (Among.Count == 0) Among = null;
+        }
+
+        /// A snapshot got another name.
+        public void RenameSnapshot(string from, string to)
+        {
+            if (Type != "snapshot") return;
+            if (from.Equals(Value)) Value = to;
+            if (Among != null) Among = Among.Select(v => from.Equals(v) ? to : v).ToList();
         }
 
         /// Does it once. What a key only holds is up to HotkeyRunner.

@@ -1,6 +1,6 @@
 /* Snapshots, on Home: everything at once, unlike the DAC's own scenes, which only have its input, output and volume.
-   The app tells their names (snapshots) and the one in use (snapshot), which is the last one recalled until something it set
-   is changed. A snapshot keeps values, never another one or a scene. */
+   The app tells their names (snapshots) and the one in use (snapshot), which is the last one recalled as
+   long as everything it set is as it says. A snapshot keeps values, never another one or a scene. */
 
 import { $, about, askName, confirm, esc, fill, icon, menu, unused } from './dom.js';
 import { call } from './host.js';
@@ -88,5 +88,7 @@ async function rename(from) {
 }
 
 async function remove(name) {
-  if (await confirm(`Delete the snapshot ${name}?`, '', 'Delete')) await call('snapshot.delete', { name });
+  const used = [...S.hotkeys, ...S.tray].some((item) => item.do.some(({ t, v, how }) => t === 'snapshot' && how === 'set' && v === name));
+  const also = used ? 'Hotkeys and menu items that recall it will also be deleted.' : '';
+  if (await confirm(`Delete the snapshot ${name}?`, also, 'Delete')) await call('snapshot.delete', { name });
 }

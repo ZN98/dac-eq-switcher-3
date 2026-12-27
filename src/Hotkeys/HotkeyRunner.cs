@@ -134,6 +134,14 @@ namespace DacEqSwitcher
             }
         }
 
+        /// What is only for as long as a key is held stays as it is now, because a snapshot was recalled meanwhile.
+        public void Forget()
+        {
+            release.Stop();
+            down = null;
+            held.Clear();
+        }
+
         public void Dispose()
         {
             Unregister();

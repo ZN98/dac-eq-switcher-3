@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace DacEqSwitcher
 {
@@ -84,6 +85,15 @@ namespace DacEqSwitcher
         /// The messages that change a setting. The state already holds the new value.
         public abstract IEnumerable<byte[]> Write(string key, DacState state);
 
+        /// The same for many settings at once. quieter: the volume goes down.
+        public virtual IEnumerable<byte[]> WriteAll(IList<string> keys, DacState state, bool quieter)
+        {
+            bool volume = keys.Contains("vol");
+            if (volume && quieter) foreach (var f in Write("vol", state)) yield return f;
+            foreach (var key in keys.Where(k => k != "vol")) foreach (var f in Write(key, state)) yield return f;
+            if (volume) foreach (var f in Write("vol", state)) yield return f;
+        }
+
         /// The scenes the DAC has, and the messages to recall one and to store the DAC's settings as one (from 1).
         public abstract int Scenes { get; }
         public abstract IEnumerable<byte[]> RecallScene(int scene);
@@ -93,6 +103,16 @@ namespace DacEqSwitcher
         /// by a message of its own; it is busy with that for a while, and only then takes the other one.
         public abstract byte[] FactoryReset(bool ownEq);
         public virtual byte[] ResetFirst => null;
+
+        /// The settings that a snapshot saves, apart from the volumes and which Local PEQ is on.
+        public abstract IEnumerable<string> SnapshotKeys { get; }
+
+        /// The EQs in the DAC as it last told them, or null; peqsRead in its state counts how often it did.
+        public PeqProfile[] Peqs { get; protected set; }
+        public virtual IEnumerable<byte[]> ReadPeqs() => new byte[0][];
+        public virtual byte[] SelectPeq(int at) => throw new NotSupportedException();
+        public virtual byte[] SetPeq(int setting, uint value) => throw new NotSupportedException();
+        public virtual IEnumerable<byte[]> RenamePeq(int at, uint[] name) => throw new NotSupportedException();
 
         /// The model for a USB product name, or null if it isn't supported.
         public static DacModel For(string product)

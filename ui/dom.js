@@ -287,9 +287,9 @@ const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 /**
  * Asks for a name. taken: names that can't be used; own: the name it has now, when renaming.
- * file: the name also becomes a file's. Undefined if cancelled.
+ * file: the name also becomes a file's; plain: the DAC stores it. Undefined if cancelled.
  */
-export function askName({ title, text = '', value, ok, taken, own = '', max = 60, file = false }) {
+export function askName({ title, text = '', value, ok, taken, own = '', max = 60, file = false, plain = false }) {
   const html =
     `<form method="dialog"><h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}` +
     `<input type="text" maxlength="${max}" aria-label="Name" aria-describedby="problem" autocomplete="off" spellcheck="false">` +
@@ -301,6 +301,7 @@ export function askName({ title, text = '', value, ok, taken, own = '', max = 60
       const now = name(dialog);
       let problem = '';
       if (file && /[\\/:*?"<>|]/.test(now)) problem = 'Not allowed: \\ / : * ? " < > |';
+      else if (plain && /[^ -~]/.test(now)) problem = 'Not supported by the DAC: ' + now.match(/[^ -~]/u)[0];
       else if (now && !same(now, own) && taken.some((other) => same(other, now))) problem = 'Name already used';
       $('#problem', dialog).textContent = problem;
       $('.main', dialog).disabled = !now || !!problem;

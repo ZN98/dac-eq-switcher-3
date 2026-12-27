@@ -77,6 +77,8 @@ namespace DacEqSwitcher.Tests
                 case "modern": test.Sim.Modern = true; test.App.Dac.WindowOpen = true; break;
                 case "press": var n4 = rest.Split(' '); test.Keyboard.Press(int.Parse(n4[0]), int.Parse(n4[1])); break;
                 case "music": test.Audio.Music.Playing = rest == "on"; break;
+                case "peq": SimDac.SetFilter(test.Sim.Peqs[int.Parse(rest)], 0, 0, 1, 700, 6, 1, true); test.App.Dac.WindowOpen = true; break;
+                case "keeps": test.Sim.KeepsPeqs = rest == "on"; break;
                 case "slow": test.Sim.SlowMs = int.Parse(rest); break;
                 case "clip": test.Sim.Play(true); break;
                 case "plug": test.Sim.Unplugged = rest == "out"; test.App.Dac.Look(); break;
@@ -89,6 +91,7 @@ namespace DacEqSwitcher.Tests
                             ["active"] = test.Active, ["mistakes"] = string.Join(", ", test.Sim.Mistakes), ["names"] = test.App.Eqs.Names(),
                             ["rules"] = test.App.Settings.Rules.Select(r => r.ToJson()).ToList(), ["mic"] = test.Audio.Muted || test.Sim.MicMuted == 1, ["live"] = test.App.LiveRules.Count,
                             ["micVol"] = test.Audio.Volume, ["resets"] = test.Sim.Resets, ["opened"] = test.Audio.Music.Opened, ["peq"] = test.Sim.Peq, ["route"] = (int)(test.Sim.OutputFrame(2) >> 6),
+                            ["peqs"] = test.Sim.Peqs.Select(w => (object)PeqProfile.FromWords(w).Mark()).ToList(), ["snapshots"] = test.App.Settings.Snapshots.Select(s => (object)s.Name).ToList(),
                             ["volume"] = test.Sim.Decibels(4), ["output"] = (int)test.Sim.OutputFrame(2),
                         },
                     }));

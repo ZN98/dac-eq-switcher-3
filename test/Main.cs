@@ -14,6 +14,7 @@ namespace DacEqSwitcher.Tests
             RecycleBin.Put = folder => Directory.Delete(folder, true);
             var loop = new Loop();
             if (args.Length > 0 && args[0] == "--ui") { PageHost.Run(loop); return 0; }
+            if (args.Length > 1 && args[0] == "--only") { AppTests.Only(loop, args[1]); return Check.Report(); }
             EqTests.Run();
             ApoTests.Run();
             AppTests.Run(loop);

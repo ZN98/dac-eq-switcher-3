@@ -17,6 +17,8 @@ namespace DacEqSwitcher
 
         public List<Rule> Rules = new List<Rule>();
         public List<Hotkey> Hotkeys = new List<Hotkey>();
+        public List<Snapshot> Snapshots = new List<Snapshot>();
+        public string Snapshot;               // the one that was recalled or saved last
         public string DefaultEq = NoEq;       // the one the user picked, which a rule only takes the place of while it is active
         public bool EqOn = true;
         public bool LocalPeq = true;          // the DAC's own EQ is used instead of Equalizer APO,
@@ -39,7 +41,7 @@ namespace DacEqSwitcher
         public Settings AtFirst(bool all)
         {
             var s = new Settings(file) { LastPeq = LastPeq, ApoSetup = ApoSetup, Model = Model, Firmware = Firmware, Left = Left, Top = Top, LastScene = LastScene, ToldVersion = ToldVersion };
-            if (!all) { s.Rules = Rules; s.Hotkeys = Hotkeys; s.DefaultEq = DefaultEq; }
+            if (!all) { s.Rules = Rules; s.Hotkeys = Hotkeys; s.Snapshots = Snapshots; s.Snapshot = Snapshot; s.DefaultEq = DefaultEq; }
             return s;
         }
 
@@ -63,6 +65,7 @@ namespace DacEqSwitcher
                 s.Model = o.Str("model");
                 s.Firmware = o.Str("firmware");
                 s.LastScene = o.Str("lastScene");
+                s.Snapshot = o.Str("snapshot");
                 s.ToldVersion = o.Str("toldVersion");
                 if (o.ContainsKey("left") && o.ContainsKey("top")) { s.Left = o.Int("left"); s.Top = o.Int("top"); }
             }
@@ -80,6 +83,7 @@ namespace DacEqSwitcher
             Rules = o.Items("rules").OfType<Obj>().Select(Rule.FromJson).Where(r => r != null).ToList();
             Rule.GiveNames(Rules);
             Hotkeys = o.Items("hotkeys").OfType<Obj>().Select(Hotkey.FromJson).Where(h => h != null).ToList();
+            Snapshots = o.Items("snapshots").OfType<Obj>().Select(DacEqSwitcher.Snapshot.FromJson).Where(s => s != null).ToList();
             DefaultEq = o.Str("defaultEq", NoEq);
             EqOn = o.Flag("eqOn", true);
             LocalPeq = o.Flag("localPeq");   // before there was a choice it was Equalizer APO
@@ -95,6 +99,7 @@ namespace DacEqSwitcher
         {
             ["rules"] = Rules.Select(r => (object)r.ToJson()).ToList(),
             ["hotkeys"] = Hotkeys.Select(h => (object)h.ToJson()).ToList(),
+            ["snapshots"] = Snapshots.Select(s => (object)s.ToJson()).ToList(),
             ["defaultEq"] = DefaultEq, ["eqOn"] = EqOn, ["localPeq"] = LocalPeq, ["lastPeq"] = LastPeq, ["checkUpdates"] = CheckUpdates, ["notifications"] = Notify, ["notifyAbout"] = NotifyAbout.Cast<object>().ToList(), ["repairApo"] = RepairApo,
             ["trayMenu"] = TrayMenu.Select(e => (object)e.ToJson()).ToList(),
         };
@@ -108,6 +113,7 @@ namespace DacEqSwitcher
                 all["model"] = Model;
                 all["firmware"] = Firmware;
                 all["lastScene"] = LastScene;
+                all["snapshot"] = Snapshot;
                 all["toldVersion"] = ToldVersion;
                 if (Left != null) { all["left"] = Left; all["top"] = Top; }
                 SafeFile.Write(file, Json.Write(all));

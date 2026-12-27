@@ -92,7 +92,7 @@ listen(
     pages[current].render();
     document.body.hidden = false;
   },
-  { levels: home.showLevels, spectrum: ({ v }) => hear(v) },
+  { levels: home.showLevels, spectrum: ({ v }) => hear(v), problem: ({ text }) => note(text) },
 );
 onCaughtUp(() => pages[current].render());
 send('ready');

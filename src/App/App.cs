@@ -56,6 +56,9 @@ namespace DacEqSwitcher
         /// The EQ in use, or Settings.NoEq.
         public string Eq { get; private set; }
 
+        /// Which of the DAC's own EQs is in use, from 0, or the next one while Local PEQ is off.
+        public int PeqAt => (Dac.State["peq"] > 0 ? (int)Dac.State["peq"] : Settings.LastPeq) - 1;
+
         /// Counts up whenever an EQ or the rate it plays at changes, so that the window knows when to draw it again.
         public int EqVersion { get; private set; }
         public int SampleRate { get; private set; }   // 0: not known yet
@@ -108,6 +111,7 @@ namespace DacEqSwitcher
             Dac = new DacControl(open, SynchronizationContext.Current);
             Dac.LastScene = Settings.LastScene;
             Dac.Changed += OnDacChanged;
+            Dac.PeqsTold += OnPeqsTold;
             around.Changed += RunRules;
             around.Watch(Settings.Rules);
             Hotkeys = new HotkeyRunner(this, keyboard);
@@ -162,7 +166,9 @@ namespace DacEqSwitcher
             }
             if (Dac.Known && Settings.LastScene != Dac.LastScene) { Settings.LastScene = Dac.LastScene; Settings.Save(); }
             if (byDac && Dac.State["fixed"] == 0) fixedMask = null;
+            if (recalling) return;
             FollowPeq();
+            FollowMic();
             dacChanging = true;
             RunRules();
             dacChanging = false;
@@ -178,6 +184,7 @@ namespace DacEqSwitcher
         /// Checks the rules and does what follows. Rules rest while the DAC is away: the last EQ stays.
         public void RunRules()
         {
+            if (recalling) return;
             if (Dac.Known)
             {
                 // turning the knob gets here many times a second; the PC doesn't have to be looked at each time
@@ -188,7 +195,8 @@ namespace DacEqSwitcher
                     looked = Environment.TickCount;
                 }
                 var before = engine.Live;
-                var started = engine.Run(Settings.Rules);
+                var started = afterRecall ? engine.Recalled(Settings.Rules, Snapshot.Saves) : engine.Run(Settings.Rules);
+                afterRecall = false;
                 if (started.Count > 0) Log.Write("Rule: " + string.Join(", ", started));
                 // when one takes over from another, only the new one is worth a notification
                 if (!NotifyRules("started", engine.Live.Where(r => !before.Contains(r)).ToList()))
@@ -243,6 +251,7 @@ namespace DacEqSwitcher
                 case "micVol": LookAtMic(); return (double?)MicVolume;
                 case "eqOn": return EqOn && (UsesPeq || Eq != Settings.NoEq) ? 1.0 : 0.0;
                 case "scene": return (double)Dac.Scene;
+                case "snapshot": return Dac.Known ? CurrentSnapshot ?? "" : null;
                 case "rate": return SampleRate > 0 ? (object)(double)SampleRate : null;   // Windows' setting, not what a player that has the DAC to itself sends
                 default: return Dac.State.Has(type) ? (object)Dac.State[type] : null;
             }
@@ -291,6 +300,7 @@ namespace DacEqSwitcher
 
         public void SetMicVolume(double percent)
         {
+            micVolumeWaits = null;
             int volume = (int)DacControl.Nearest("micVol", percent);
             if (DacHasMic) Dac.Set("micVol", volume);
             else
@@ -331,6 +341,7 @@ namespace DacEqSwitcher
                 case "micVol": SetMicVolume((double)value); break;
                 case "rate": SetFormat((int)(double)value, BitDepth); break;
                 case "scene": Dac.RecallScene((int)(double)value); break;
+                case "snapshot": RecallSnapshot((string)value); break;
                 case "outs": if (Dac.Known && CanPlay((double)value)) SetDac(OutputKey, (double)value); break;
                 case "peq": if (UsesPeq) SetDac("peq", (double)value); break;
                 case "vol":
@@ -342,6 +353,7 @@ namespace DacEqSwitcher
         /// Every EQ, or what the DAC's own knob steps through.
         public List<object> Among(string type) =>
             type == "eq" ? Eqs.Names().ToList<object>() :
+            type == "snapshot" ? Settings.Snapshots.Select(s => (object)s.Name).ToList() :
             type == "rate" ? Formats.Where(f => f.Bits == BitDepth).Select(f => (object)(double)f.Rate).ToList() : (Dac.Model?.StepsThrough(type, Dac.State) ?? new double[0]).Cast<object>().ToList();
 
         /// Turns notifying about something on or off.
@@ -467,6 +479,165 @@ namespace DacEqSwitcher
             if (!Dac.Known || peq == 0) return;
             if (!UsesPeq) Dac.Set("peq", 0);
             else if (Settings.LastPeq != peq) { Settings.LastPeq = peq; Settings.Save(); }
+        }
+
+        // --------------------------------------------------- the DAC's own EQs --
+        /// Whether they can be edited: they were read, and how they were at first is stored.
+        public bool MayEditPeqs => Dac.PeqsKnown && File.Exists(PeqsAtFirst);
+
+        static string PeqsAtFirst => Path.Combine(DataFolder, "Local PEQ at first.json");
+
+        void OnPeqsTold(bool refused)
+        {
+            if (Dac.Peqs != null && !File.Exists(PeqsAtFirst))
+                try
+                {
+                    SafeFile.Write(PeqsAtFirst, Json.Write(new Obj
+                    {
+                        ["model"] = ModelName, ["firmware"] = Settings.Firmware, ["date"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
+                        ["profiles"] = Dac.Peqs.Select(p => { var o = p.ToJson(); o["stored"] = p.Words.Select(w => (object)(double)w).ToList(); return (object)o; }).ToList(),
+                    }));
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Write("Local PEQ could not be stored: " + ex.Message); }
+            if (refused)
+            {
+                Log.Write("Local PEQ: the DAC has something else than what was sent");
+                PeqRefused?.Invoke();
+            }
+            Changed?.Invoke();
+        }
+
+        /// The DAC didn't take over a change of one of its EQs.
+        public event Action PeqRefused;
+
+        /// Picks one of the DAC's own EQs, from 0. While Local PEQ is off, it is the one that is turned on next.
+        public void PickPeq(int at)
+        {
+            if (at < 0 || at >= PeqProfile.Count || !UsesPeq) return;
+            if (EqOn) { SetDac("peq", at + 1); return; }
+            Settings.LastPeq = at + 1;
+            Settings.Save();
+            Changed?.Invoke();
+        }
+
+        void CheckPeq(int at)
+        {
+            if (!MayEditPeqs || at < 0 || at >= PeqProfile.Count) throw new IOException("Could not change the Local PEQ profile");
+        }
+
+        public void SavePeq(int at, Obj eq) { CheckPeq(at); Dac.ChangePeq(at, p => p.Take(eq)); }
+        public void RenamePeq(int at, string name) { CheckPeq(at); Dac.RenamePeq(at, name); }
+
+        /// As in a new DAC.
+        public void ResetPeq(int at)
+        {
+            CheckPeq(at);
+            Dac.ChangePeq(at, p => p.Clear());
+            Dac.RenamePeq(at, "EQ" + (at + 1));
+            PeqVersion++;
+        }
+
+        public void ExportPeq(int at, string file) => File.WriteAllText(file, EqText.Write(Dac.Peqs[at].ToEq()));
+
+        /// Replaces one of them with a file. Returns why that isn't possible, or null.
+        public string ImportPeq(int at, string file)
+        {
+            CheckPeq(at);
+            string problem = null;
+            var eq = EqStore.Read(file);
+            if (eq.Empty) return "It has nothing to import";
+            Dac.ChangePeq(at, p => problem = p.Take(eq));
+            if (problem == null) { PeqVersion++; Changed?.Invoke(); }
+            return problem;
+        }
+
+        int peqVersion;
+        public int PeqVersion { get => peqVersion + Dac.PeqVersion; private set => peqVersion = value - Dac.PeqVersion; }
+
+        // ------------------------------------------------------------- snapshots --
+        bool recalling, afterRecall;
+        double? micVolumeWaits;    // the DAC unmutes its microphone when its volume changes, so a muted one gets it later
+
+        /// The snapshot in use: the last one that was recalled or saved, as long as everything is as it says.
+        public string CurrentSnapshot => Settings.Snapshots.FirstOrDefault(s => s.Name == Settings.Snapshot && s.IsNow(this))?.Name;
+
+        /// Saves how everything is now, in place of one with the same name.
+        public void SaveSnapshot(string name)
+        {
+            if (!Dac.Known) throw new IOException("The DAC is not connected");
+            LookAtMic();
+            var fresh = Snapshot.Of(this, name);
+            int at = Settings.Snapshots.FindIndex(s => s.Name == name);
+            if (at < 0) Settings.Snapshots.Add(fresh); else Settings.Snapshots[at] = fresh;
+            Settings.Snapshot = name;
+            Settings.Save();
+            Changed?.Invoke();
+        }
+
+        /// Only the user does this. The rules are checked once, when everything is set, and leave alone what the snapshot saves.
+        public void RecallSnapshot(string name)
+        {
+            var s = Settings.Snapshots.FirstOrDefault(x => x.Name == name);
+            if (s == null || !Dac.Known) return;
+            StopListening();
+            Hotkeys.Forget();
+            recalling = true;
+            try
+            {
+                Settings.Snapshot = name;
+                fixedMask = null;
+                if (s.Rate > 0 && (s.Rate != SampleRate || s.Bits != BitDepth)) SetFormat(s.Rate, s.Bits);
+                if (!s.LocalPeq)
+                {
+                    Settings.EqOn = s.EqOn;
+                    Set("eq", s.Eq);
+                    Settings.DefaultEq = Eq;
+                }
+                if (HasPeq)
+                {
+                    if (s.Peq > 0) Settings.LastPeq = s.Peq;
+                    UsePeq(s.LocalPeq, s.EqOn);
+                    if (UsesPeq) Dac.Set("peq", s.EqOn ? s.Peq : 0);
+                }
+                Settings.Save();
+                bool full = s.Dac.TryGetValue("fixed", out double fixedLevel) && fixedLevel == 1;   // then there is no volume
+                Dac.SetAll(s.Dac.Where(v => !full || v.Key != "vol" && v.Key != "optVol").ToDictionary(v => v.Key, v => v.Value));
+                LookAtMic();
+                if (s.MicVolume != null && s.MicVolume != MicVolume) SetMicVolumeOnce(s.MicVolume.Value);
+            }
+            finally { recalling = false; }
+            afterRecall = true;
+            OnDacChanged(false);
+        }
+
+        void SetMicVolumeOnce(double percent)
+        {
+            if (DacHasMic && MicMuted == true) micVolumeWaits = percent; else SetMicVolume(percent);
+        }
+
+        void FollowMic()
+        {
+            if (micVolumeWaits != null && MicMuted == false) SetMicVolume(micVolumeWaits.Value);
+        }
+
+        public void RenameSnapshot(string from, string to)
+        {
+            foreach (var s in Settings.Snapshots.Where(s => s.Name == from)) s.Name = to;
+            foreach (var action in Settings.Hotkeys.SelectMany(h => h.Do)) action.RenameSnapshot(from, to);
+            foreach (var entry in Settings.TrayMenu) entry.RenameSnapshot(from, to);
+            if (Settings.Snapshot == from) Settings.Snapshot = to;
+            Settings.Save();
+            Changed?.Invoke();
+        }
+
+        /// Hotkeys and items of the tray menu that recall it have nothing left to do, so they go too.
+        public void DeleteSnapshot(string name)
+        {
+            Settings.Snapshots.RemoveAll(s => s.Name == name);
+            if (Settings.Snapshot == name) Settings.Snapshot = null;
+            Predicate<List<QuickAction>> recalls = actions => actions.Any(a => a.Type == "snapshot" && name.Equals(a.Value) && a.How == How.Set);
+            Settings.TrayMenu.RemoveAll(e => recalls(e.Do));
+            SetHotkeys(Settings.Hotkeys.Where(h => !recalls(h.Do)).ToList());
         }
 
         // ------------------------------------------------------------------- EQs --
@@ -610,6 +781,7 @@ namespace DacEqSwitcher
             string now = Eqs.Exists(to) ? to : null;
             foreach (var action in Settings.Hotkeys.SelectMany(h => h.Do)) action.RenameEq(from, now);
             foreach (var entry in Settings.TrayMenu) entry.RenameEq(from, now);
+            foreach (var snapshot in Settings.Snapshots.Where(s => s.Eq == from)) snapshot.Eq = to;
             if (Settings.DefaultEq == from) Settings.DefaultEq = to;
             if (Eq == from) Eq = to;
             Settings.Save();

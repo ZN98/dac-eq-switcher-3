@@ -123,6 +123,13 @@ namespace DacEqSwitcher
             return EqText.Read(text);
         }
 
+        /// Reads a file for its filters only.
+        public static Eq Read(string file)
+        {
+            string text = Decode(File.ReadAllBytes(file));
+            return EqText.Read(Path.GetExtension(file).ToLowerInvariant() == ".peace" || text.TrimStart().StartsWith("[Frequencies]") ? Peace.Convert(text) : text);
+        }
+
         /// The impulse responses a file would bring along: itself, or what its Convolution lines point to.
         public static List<string> Impulses(string file)
         {

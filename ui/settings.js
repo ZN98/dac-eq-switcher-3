@@ -84,14 +84,14 @@ async function restore() {
   const day = await call('backup.choose');
   if (!day) return;
   const date = new Date(day).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-  const text = 'Your settings, rules, hotkeys and EAPO profiles will be replaced with the ones in the backup.';
+  const text = 'Your settings, snapshots, rules, hotkeys and EAPO profiles will be replaced with the ones in the backup.';
   if (!(await confirm(`Restore the backup of ${date}?`, text, 'Restore'))) return;
   await call('backup.restore');
   note('Backup restored');
 }
 
 async function resetApp() {
-  const text = 'Your EAPO profiles, rules and hotkeys are kept unless you delete everything.';
+  const text = 'Your EAPO profiles, snapshots, rules and hotkeys are kept unless you delete everything.';
   const choice = await choose('Reset DAC Control?', text, 'Reset settings', 'Delete everything');
   if (choice == null) return;
   await call('app.reset', { all: choice === 1 });

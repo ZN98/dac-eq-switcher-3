@@ -81,6 +81,9 @@ namespace DacEqSwitcher.Tests
             Balance(loop);
             FactoryReset(loop);
             LocalPeqs(loop);
+            LocalPeqProfiles(loop);
+            Snapshots(loop);
+            SnapshotsAndRules(loop);
             TrayMenu(loop);
             Notifications(loop);
             Closing(loop);
@@ -92,6 +95,9 @@ namespace DacEqSwitcher.Tests
             Reconnecting(loop);
             FromVersion2(loop);
         }
+
+        /// One of them by itself, while working on it.
+        public static void Only(Loop loop, string name) => typeof(AppTests).GetMethod(name, System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic).Invoke(null, new object[] { loop });
 
         static void Settings(Loop loop)
         {
@@ -982,6 +988,326 @@ namespace DacEqSwitcher.Tests
                 t.Settle();
                 Check.Same("3 - on", now(), "and to the one that was on last");
                 Check.Same("", string.Join(", ", t.Sim.Mistakes), "nothing wrong was sent");
+            }
+        }
+
+        /// The EQs stored in the DAC: reading, changing, naming and files.
+        static void LocalPeqProfiles(Loop loop)
+        {
+            using (var t = new TestApp(loop, false))
+            {
+                var stored = t.Sim.Peqs[1];
+                SimDac.SetFilter(stored, 0, 0, 4, 105, 5.5, 0.71, true);
+                SimDac.SetFilter(stored, 0, 1, 1, 2900, -3.2, 1.6, false);
+                SimDac.SetFilter(stored, 0, 4, 2, 18000, 0, 0.7071, true);
+                SimDac.SetFilter(stored, 1, 0, 5, 9000, -12, 0.5, true);
+                SimDac.SetFilter(stored, 1, 10, 1, 50, 3, 1, true);   // the 11th isn't played
+                stored[5] = (uint)Math.Round(Math.Pow(10, -5.5 / 20) * 0x2000000);
+                stored[6] = 0;
+                stored[7] = 0x1000000;   // off, so it doesn't count
+                var before = stored.ToArray();
+                Func<int, string> now = at => t.App.Dac.Peqs == null ? null : t.App.Dac.Peqs[at].Mark();
+                string atFirst = System.IO.Path.Combine(t.Folder["data"], "Local PEQ at first.json");
+
+                t.App.Settings.LocalPeq = true;
+                t.App.Settings.LastPeq = 2;
+                Directory.CreateDirectory(atFirst);   // in the way
+                t.App.Start();
+                Check.That(loop.Until(() => t.App.Dac.Peqs != null), "they are read after connecting");
+                t.Settle();
+                Check.Same("EQ1|0:|0:", now(0), "one that is as in a new DAC");
+                Check.Same("EQ2|-5.5:LS 105 5.5 0.71 True,PK 2900 -3.2 1.6 False,LP 18000 0 0.7071 True|0:HS 9000 -12 0.5 True", now(1), "one with filters, some of them off");
+                Check.That(t.App.Dac.Peqs[0].Both && !t.App.Dac.Peqs[1].Both, "whether the sides are the same");
+                Check.That(!t.App.MayEditPeqs, "how they were can't be stored, so nothing can be changed");
+                try { t.App.SavePeq(1, new Obj()); Check.That(false, "a change is refused"); } catch (IOException) { }
+                Check.Same(0, t.Sim.PeqWrites, "nothing was written");
+                Directory.Delete(atFirst);
+                t.App.Dac.WindowOpen = true;
+                Check.That(loop.Until(() => t.App.MayEditPeqs) && File.Exists(atFirst), "stored the next time, and then they can");
+                string kept = File.ReadAllText(atFirst);
+                Check.That(kept.Contains("\"stored\":[" + before[0]), "with every number of the DAC");
+
+                Func<string, Obj> json = text => (Obj)Json.Parse(text.Replace('\'', '"'));
+                var same = t.App.Dac.Peqs[1].ToJson();
+                t.App.SavePeq(1, (Obj)Json.Parse(Json.Write(same)));
+                loop.For(300);
+                Check.Same(0, t.Sim.PeqWrites, "the same again writes nothing");
+                int version = t.App.PeqVersion;
+                t.App.SavePeq(1, json("{'both':false,'L':{'pre':-5.5,'f':[{'t':'LS','fc':105,'g':-6.1,'q':0.71,'on':true},{'t':'PK','fc':2900,'g':-3.2,'q':1.6,'on':false},{'t':'LP','fc':18000,'g':0,'q':0.7071,'on':true}]},'R':{'pre':0,'f':[{'t':'HS','fc':9000,'g':-12,'q':0.5,'on':true}]}}"));
+                loop.For(300);
+                Check.Same("EQ2|-5.5:LS 105 -6.1 0.71 True,PK 2900 -3.2 1.6 False,LP 18000 0 0.7071 True|0:HS 9000 -12 0.5 True", PeqProfile.FromWords(t.Sim.Peqs[1]).Mark(), "a change is in the DAC");
+                Check.Same(3 * 5, t.Sim.PeqWrites, "and only the filters that differ were sent: the first, and the third in the place it has now");
+                loop.For(2500);
+                Check.Same(version, t.App.PeqVersion, "it has what was sent, so the page keeps what it shows");
+
+                t.App.SavePeq(1, json("{'both':true,'L':{'pre':-3,'f':[{'t':'HP','fc':19.6,'g':4,'q':99,'on':true},{'t':'BP','fc':50,'g':1,'q':1,'on':true}]}}"));
+                loop.For(500);
+                Check.Same("EQ2|-3:HP 20 0 15 True|-3:HP 20 0 15 True", PeqProfile.FromWords(t.Sim.Peqs[1]).Mark(), "both sides, within what the DAC can do");
+                Check.Same(1u, stored[6] & 1, "a preamp that is set is on");
+                Check.Same(string.Join(" ", before.Skip(8 + 30).Take(3).Concat(before.Skip(8 + 33 + 30))), string.Join(" ", stored.Skip(8 + 30).Take(3).Concat(stored.Skip(8 + 33 + 30))), "what isn't the app's stays as it was");
+
+                t.App.SetEqOn(false);
+                t.Settle();
+                t.App.PickPeq(2);
+                Check.Same("2 0", t.App.PeqAt + " " + t.Sim.Peq, "another one while Local PEQ is off");
+                t.App.SavePeq(2, json("{'both':true,'L':{'pre':1.5,'f':[{'t':'PK','fc':1000,'g':2,'q':1,'on':true}]}}"));
+                t.Settle();
+                Check.Same("EQ3|1.5:PK 1000 2 1 True|1.5:PK 1000 2 1 True 0", PeqProfile.FromWords(t.Sim.Peqs[2]).Mark() + " " + t.Sim.Peq, "it is changed, and it stays off");
+                Check.Same("EQ1|0:|0:", PeqProfile.FromWords(t.Sim.Peqs[0]).Mark(), "the others aren't touched");
+                Check.That(!t.App.EqOn && t.App.PeqAt == 2, "nor what is chosen");
+                t.App.SetEqOn(true);
+                t.Settle();
+                t.App.SavePeq(0, json("{'both':true,'L':{'pre':0,'f':[{'t':'PK','fc':500,'g':1,'q':1,'on':true}]}}"));
+                t.Settle();
+                Check.Same("PK 500 1 1 True 3", PeqProfile.FromWords(t.Sim.Peqs[0]).Mark().Split(':').Last() + " " + t.Sim.Peq, "a change that comes after another one was chosen goes to the right one");
+
+                t.App.RenamePeq(2, "Zoë's long names");
+                loop.For(500);
+                Check.Same("Zo's long name", PeqProfile.FromWords(t.Sim.Peqs[2]).Name, "a name, cut to what the DAC has room for");
+                Check.Same(11u, t.Sim.Peqs[2][3] >> 24, "what is behind it stays");
+                loop.For(2500);
+                Check.Same(version, t.App.PeqVersion, "all of it was stored");
+
+                string file = t.Folder["Out.txt"];
+                t.App.ExportPeq(1, file);
+                Check.Same("Preamp: -3 dB|Filter: ON HPQ Fc 20 Hz Q 15|", File.ReadAllText(file).Replace("\r\n", "|").Replace("# Tab:|", ""), "as a file");
+                Check.Same(null, t.App.ImportPeq(0, t.Folder.Write("In.txt", "Preamp: -4.5 dB\r\nFilter 1: ON LSC Fc 105 Hz Gain 5 dB Q 0.70\r\nChannel: R\r\nFilter 2: ON PK Fc 3000 Hz Gain -2 dB Q 2\r\n")), "from a file");
+                loop.For(500);
+                Check.Same("EQ1|-4.5:LS 105 5 0.7 True|-4.5:LS 105 5 0.7 True,PK 3000 -2 2 True", PeqProfile.FromWords(t.Sim.Peqs[0]).Mark(), "with what is only for one side");
+                Check.Same(version + 1, t.App.PeqVersion, "the page takes it over");
+                string many = string.Join("\r\n", Enumerable.Range(1, 11).Select(i => "Filter: ON PK Fc " + i * 100 + " Hz Gain 1 dB Q 1"));
+                foreach (var bad in new[] { many, "Preamp: -20 dB\r\nFilter: ON PK Fc 100 Hz Gain 1 dB Q 1", "Filter: ON NO Fc 100 Hz", "Filter: ON PK Fc 100 Hz Gain 15 dB Q 1", "Filter: ON PK Fc 100 Hz Gain 1 dB Q 40", "GraphicEQ: 20 1; 200 2", "Copy: L=R", "nothing" })
+                    Check.That(t.App.ImportPeq(0, t.Folder.Write("Bad.txt", bad)) != null, "refused: " + bad);
+                Check.Same("EQ1|-4.5:LS 105 5 0.7 True|-4.5:LS 105 5 0.7 True,PK 3000 -2 2 True", now(0), "and then nothing is changed");
+                t.App.ResetPeq(2);
+                loop.For(500);
+                Check.Same("EQ3|0:|0:", PeqProfile.FromWords(t.Sim.Peqs[2]).Mark(), "reset");
+
+                // TOPPING's app changes one meanwhile
+                loop.For(2500);
+                version = t.App.PeqVersion;
+                SimDac.SetFilter(t.Sim.Peqs[2], 0, 0, 1, 700, 3, 1, true);
+                t.App.Dac.WindowOpen = false;
+                t.App.Dac.WindowOpen = true;
+                Check.That(loop.Until(() => t.App.PeqVersion == version + 1) && now(2).Contains("PK 700 3"), "they are read again when the window opens");
+
+                bool refused = false;
+                t.App.PeqRefused += () => refused = true;
+                t.Sim.KeepsPeqs = true;
+                t.App.SavePeq(2, json("{'both':true,'L':{'pre':0,'f':[]}}"));
+                Check.That(loop.Until(() => refused) && now(2).Contains("PK 700 3"), "a change that the DAC doesn't take is noticed, and the page shows what it has");
+                Check.Same(kept, File.ReadAllText(atFirst), "how they were at first is never overwritten");
+            }
+        }
+
+        static string Lit(TestApp t) => t.App.CurrentSnapshot ?? "-";
+
+        static void Snapshots(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                var dac = t.App.Dac;
+                Func<string> now = () => $"{t.Sim.OutputFrame(2) & 31} {dac.State["vol"]} {dac.State["optVol"]} {t.Sim[0x7500]} {t.Sim[0x7A00]} {t.App.Eq} {(t.Active.Contains("Gain") ? "plays" : "-")} {t.Audio.Rate}/{t.Audio.Bits} {t.Sim.Peq}";
+                t.AddEq("Rock", 3);
+                t.AddEq("Jazz", 5);
+                t.App.PickEq("Rock");
+                t.App.SetDac("mask", 2);
+                t.App.SetDac("vol", -40);
+                t.App.SetDac("gain", 1);
+                t.App.SetMicVolume(30);
+                t.Settle();
+                t.App.SaveSnapshot("Phones");
+                string phones = now();
+                Check.Same("Phones", Lit(t), "saved, it is the one in use");
+                t.App.SetDac("vol", -45);
+                Check.Same("Phones", Lit(t), "a volume doesn't change that");
+                t.App.SetDac("bright", 0);
+                Check.Same("-", Lit(t), "anything else does");
+                t.App.SetDac("bright", 1);
+                Check.Same("Phones", Lit(t), "until it is as it was");
+
+                t.App.SetDac("mask", 5);
+                t.App.SetDac("vol", -20);
+                t.App.SetDac("optVol", -10);
+                t.App.SetDac("link", 1);
+                t.App.SetDac("gain", 0);
+                t.App.PickEq("Jazz");
+                t.App.SetFormat(96000, 32);
+                t.App.SetMicVolume(80);
+                t.Settle();
+                t.App.SaveSnapshot("Speakers");
+                string speakers = now();
+                t.App.UsePeq(true);
+                t.App.SetDac("peq", 3);
+                t.App.SetDac("mute", 1);
+                t.Settle();
+                t.App.SaveSnapshot("Local");
+
+                t.App.RecallSnapshot("Phones");
+                Check.Same("Phones", Lit(t), "recalled, it is in use at once");
+                Check.Same(Settings2(t), "Rock", "and its EQ is the one that stays");
+                loop.For(1500);
+                Check.Same(phones, now(), "everything is back, volumes too");
+                Check.Same("Phones 1 30", Lit(t) + " " + dac.State["mute"] + " " + t.App.MicVolume, "also after the DAC has answered. Muting isn't part of it");
+                Check.That(!t.App.UsesPeq && t.Active.Contains("Gain 3 dB"), "Local PEQ is off and Equalizer APO on");
+                t.App.RecallSnapshot("Speakers");
+                t.App.RecallSnapshot("Phones");
+                t.App.RecallSnapshot("Speakers");
+                loop.For(1500);
+                Check.Same(speakers + " Speakers", now() + " " + Lit(t), "several in a row: the last one, with linked volumes as they were");
+                t.App.RecallSnapshot("Local");
+                loop.For(1500);
+                Check.Same("3 True Local -", t.Sim.Peq + " " + t.App.UsesPeq + " " + Lit(t) + " " + (t.Active.Contains("Gain") ? "plays" : "-"), "one with Local PEQ");
+                t.App.PickPeq(0);
+                Check.Same("-", Lit(t), "another of them");
+
+                // the volume is never higher for a moment: before the outputs change, theirs is set
+                t.App.RecallSnapshot("Phones");
+                loop.For(1500);
+                t.Sim.TurnedOutputTo(4, 990);
+                loop.For(300);
+                t.Sim.Loudest = 0;
+                t.App.RecallSnapshot("Speakers");
+                loop.For(1500);
+                Check.Near(-20, t.Sim.Loudest / 10.0 - 99, 0.01, "line out was at 0 dB, and doesn't play at it");
+
+                // the DAC refuses something, and what isn't there any more
+                t.App.DeleteEq("Rock");
+                t.App.RecallSnapshot("Phones");
+                loop.For(1500);
+                Check.Same("No EQ Phones", t.App.Eq + " " + Lit(t), "its EQ was deleted");
+                t.App.RenameEq("Jazz", "Blues");
+                t.Audio.Refuses = true;
+                t.App.RecallSnapshot("Speakers");
+                loop.For(1500);
+                Check.Same("Blues - 5", t.App.Eq + " " + Lit(t) + " " + dac.State["mask"], "a sample rate that can't be set: the rest is, but it isn't in use");
+                t.Audio.Refuses = false;
+
+                // names, hotkeys and the menu
+                QuickAction recall(string name) => new QuickAction { Type = "snapshot", How = How.Set, Value = name };
+                t.App.SetHotkeys(new List<Hotkey> { new Hotkey { Key = 112, Do = { recall("Phones") } }, new Hotkey { Key = 113, Do = { recall("Speakers") } }, new Hotkey { Key = 114, Do = { Act("bright", How.Hold, 2) } } });
+                t.App.SetTrayMenu(new List<MenuEntry> { new MenuEntry { Name = "Recall snapshot Phones", Do = { recall("Phones") } }, new MenuEntry { Name = "Snapshots", Do = { Act("snapshot", How.Choose) } } });
+                t.App.RenameSnapshot("Phones", "Headphones");
+                t.Keyboard.Press(0, 112);
+                Check.Same("Headphones", Lit(t), "a hotkey, after it got another name");
+                var menu = QuickMenu.Now(t.App);
+                Check.Same("Recall snapshot Headphones True|Headphones True,Speakers False,Local False", menu[0].Name + " " + menu[0].On + "|" + string.Join(",", menu[1].Choices.Select(c => c.Name + " " + c.On)), "the menu");
+                t.Keyboard.Press(0, 114, true);
+                Check.Same(2.0, dac.State["bright"], "while a key is held");
+                menu[1].Choices[1].Act();
+                t.Keyboard.Down.Clear();
+                loop.For(1500);
+                Check.Same("1 Speakers", dac.State["bright"] + " " + Lit(t), "a snapshot takes over from it");
+                Check.Same("Snapshot: Speakers", QuickMenu.Describe(t.App, "snapshot"), "for a notification");
+
+                var again = DacEqSwitcher.Settings.Load(System.IO.Path.Combine(t.Folder["data"], "settings.json"));
+                Check.Same(Json.Write(t.App.Settings.ToJson()), Json.Write(again.ToJson()), "stored and read");
+                Check.Same("Speakers", again.Snapshot, "with the one in use");
+                t.App.DeleteSnapshot("Headphones");
+                Check.Same("113 114|Snapshots|Speakers Local", string.Join(" ", t.App.Settings.Hotkeys.Select(h => h.Key)) + "|" + string.Join(" ", t.App.Settings.TrayMenu.Select(e => e.Name)) + "|" + string.Join(" ", t.App.Settings.Snapshots.Select(s => s.Name)), "deleted, with the hotkey and menu item that recall it");
+                t.App.SetDac("fixed", 1);
+                t.App.SaveSnapshot("Full");
+                t.App.SetDac("fixed", 0);
+                t.App.SetDac("mask", 2);
+                t.Settle();
+                t.App.RecallSnapshot("Full");
+                loop.For(1500);
+                Check.Same("1 Full", dac.State["fixed"] + " " + Lit(t), "with fixed 0 dB");
+                t.App.RecallSnapshot("Speakers");
+                loop.For(1500);
+                Check.Same("0 -20 Speakers", dac.State["fixed"] + " " + dac.State["vol"] + " " + Lit(t), "and back to a volume");
+
+                t.Sim.Unplugged = true;
+                t.App.Dac.Look();
+                loop.Until(() => !dac.Connected);
+                Check.Same("-", Lit(t), "none without the DAC");
+                t.App.RecallSnapshot("Local");
+                t.Sim.Unplugged = false;
+                t.App.Dac.Look();
+                loop.Until(() => dac.Known);
+                t.Settle();
+                Check.Same("Speakers", Lit(t), "and again once it is back");
+            }
+        }
+
+        static string Settings2(TestApp t) => t.App.Settings.DefaultEq;
+
+        static void SnapshotsAndRules(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                var dac = t.App.Dac;
+                Action<string, bool> run = (what, on) => { if (on) t.Around.True.Add(what); else t.Around.True.Remove(what); t.App.RunRules(); };
+                Func<string> now = () => $"{dac.State["mask"]} {dac.Volume} {dac.State["bright"]} {dac.State["mute"]} {t.App.Eq} {Lit(t)}";
+                t.AddEq("Rock", 3);
+                t.AddEq("Jazz", 5);
+                t.App.SetDac("mask", 1);
+                t.App.SetDac("vol", -30);
+                t.App.PickEq("Rock");
+                t.App.SaveSnapshot("Day");
+                t.App.SetDac("mask", 2);
+                t.App.SetDac("vol", -50);
+                t.App.PickEq("Jazz");
+                t.App.SaveSnapshot("Night");
+                t.App.SetRules(new List<Rule>
+                {
+                    t.Rule("Game", "run", "game", "bright", 2, "eq", "Rock", "mute", 1),
+                    t.Rule("Line out", "outs", 1.0, "bright", 0),
+                });
+                Check.Same("2 -50 1 0 Jazz Night", now(), "no rule runs");
+                run("game", true);
+                Check.Same("2 -50 2 1 Rock -", now(), "a rule takes over, and the snapshot isn't in use");
+                run("game", false);
+                Check.Same("2 -50 1 0 Jazz Night", now(), "then everything goes back to it");
+
+                run("game", true);
+                t.App.RecallSnapshot("Night");
+                Check.Same("2 -50 1 1 Jazz Night", now(), "recalled during a rule: it wins, but muting isn't part of it");
+                loop.For(1500);
+                Check.Same("2 -50 1 1 Jazz Night", now(), "and that stays");
+                Check.That(t.App.LiveRules.Count == 1 && t.App.Overridden(t.App.LiveRules[0], "eq") && !t.App.Overridden(t.App.LiveRules[0], "mute"), "the rule is active, and shown without what it can't do");
+                run("game", false);
+                Check.Same("2 -50 1 0 Jazz Night", now(), "when the rule ends only that goes back");
+                run("game", true);
+                Check.Same("2 -50 2 1 Rock -", now(), "the next time it works as usual");
+                run("game", false);
+
+                t.App.Settings.Rules[1].When[0].Type = "out";
+                t.App.RecallSnapshot("Day");
+                loop.For(1500);
+                Check.Same("1 -30 1 0 Rock Day", now(), "a rule that starts because of it leaves it alone");
+                Check.Same(1, t.App.LiveRules.Count, "though it is active");
+                t.App.SetDac("mask", 2);
+                t.App.SetDac("mask", 1);
+                Check.Same("1 -30 0 0 Rock -", now(), "until the next time");
+
+                run("game", true);
+                t.App.SaveSnapshot("Playing");
+                Check.Same("1 -30 2 1 Rock Playing", now(), "saved during a rule: what it is now");
+                run("game", false);
+                Check.Same("1 -30 0 0 Rock -", now(), "the rule still ends");
+                t.App.RecallSnapshot("Playing");
+                Check.Same("1 -30 2 0 Rock Playing", now(), "and it can be had without the rule");
+
+                // the microphone: the DAC unmutes it when its volume changes
+                t.Sim.Modern = true;
+            }
+            using (var t = new TestApp(loop, false))
+            {
+                t.Sim.Modern = true;
+                t.App.Start();
+                loop.Until(() => t.App.Dac.Known && t.App.MicVolume != null);
+                t.Settle();
+                t.App.SaveSnapshot("Loud");
+                t.App.SetMicVolume(20);
+                t.App.MuteMic(true);
+                t.Settle();
+                t.App.RecallSnapshot("Loud");
+                loop.For(1500);
+                Check.Same("1 20", t.Sim.MicMuted + " " + t.Sim.MicVolume, "a muted microphone stays muted");
+                t.App.MuteMic(false);
+                loop.For(800);
+                Check.Same("0 70", t.Sim.MicMuted + " " + t.Sim.MicVolume, "and gets its volume when it is unmuted");
             }
         }
 

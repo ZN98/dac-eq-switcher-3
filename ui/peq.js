@@ -33,6 +33,7 @@ const copyOf = ({ pre, f }) => ({ pre, f: f.map((filter) => ({ ...filter })) });
 const { store: put, stored } = saver(({ at, eq }) => call('peq.save', { at, eq }));
 
 function store() {
+  if (S.peqReadOnly) return draw();
   if (E.eq.both) E.eq.R = copyOf(E.eq.L);
   put(E);
   draw();
@@ -164,6 +165,7 @@ function setPreamp(db) {
 /** Opens both sides, left or right. The sides can only be different once one of them is opened by itself. */
 async function openSide(wanted) {
   const both = wanted === 'both';
+  if (both && S.peqReadOnly && !S.peqs[E.at].both) return;
   if (
     both &&
     !E.eq.both &&
@@ -186,7 +188,8 @@ async function rename() {
     value: S.peqs[at].name,
     ok: 'Rename',
     taken: [],
-    max: 15,
+    max: 14,
+    plain: true,
   });
   if (name) await call('peq.rename', { at, name });
 }
@@ -218,9 +221,9 @@ export function setUp() {
   $('#peqOn').onchange = (e) => send('eq.on', { value: e.target.checked });
   $('#peqMenu').onclick = () =>
     menu($('#peqMenu'), [
-      { label: 'Rename', act: rename },
+      { label: 'Rename', disabled: S.peqReadOnly, act: rename },
       { label: 'Export', act: exportEq },
-      { label: 'Reset', act: restore },
+      { label: 'Reset', disabled: S.peqReadOnly, act: restore },
     ]);
   for (const button of $$('[data-side]', page)) button.onclick = () => openSide(button.dataset.side);
   $('#peqPreamp').onchange = (e) => setPreamp(readNumber(e.target.value));
@@ -254,8 +257,10 @@ export function render() {
   const known = !!S.peqs && S.dac.on;
   page.inert = !known;
   page.classList.toggle('dim', !known);
-  page.classList.toggle('none', !S.peqs); // the app cannot read them from the DAC yet
+  page.classList.toggle('none', !S.peqs); // the DAC has not told them
   if (!S.peqs) return;
+  for (const part of ['#points', '#peqPre', '#peqFilters', '#peqImport']) $(part).inert = S.peqReadOnly;
+  $('#peqReadOnly').hidden = !S.peqReadOnly;
   fill($('#peqs'), S.peqs.map((_, i) => `<option value="${i}">${esc(peqTitle(i))}</option>`).join(''));
   $('#peqs').value = S.peqAt;
   $('#peqOn').checked = S.eqOn;

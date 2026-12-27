@@ -96,16 +96,22 @@ async function duplicate() {
   await load(name);
 }
 
-/** What happens to the rules, hotkeys and menu items with a profile that is deleted. */
+/** What happens to the rules, snapshots, hotkeys and menu items with a profile that is deleted. */
 function usedBy(name) {
   const uses = (items) => items.some(({ t, v }) => t === 'eq' && v === name);
   const rules = S.rules.filter((rule) => uses([...rule.when, ...rule.do])).map((rule) => rule.name);
+  const snapshots = S.snapshots.filter((_, i) => S.snapshotEqs[i] === name);
   const keys = [...S.hotkeys, ...S.tray].some((item) => uses(item.do));
   return [
     rules.length > 1
       ? `The rules ${rules.join(', ')} use it and will be disabled.`
       : rules.length
         ? `The rule ${rules[0]} uses it and will be disabled.`
+        : '',
+    snapshots.length > 1
+      ? `The snapshots ${snapshots.join(', ')} use it and will be set to None.`
+      : snapshots.length
+        ? `The snapshot ${snapshots[0]} uses it and will be set to None.`
         : '',
     keys ? 'Hotkeys and menu items that set it will be set to None.' : '',
   ]

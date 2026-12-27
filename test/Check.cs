@@ -114,8 +114,9 @@ namespace DacEqSwitcher.Tests
         public bool Muted;
         public override SoundFormat Format(string model) { System.Threading.Thread.Sleep(SlowMs); return new SoundFormat { Rate = Rate, Bits = Bits }; }
         public int Bits = 24;
+        public bool Refuses;
         public override List<SoundFormat> Formats(string model) => new[] { 44100, 48000, 96000 }.SelectMany(r => new[] { 16, 24, 32 }.Select(b => new SoundFormat { Rate = r, Bits = b })).ToList();
-        public override bool SetFormat(string model, SoundFormat f) { Rate = f.Rate; Bits = f.Bits; return true; }
+        public override bool SetFormat(string model, SoundFormat f) { if (Refuses) return false; Rate = f.Rate; Bits = f.Bits; return true; }
         public override bool? MicMuted(string model) => Muted;
         public override void SetMicMuted(string model, bool muted) => Muted = muted;
         public override int? MicVolume(string model) => Volume;
