@@ -525,7 +525,12 @@ def impulse_response(app, shots):
             file.writeframes(b'\x00\x40' + b'\x00\x00' * 99)
         app.tell(f"!files {pathlib.Path(folder, 'Room.wav')}")
         app.do(lambda p: p.click('#import'), 600)
-    check(page.text_content('#parts') == ':Room.wav' and page.is_hidden('#dialog'), 'the right one is added, and named below')
+    for _ in range(20):  # a slow PC needs longer than that
+        if page.text_content('#parts'):
+            break
+        app.wait(200)
+    parts, asked = page.text_content('#parts'), page.is_visible('#dialog')
+    check(parts == ':Room.wav' and not asked, f"the right one is added, and named below: {parts!r} {page.inner_text('#dialog') if asked else ''} {page.inner_text('#note')}")
     snap(app, shots, 'convolution')
 
 
