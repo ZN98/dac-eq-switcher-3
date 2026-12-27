@@ -1034,21 +1034,26 @@ namespace DacEqSwitcher.Tests
                 string kept = File.ReadAllText(atFirst);
                 Check.That(kept.Contains("\"stored\":[" + before[0]), "with every number of the DAC");
 
+                // a slow PC takes a while to send all of it
+                Action sent = () =>
+                {
+                    for (int last = -1; last != t.Sim.PeqWrites;) { last = t.Sim.PeqWrites; loop.For(600); }
+                };
                 Func<string, Obj> json = text => (Obj)Json.Parse(text.Replace('\'', '"'));
                 var same = t.App.Dac.Peqs[1].ToJson();
                 t.App.SavePeq(1, (Obj)Json.Parse(Json.Write(same)));
-                loop.For(300);
+                sent();
                 Check.Same(0, t.Sim.PeqWrites, "the same again writes nothing");
                 int version = t.App.PeqVersion;
                 t.App.SavePeq(1, json("{'both':false,'L':{'pre':-5.5,'f':[{'t':'LS','fc':105,'g':-6.1,'q':0.71,'on':true},{'t':'PK','fc':2900,'g':-3.2,'q':1.6,'on':false},{'t':'LP','fc':18000,'g':0,'q':0.7071,'on':true}]},'R':{'pre':0,'f':[{'t':'HS','fc':9000,'g':-12,'q':0.5,'on':true}]}}"));
-                loop.For(300);
+                sent();
                 Check.Same("EQ2|-5.5:LS 105 -6.1 0.71 True,PK 2900 -3.2 1.6 False,LP 18000 0 0.7071 True|0:HS 9000 -12 0.5 True", PeqProfile.FromWords(t.Sim.Peqs[1]).Mark(), "a change is in the DAC");
                 Check.Same(3 * 5, t.Sim.PeqWrites, "and only the filters that differ were sent: the first, and the third in the place it has now");
                 loop.For(2500);
                 Check.Same(version, t.App.PeqVersion, "it has what was sent, so the page keeps what it shows");
 
                 t.App.SavePeq(1, json("{'both':true,'L':{'pre':-3,'f':[{'t':'HP','fc':19.6,'g':4,'q':99,'on':true},{'t':'BP','fc':50,'g':1,'q':1,'on':true}]}}"));
-                loop.For(500);
+                sent();
                 Check.Same("EQ2|-3:HP 20 0 15 True|-3:HP 20 0 15 True", PeqProfile.FromWords(t.Sim.Peqs[1]).Mark(), "both sides, within what the DAC can do");
                 Check.Same(1u, stored[6] & 1, "a preamp that is set is on");
                 Check.Same(string.Join(" ", before.Skip(8 + 30).Take(3).Concat(before.Skip(8 + 33 + 30))), string.Join(" ", stored.Skip(8 + 30).Take(3).Concat(stored.Skip(8 + 33 + 30))), "what isn't the app's stays as it was");
@@ -1069,7 +1074,7 @@ namespace DacEqSwitcher.Tests
                 Check.Same("PK 500 1 1 True 3", PeqProfile.FromWords(t.Sim.Peqs[0]).Mark().Split(':').Last() + " " + t.Sim.Peq, "a change that comes after another one was chosen goes to the right one");
 
                 t.App.RenamePeq(2, "Zoë's long names");
-                loop.For(500);
+                sent();
                 Check.Same("Zo's long name", PeqProfile.FromWords(t.Sim.Peqs[2]).Name, "a name, cut to what the DAC has room for");
                 Check.Same(11u, t.Sim.Peqs[2][3] >> 24, "what is behind it stays");
                 loop.For(2500);
@@ -1079,7 +1084,7 @@ namespace DacEqSwitcher.Tests
                 t.App.ExportPeq(1, file);
                 Check.Same("Preamp: -3 dB|Filter: ON HPQ Fc 20 Hz Q 15|", File.ReadAllText(file).Replace("\r\n", "|").Replace("# Tab:|", ""), "as a file");
                 Check.Same(null, t.App.ImportPeq(0, t.Folder.Write("In.txt", "Preamp: -4.5 dB\r\nFilter 1: ON LSC Fc 105 Hz Gain 5 dB Q 0.70\r\nChannel: R\r\nFilter 2: ON PK Fc 3000 Hz Gain -2 dB Q 2\r\n")), "from a file");
-                loop.For(500);
+                sent();
                 Check.Same("EQ1|-4.5:LS 105 5 0.7 True|-4.5:LS 105 5 0.7 True,PK 3000 -2 2 True", PeqProfile.FromWords(t.Sim.Peqs[0]).Mark(), "with what is only for one side");
                 Check.Same(version + 1, t.App.PeqVersion, "the page takes it over");
                 string many = string.Join("\r\n", Enumerable.Range(1, 11).Select(i => "Filter: ON PK Fc " + i * 100 + " Hz Gain 1 dB Q 1"));
@@ -1087,7 +1092,7 @@ namespace DacEqSwitcher.Tests
                     Check.That(t.App.ImportPeq(0, t.Folder.Write("Bad.txt", bad)) != null, "refused: " + bad);
                 Check.Same("EQ1|-4.5:LS 105 5 0.7 True|-4.5:LS 105 5 0.7 True,PK 3000 -2 2 True", now(0), "and then nothing is changed");
                 t.App.ResetPeq(2);
-                loop.For(500);
+                sent();
                 Check.Same("EQ3|0:|0:", PeqProfile.FromWords(t.Sim.Peqs[2]).Mark(), "reset");
 
                 // TOPPING's app changes one meanwhile
