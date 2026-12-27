@@ -94,6 +94,7 @@ export const idle = {
   gain: (v) => isDx1() && !(v.mask & PHONES),
   vol: (v) => v.fixed || !(v.mask & (LINE | PHONES)),
   optVol: (v) => v.fixed,
+  fixed: (v) => !v.fixed && !(v.mask & (LINE | OPTICAL)),
   link: (v) => !both(v) || v.fixed,
   target: (v) => !both(v) || v.fixed || v.link,
 };

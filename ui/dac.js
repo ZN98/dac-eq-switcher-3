@@ -145,15 +145,11 @@ async function change(key, value) {
     if (!value) return note('At least one output must be selected');
     value -= 1; // the DAC counts line out / headphones, optical and both from 0; as bits they are one more
   }
-  if (key === 'fixed') {
-    const sure = value
-      ? await confirm(
-          `Enable ${FIXED_WITHIN}?`,
-          'Line out and optical will play at full volume, and the headphone output will be disabled. Turn your amplifier or speakers down first.',
-          'Enable',
-        )
-      : await confirm(`Disable ${FIXED_WITHIN}?`, 'The headphone output will be enabled again if it was on before.', 'Disable');
-    if (!sure) return render();
+  if (key === 'fixed' && value && !S.toldFixed) {
+    const text =
+      'Line out and optical will play at full volume, and the headphone output will be disabled. Turn your amplifier or speakers down first.';
+    if (!(await confirm(`Enable ${FIXED_WITHIN}?`, text, 'Enable'))) return render();
+    send('fixed.told'); // once is enough
   }
   send('set', { key, value });
 }

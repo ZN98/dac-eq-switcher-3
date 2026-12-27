@@ -263,6 +263,8 @@ namespace DacEqSwitcher
             }
         }
 
+        public override string VolumeInUse(DacState s) => VolumeSlot(s);
+
         /// The DAC remembers a volume for headphones, one for line out and one for both together; vol is the one in use.
         static string VolumeSlot(DacState s)
         {
@@ -285,6 +287,12 @@ namespace DacEqSwitcher
                     string slot = VolumeSlot(s);
                     s[slot] = s["vol"];
                     yield return Volume(slot == "volHp" ? FrameHeadphones : slot == "volLo" ? FrameLine : FrameBoth, s["vol"]);
+                    break;
+                case "volHp":
+                case "volLo":
+                case "volBoth":
+                    ShowVolume(s);
+                    yield return Volume(key == "volHp" ? FrameHeadphones : key == "volLo" ? FrameLine : FrameBoth, s[key]);
                     break;
                 case "optVol": yield return Volume(FrameOptical, s["optVol"]); break;
                 case "mute": yield return Frame.Write(Output, v != 0 ? 3 : 0, FrameMute, OutputFrames); break;

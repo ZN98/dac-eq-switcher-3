@@ -144,7 +144,11 @@ namespace DacEqSwitcher
                 }
                 else if (count > 0 && count < buffer.Length) wake.WaitOne(Environment.TickCount - heard > QuietAfterMs ? QuietReadMs : BusyReadMs);
             }
+            Finish(link);
         }
+
+        /// What was still to be sent goes out before the app rests or closes.
+        void Finish(IDacLink link) { while (NextToSend(out var messages)) SendAll(link, messages); }
 
         bool NextToSend(out byte[][] messages)
         {

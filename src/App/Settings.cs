@@ -23,6 +23,7 @@ namespace DacEqSwitcher
         public bool EqOn = true;
         public bool LocalPeq = true;          // the DAC's own EQ is used instead of Equalizer APO,
         public int LastPeq = 1;               // and the one that was on last
+        public bool ToldFixed;                // that fixed 0 dB plays at full volume
         public bool CheckUpdates = true;
         public bool Notify;                   // whether it notifies at all,
         public List<string> NotifyAbout = new List<string>();   // and about what
@@ -32,6 +33,7 @@ namespace DacEqSwitcher
         public string Model;                  // the DAC seen last
         public string Firmware;
         public int? Left, Top;                // where the window was last
+        public List<object> Held = new List<object>();   // what goes back when the rules end that were active when the app was closed
         public string LastScene;              // see DacControl
         public string ToldVersion;            // the update that was already announced
 
@@ -40,7 +42,7 @@ namespace DacEqSwitcher
         /// How it all is at first. What the user made is only gone with all; what was found out about the PC and the DAC stays.
         public Settings AtFirst(bool all)
         {
-            var s = new Settings(file) { LastPeq = LastPeq, ApoSetup = ApoSetup, Model = Model, Firmware = Firmware, Left = Left, Top = Top, LastScene = LastScene, ToldVersion = ToldVersion };
+            var s = new Settings(file) { LastPeq = LastPeq, ApoSetup = ApoSetup, Model = Model, Firmware = Firmware, Left = Left, Top = Top, LastScene = LastScene, ToldFixed = ToldFixed, ToldVersion = ToldVersion };
             if (!all) { s.Rules = Rules; s.Hotkeys = Hotkeys; s.Snapshots = Snapshots; s.Snapshot = Snapshot; s.DefaultEq = DefaultEq; }
             return s;
         }
@@ -66,7 +68,9 @@ namespace DacEqSwitcher
                 s.Firmware = o.Str("firmware");
                 s.LastScene = o.Str("lastScene");
                 s.Snapshot = o.Str("snapshot");
+                s.Held = o.Items("held");
                 s.ToldVersion = o.Str("toldVersion");
+                s.ToldFixed = o.Flag("toldFixed");
                 if (o.ContainsKey("left") && o.ContainsKey("top")) { s.Left = o.Int("left"); s.Top = o.Int("top"); }
             }
             catch (Exception ex) when (ex is IOException || ex is FormatException || ex is InvalidCastException)
@@ -114,7 +118,9 @@ namespace DacEqSwitcher
                 all["firmware"] = Firmware;
                 all["lastScene"] = LastScene;
                 all["snapshot"] = Snapshot;
+                all["held"] = Held;
                 all["toldVersion"] = ToldVersion;
+                all["toldFixed"] = ToldFixed;
                 if (Left != null) { all["left"] = Left; all["top"] = Top; }
                 SafeFile.Write(file, Json.Write(all));
             }

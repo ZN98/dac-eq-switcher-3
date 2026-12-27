@@ -1,14 +1,16 @@
 /* What rules and hotkeys can do. Each setting is listed once: its name, its kind and its choices. The kind decides
    how it is chosen and put in words. An action is { t: setting, v: value }; a hotkey's also has how, and among which values. */
 
-import { $$, esc, icon, iconButton, menu } from './dom.js';
+import { $$, confirm, esc, icon, iconButton, menu } from './dom.js';
 import { minus, readNumber } from './fields.js';
 import {
   DX1_OPTIONS,
   FIXED,
+  FIXED_WITHIN,
   KNOB_ACTIONS,
   MOST_BALANCE,
   NO_EQ,
+  PHONES,
   S,
   balanceName,
   eqName,
@@ -110,8 +112,7 @@ const UNKNOWN = { name: 'Not on this DAC', kind: 'list', options: () => [] };
 export const setting = (t) => SHARED[t] ?? (isDx1() ? DX1[t] : dx5(t)) ?? UNKNOWN;
 
 /* The menus for adding something, column by column under the headings of DAC settings: what is used often, and advanced.
-   'rules' is what rules do, 'conditions' what they wait for, and 'tray' the menu of the tray icon. Fixed 0 dB is only
-   waited for: set by mistake it would play at full volume. */
+   'rules' is what rules do, 'conditions' what they wait for, and 'tray' the menu of the tray icon. */
 const SCREEN = 'Screen and power';
 const HAND = [
   ['Remote', ['remote', 'arrow', 'rmute']],
@@ -138,7 +139,7 @@ const KEYS_ADVANCED = [
   [
     ['EQ', ['peqRoute']],
     ['Input', ['optMode']],
-    ['Volume', ['link', 'target', 'bal', 'optBal']],
+    ['Volume', ['fixed', 'link', 'target', 'bal', 'optBal']],
   ],
   [[SCREEN, ['show', 'off', 'standby']]],
   HAND,
@@ -192,7 +193,7 @@ const MENUS = {
         ['Output', ['filter']],
       ],
       [
-        ['Volume', ['link', 'target', 'bal', 'optBal']],
+        ['Volume', ['fixed', 'link', 'target', 'bal', 'optBal']],
         [SCREEN, ['show', 'off', 'standby']],
       ],
       HAND,
@@ -353,24 +354,69 @@ export const select = (part, label, list, chosen) =>
 export const number = (label, v, { min, max, step, unit }) =>
   `<label class="number"><input inputmode="decimal" data-part="v" aria-label="${label}" data-min="${min}" data-max="${max}" data-step="${step}" value="${minus(v)}">${unit.trim()}</label>`;
 
-/** One condition or action in an editor. */
-export const part = (label, controls, bad, and) =>
-  `<div class="part${bad ? ' bad' : ''}"><span>${and ? '<i>and</i>' : ''}${esc(label)}</span><div>${controls}${iconButton('x', 'Remove')}</div></div>`;
+/** One condition or action in an editor. needed: something else in it does not work without it. */
+export const part = (label, controls, { bad, and, needed } = {}) =>
+  `<div class="part${bad ? ' bad' : ''}"><span>${and ? '<i>and</i>' : ''}${esc(label)}</span><div>${controls}${needed ? '<span class="kept"></span>' : iconButton('x', 'Remove')}</div></div>`;
 export const addButton = (label) => `<button data-add aria-haspopup="menu">${icon('plus')}${label}</button>`;
 
-/** Chooses one of a setting's options. The list numbers them. */
-export const optionControl = (label, options, v) =>
+/** Chooses one of a setting's options. The list numbers them. cannot: whether one can't be chosen. */
+export const optionControl = (label, options, v, cannot = () => false) =>
   select(
     'v',
     label,
-    options.map((option, i) => [i, option[1], KNOB_ACTIONS.includes(option) && idleKnob(option[0])]),
+    options.map((option, i) => [i, option[1], cannot(option[0]) || (KNOB_ACTIONS.includes(option) && idleKnob(option[0]))]),
     options.findIndex(([value]) => value === v),
   );
 
-/** Chooses the value an action sets. */
-export function valueControl({ t, v }) {
+/* Some settings only make sense together, so an action brings along the other one, where it can be seen before it is saved. Fixed 0 dB
+   plays at full volume, so its outputs are chosen with it, and headphones can't play at it. Two volumes can't be linked. */
+const sets = (t) => (a) => a.t === t && (a.how ?? 'set') === 'set';
+const hasPhones = (bits) => (bits & PHONES) !== 0;
+
+/** Adds what the actions need, and takes away what was only added for one that is gone. inHotkey: they have a how. */
+export function complete(actions, inHotkey) {
+  if (!isDx1()) return;
+  const how = inHotkey ? { how: 'set' } : {};
+  // it stands right below what needs it
+  const off = (t, needed, by) => {
+    const action = actions.find((a) => a.t === t);
+    if (needed && !action) actions.splice(actions.findLastIndex((a) => by.includes(a.t)) + 1, 0, { t, ...how, v: 0, needed, added: true });
+    else if (needed) Object.assign(action, how, { v: 0, needed });
+    else if (action?.added) actions.splice(actions.indexOf(action), 1);
+    else if (action) delete action.needed;
+  };
+  const fixed = actions.some((a) => a.t === 'fixed' && a.v === 1);
+  let outs = actions.find((a) => a.t === 'outs');
+  if (fixed && !outs) actions.push((outs = { t: 'outs', ...how, v: S.v.mask & ~PHONES || null, added: true }));
+  else if (fixed && (!sets('outs')(outs) || hasPhones(outs.v))) {
+    Object.assign(outs, how, { v: null });
+    delete outs.among;
+  } else if (!fixed && outs?.added && outs.needed) actions.splice(actions.indexOf(outs), 1);
+  outs = actions.find((a) => a.t === 'outs');
+  if (outs) outs.needed = fixed;
+  if (!fixed) off('fixed', !!outs && sets('outs')(outs) && hasPhones(outs.v), ['outs']);
+  off('link', actions.some(sets('vol')) && actions.some(sets('optVol')), ['vol', 'optVol']);
+}
+
+/** What still has to be chosen in one of them. */
+export const unchosen = (actions) => (actions.some((a) => a.t === 'outs' && a.v === null) ? 'Choose an output' : '');
+
+const USED = { rules: 'while this rule is active', hotkeys: 'when this hotkey is used', tray: 'when this menu item is used' };
+
+/** Before fixed 0 dB is added. Used later, it asks nothing. */
+export const mayFix = (where) =>
+  confirm(
+    `Add ${FIXED_WITHIN}?`,
+    `Line out and optical will play at full volume ${USED[where]}, and the headphone output will be disabled.`,
+    'Add',
+  );
+
+/** Chooses the value an action sets. actions: all of the same rule or hotkey. */
+export function valueControl({ t, v, needed }, actions = []) {
   const { name, kind, options } = setting(t);
   if (kind === 'none') return '';
+  if (needed && v === 0) return `<select disabled aria-label="${name}"><option>Off</option></select>`;
+  if (t === 'outs' && actions.some((a) => a.t === 'fixed' && a.v === 1)) return optionControl(name, options(), v, hasPhones);
   if (NUMBERS[kind]) return number(name, v, NUMBERS[kind]);
   if (kind === 'switch') return select('v', name, numbered([valueName(t, 1), valueName(t, 0)]), 1 - v);
   return optionControl(name, options(v), v);
@@ -434,7 +480,9 @@ const POWER = [
   ['hold', 1, 'On while held'],
   ['hold', 0, 'Standby while held'],
 ];
-const waysOf = (t) => (t === 'power' ? POWER : HOWS[setting(t).kind]);
+/* Only with its outputs, so nothing that depends on how it is now. */
+const FIXED_WAYS = HOWS.switch.slice(1, 3);
+const waysOf = (t) => (t === 'power' ? POWER : t === 'fixed' ? FIXED_WAYS : HOWS[setting(t).kind]);
 const CHOOSE = ['choose', null, 'Choose from a list'];
 
 /** The ways there are. where: 'hotkeys' or 'tray'. chooses: another action of the same item opens a list already. */
@@ -481,10 +529,11 @@ function withHow(action, index, list) {
   return next;
 }
 
-function howControls(action, list) {
-  const { t, how, v } = action;
+function howControls(action, list, actions) {
+  const { t, how, v, needed } = action;
   const { name, kind } = setting(t);
-  if (kind === 'none') return '';
+  if (kind === 'none' || (needed && v === 0)) return valueControl(action);
+  if (needed) return valueControl(action, actions);
   const chosen = list.findIndex((one) => isWay(one, action));
   const way = select('how', `How ${name} changes`, numbered(list.map(([, , words]) => words)), chosen);
   if (list.length === 1) return valueControl(action);
@@ -562,7 +611,8 @@ export function actionEditor(where, actions, dialog, refresh) {
 
   function add(button) {
     const used = actions.map((a) => a.t);
-    addMenu(button, where, used, menuName, (t) => {
+    addMenu(button, where, used, menuName, async (t) => {
+      if (t === 'fixed' && !(await mayFix(where))) return;
       const action = { t };
       actions.push(withHow(action, 0, waysOf(action)));
       refresh();
@@ -579,7 +629,10 @@ export function actionEditor(where, actions, dialog, refresh) {
   }
 
   return {
-    html: () => actions.map((a) => part(setting(a.t).name, howControls(a, waysOf(a)))).join('') + addButton('Add action'),
+    html: () => {
+      complete(actions, true);
+      return actions.map((a) => part(setting(a.t).name, howControls(a, waysOf(a), actions), a)).join('') + addButton('Add action');
+    },
     click(button) {
       if (button.matches('[data-add]')) return add(button);
       const place = at(button);
@@ -588,12 +641,14 @@ export function actionEditor(where, actions, dialog, refresh) {
       actions.splice(place, 1);
       refresh();
     },
-    change(target) {
+    async change(target) {
       const place = at(target);
       if (place < 0) return;
       const action = actions[place];
-      if (target.dataset.part === 'how') actions[place] = withHow(action, +target.value, waysOf(action));
-      else action.v = isStep(action.how) ? readStep(action, target.value) : readValue(action, target.value);
+      if (target.dataset.part === 'how') {
+        const next = withHow(action, +target.value, waysOf(action));
+        if (action.t !== 'fixed' || !next.v || (await mayFix(where))) actions[place] = next;
+      } else action.v = isStep(action.how) ? readStep(action, target.value) : readValue(action, target.value);
       refresh();
     },
   };

@@ -2856,7 +2856,7 @@ dialog.editor:has(#menu.wide:not([hidden]))::after {
   margin-left: auto;
 }
 
-.part > div > .ic {
+.part > div > :is(.ic, .kept) {
   margin-left: 0;
   flex: none;
   width: 24px;

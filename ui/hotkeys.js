@@ -1,6 +1,6 @@
 /* Hotkeys: when a key is pressed, do these things. The app runs them; this is the list and the editor. */
 
-import { actionEditor, sayHtml, splitNotify, withNotify } from './actions.js';
+import { actionEditor, sayHtml, splitNotify, unchosen, withNotify } from './actions.js';
 import { $, confirm, deleteButton, emptyHtml, esc, fill, icon, menu, openEditor, pointer, tellMissing } from './dom.js';
 import { call, send } from './host.js';
 import { S } from './state.js';
@@ -109,7 +109,7 @@ function edit(i) {
   function showState() {
     const works = hotkey.do.some(({ t }) => t !== 'notify');
     if (keysProblem && !stop) tellMissing(dialog, keysProblem, true);
-    else tellMissing(dialog, !hotkey.key ? 'Press the keys' : !works && 'Add an action');
+    else tellMissing(dialog, !hotkey.key ? 'Press the keys' : works ? unchosen(hotkey.do) : 'Add an action');
     if (stop) $('.main', dialog).disabled = true;
     else if (keysProblem && asBefore() && works) $('.main', dialog).disabled = false;
     $('.part', dialog).classList.toggle('bad', !stop && !!keysProblem);

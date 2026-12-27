@@ -9,9 +9,10 @@ namespace DacEqSwitcher
     {
         static readonly string[] first = { "rate", "power", "scene", "input", "outs", "link", "gain", "filter", "vol", "optVol", "mute", "micVol" }, last = { "eqOn", "eq", "peq" };
 
-        /// What isn't listed comes in between.
-        public static int Of(string type)
+        /// What isn't listed comes in between. Fixed 0 dB leaves out headphones, so it is turned off before the output is chosen, and on after it.
+        public static double Of(string type, object value = null)
         {
+            if (type == "fixed") return Of("outs") + (1.0.Equals(value) ? 0.5 : -0.5);
             int early = Array.IndexOf(first, type);
             return early >= 0 ? early - first.Length : Array.IndexOf(last, type) + 1;
         }

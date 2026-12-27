@@ -37,6 +37,7 @@ const NEEDS = {
   peqRoute: 'Available when EQ mode in App settings is Local PEQ and a Local PEQ profile is selected.',
   vol: 'Available when line out or headphones are selected as an output and fixed 0dB is off.',
   optVol: 'Available when fixed 0dB is off.',
+  fixed: 'Available when line out or optical is selected as an output.',
   link: `Available when ${TWO_VOLUMES}, and fixed 0dB is off.`,
   target: `Available when ${TWO_VOLUMES}, the volumes are not linked and fixed 0dB is off.`,
   arrow: 'Available when remote control is on.',

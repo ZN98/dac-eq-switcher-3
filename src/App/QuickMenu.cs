@@ -86,7 +86,7 @@ namespace DacEqSwitcher
 
         static void Run(App app, IEnumerable<QuickAction> actions)
         {
-            foreach (var a in actions.OrderBy(a => ChangeOrder.Of(a.Type)).ToList()) a.Run(app);
+            foreach (var a in actions.OrderBy(a => ChangeOrder.Of(a.Type, a.Value)).ToList()) a.Run(app);
         }
 
         static bool IsOn(App app, QuickAction a) =>

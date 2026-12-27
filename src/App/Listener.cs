@@ -79,7 +79,7 @@ namespace DacEqSwitcher
         protected virtual bool Plays(string name)
         {
             float peak = Peak(name, out int result);
-            if (peak < 0) { if (result == 0) Failed("no device"); else Did("meter", result); }
+            if (peak < 0) { if (result == 0) Failed(AudioDevices.Problem); else Did("meter", result); }
             else if (peak == 0 && !heardAny) Failed("Windows plays nothing on it");
             return peak > 0;
         }
@@ -98,7 +98,7 @@ namespace DacEqSwitcher
         protected virtual void Listen(string name, Spectrum into)
         {
             var client = AudioDevices.Open<IAudioClient>(name);
-            if (client == null) { Failed("no device"); return; }
+            if (client == null) { Failed(AudioDevices.Problem); return; }
             IAudioCaptureClient capture = null;
             IntPtr format = IntPtr.Zero;
             try
@@ -112,7 +112,7 @@ namespace DacEqSwitcher
                 capture = (IAudioCaptureClient)service;
                 if (!Did("play", client.Start())) return;
                 into.Start(rate);
-                int heard = Environment.TickCount;
+                int heard = Environment.TickCount, came = 0;
                 var samples = new float[0];
                 while (Wanted(name) && Environment.TickCount - heard < SilentMs)
                 {
@@ -126,6 +126,7 @@ namespace DacEqSwitcher
                         if (samples.Length < count) samples = new float[count];
                         if ((flags & Silent) != 0) Array.Clear(samples, 0, count); else Marshal.Copy(data, samples, 0, count);
                         capture.ReleaseBuffer(frames);
+                        came += frames;
                         for (int i = 0; i < count; i += channels)
                         {
                             float sample = channels == 1 ? samples[i] : (samples[i] + samples[i + 1]) / 2;
@@ -138,6 +139,7 @@ namespace DacEqSwitcher
                     wake.WaitOne(EveryMs);
                 }
                 client.Stop();
+                if (Wanted(name) && !heardAny) Failed("the DAC plays, but Windows passed on " + came + " samples without sound");
             }
             finally
             {

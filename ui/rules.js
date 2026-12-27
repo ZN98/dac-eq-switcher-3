@@ -3,6 +3,8 @@
 import {
   addButton,
   addMenu,
+  complete,
+  mayFix,
   menuName,
   number,
   optionControl,
@@ -13,6 +15,7 @@ import {
   setting,
   splitNotify,
   startValue,
+  unchosen,
   unusable,
   valueControl,
   valueName,
@@ -29,6 +32,7 @@ import {
   fill,
   icon,
   menu,
+  note,
   openEditor,
   pointer,
   sortable,
@@ -78,6 +82,10 @@ function condition(t) {
   if (own.kind === 'db' || own.kind === 'percent') return { ...own, kind: 'level', verbs: LEVEL, start: () => (t === 'micVol' ? 50 : -30) };
   return { ...own, kind: 'list', start: () => own.start?.() ?? S.v[t] ?? own.options()[0]?.[0] };
 }
+
+/** The name of a rule that the one at a place would go round in circles with, if there is one. */
+const undoing = (rules, at) => rules[at].on && call('rules.check', { rules, at });
+const conflictWith = (name) => `Rule conflict with ${name}: they would keep undoing each other`;
 
 /** Whether a condition would hold if its setting were v. */
 function holdsWith({ t, op, v: wanted }, v) {
@@ -189,6 +197,14 @@ export function render() {
     list.children[at[0]]?.getElementsByClassName(at[1])[0]?.focus();
 }
 
+async function turn(at, box) {
+  const rules = S.rules.with(at, { ...S.rules[at], on: box.checked });
+  const other = await undoing(rules, at);
+  if (!other) return change(rules);
+  box.checked = false;
+  note(conflictWith(other));
+}
+
 const more = (opener, i) =>
   menu(opener, [
     { label: 'Edit', act: () => edit(i) },
@@ -208,7 +224,7 @@ export function setUp() {
     else if (e.target.closest('.sw') && e.target.checked && incomplete(S.rules[which(e)])) {
       e.target.checked = false;
       edit(which(e));
-    } else if (e.target.closest('.sw')) change(S.rules.map((rule, k) => (k === which(e) ? { ...rule, on: e.target.checked } : rule)));
+    } else if (e.target.closest('.sw')) turn(which(e), e.target);
   };
   sortable(list, '.rule', (order) => change(order.map((k) => S.rules[k])));
   list.oncontextmenu = (e) => {
@@ -244,6 +260,7 @@ function conflicts({ when, do: does }) {
 /** What still has to be chosen. A profile that was deleted leaves an empty place. */
 function incomplete({ when, do: does }) {
   if ([...when, ...does].some(({ t, v }) => t === 'eq' && !v)) return 'Choose an EAPO profile';
+  if (unchosen(does)) return unchosen(does);
   if (when.some(({ v }) => v === '')) return 'Choose a program';
   if (when.some(({ t, v }) => t === 'day' && !v)) return 'Choose a day';
   return when.some(({ t, v }) => t === 'time' && v[0] === v[1]) ? 'Choose two different times' : '';
@@ -313,7 +330,9 @@ function edit(i) {
   rule.do = withNotify(rule);
   const others = names().toSpliced(i, 1);
   const dialog = $('#ruleDialog');
-  const save = (rules) => {
+  const save = async (rules) => {
+    const other = await undoing(rules, i);
+    if (other) return tellMissing(dialog, conflictWith(other), true);
     change(rules);
     dialog.close();
   };
@@ -324,7 +343,8 @@ function edit(i) {
       'rules',
       rule.do.map((a) => a.t),
       menuName,
-      (t) => {
+      async (t) => {
+        if (t === 'fixed' && !(await mayFix('rules'))) return;
         rule.do.push({ t, v: startValue(t) });
         refresh();
       },
@@ -346,15 +366,16 @@ function edit(i) {
 
   function refresh() {
     const scrolled = $$('section', dialog).map((section) => section.scrollTop);
+    complete(rule.do);
     const wrong = conflicts(rule);
     dialog.innerHTML =
       `<div class="title"><input type="text" maxlength="40" aria-label="Name" autocomplete="off" spellcheck="false" value="${esc(rule.name)}">` +
       '<span class="problem" role="status"></span><button class="btn main">Save</button><button class="btn" data-cancel>Cancel</button></div>' +
       '<div class="sides"><section data-list="when"><h2>When</h2>' +
-      rule.when.map((c, k) => part(partName(c), conditionControls(c, rule.when), wrong.w.has(k), k)).join('') +
+      rule.when.map((c, k) => part(partName(c), conditionControls(c, rule.when), { bad: wrong.w.has(k), and: k })).join('') +
       addButton('Add condition') +
       '</section><section data-list="do"><h2>Do this</h2>' +
-      rule.do.map((a, k) => part(setting(a.t).name, valueControl(a), wrong.d.has(k))).join('') +
+      rule.do.map((a, k) => part(setting(a.t).name, valueControl(a, rule.do), { bad: wrong.d.has(k), needed: a.needed })).join('') +
       addButton('Add action') +
       `</section></div><div class="strip">${isNew ? '' : deleteButton}<label class="push">Restore previous settings when the rule ends` +
       `<input type="checkbox" class="sw" data-restore${rule.keep ? '' : ' checked'}></label></div>`;
@@ -398,7 +419,7 @@ function edit(i) {
     refresh();
   };
 
-  dialog.onchange = ({ target }) => {
+  dialog.onchange = async ({ target }) => {
     if (target.matches('.title input')) return void (rule.name = rule.name.trim());
     if (target.matches('[data-restore]')) return void (rule.keep = !target.checked);
     const { side, at } = partOf(target);
@@ -419,7 +440,10 @@ function edit(i) {
       default:
         if (chosen.t === 'idle') chosen.v = Math.max(1, Math.min(600, Math.round(readNumber(value) || chosen.v)));
         else if (side === 'when' && CONDITIONS[chosen.t]) chosen.v = CONDITIONS[chosen.t].options()[value][0];
-        else chosen.v = readValue(chosen, value);
+        else {
+          const v = readValue(chosen, value);
+          if (side === 'when' || chosen.t !== 'fixed' || !v || (await mayFix('rules'))) chosen.v = v;
+        }
     }
     refresh();
   };

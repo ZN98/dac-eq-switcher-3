@@ -30,6 +30,7 @@ namespace DacEqSwitcher
         int sentAt;
         double? fadeTo;
         double fadeFrom;
+        bool linkAfterFade, linkedByRule;
         int fadeStart;
         readonly HashSet<string> own = new HashSet<string>();   // settings this app is changing
         bool sceneComing, sceneSaid;
@@ -49,6 +50,13 @@ namespace DacEqSwitcher
 
         /// Something changed. True if it was the DAC (its knob, remote or menu) and not this app.
         public event Action<bool> Changed;
+
+        /// A scene was recalled, here or on the DAC, and all of its settings are in.
+        public event Action SceneRecalled;
+
+        /// One was, and they aren't in yet.
+        public bool SceneComing => sceneComing;
+        public static bool SceneHas(string setting) => sceneSettings.Contains(setting) || volumes.Contains(setting);
 
         /// How loud the sound is, many times a second. Only while the window is open, and if the DAC tells (meters).
         public event Action<Levels> LevelsRead;
@@ -94,7 +102,7 @@ namespace DacEqSwitcher
             said.Clear();
             State.Clear();
             own.Clear();
-            sceneComing = false;
+            sceneComing = linkAfterFade = false;
             Scene = 0;
             sceneMark = null;
             connectedAt = Environment.TickCount;
@@ -132,17 +140,30 @@ namespace DacEqSwitcher
         void Settle()
         {
             if (!sceneComing && Connected && Behind) { settle.Start(BehindMs); return; }
+            if (linkAfterFade && Connected && fadeTo == null) { Set("link", 1, linkedByRule); return; }
             own.Clear();
+            sentVolumes.Clear();
+            bool recalled = sceneComing;
             sceneComing = false;
-            if (Connected) Accept();
+            if (!Connected) return;
+            if (recalled) SceneRecalled?.Invoke();
+            if (!Accept() && recalled) Changed?.Invoke(true);
         }
 
-        /// The DAC hasn't come to the volume that was set last yet.
-        bool Behind => Environment.TickCount - sentAt < MostBehindMs
-            && (own.Contains("vol") && said["vol"] != State["vol"] || own.Contains("optVol") && said["optVol"] != State["optVol"]);
+        /// The DAC hasn't come to the volume that was set last yet: it is still at one that was set before. One that was never set here is its own.
+        bool Behind => Environment.TickCount - sentAt < MostBehindMs && (IsBehind("vol") || IsBehind("optVol"));
+        bool IsBehind(string key) => own.Contains(key) && said[key] != State[key] && sentVolumes.Contains(key + said[key]);
+        readonly HashSet<string> sentVolumes = new HashSet<string>();
+
+        /// Before a volume is sent.
+        void NoteVolumes(double vol, double optVol)
+        {
+            sentVolumes.Add("vol" + vol);
+            sentVolumes.Add("optVol" + optVol);
+        }
 
         /// Takes over what the DAC says.
-        void Accept()
+        bool Accept()
         {
             if (!own.Contains("mask") && said.Has("mask") && said["mask"] != State["mask"])
             {
@@ -153,6 +174,7 @@ namespace DacEqSwitcher
             foreach (var s in said.All.ToList()) if (!own.Contains(s.Key)) any |= State.Set(s.Key, s.Value);
             CheckScene();
             if (any) Changed?.Invoke(true);
+            return any;
         }
 
         // -------------------------------------------------------------- changing --
@@ -161,16 +183,26 @@ namespace DacEqSwitcher
         public void Set(string key, double value, bool byRule = false)
         {
             if (!Known) return;
+            if (key == "link")
+            {
+                linkAfterFade = value == 1 && fadeTo != null;   // or the other volume would go along with the rest of it
+                if (linkAfterFade) { linkedByRule = byRule; return; }
+            }
+            if (key == "mask" && fadeTo != null && State["mask"] != value) Set("vol", fadeTo.Value, byRule);   // the volume is for the output that played until now
             if (key == "vol" || key == "mask" || key == "fixed" || key == "power") StopFade();
-            double move = value - State[key];
+            double vol = State["vol"], optVol = State["optVol"];
             if (!State.Set(key, value)) return;
-            if (key == "vol" && State["link"] == 1) State["optVol"] = Step(State["optVol"] + move);   // the DAC does the same
+            if (key == "vol") MoveLinked(value - vol);
+            if (key == "vol" || key == "optVol") NoteVolumes(vol, optVol);
             if (Model.Kind == "dx1") KeepSense();
             Send(key);
             if (byRule && sceneMark != null) sceneMark = Mark;
             CheckScene();
             Changed?.Invoke(false);
         }
+
+        /// The DAC does the same.
+        void MoveLinked(double by) { if (State["link"] == 1) State["optVol"] = Step(State["optVol"] + by); }
 
         void Send(string key)
         {
@@ -212,7 +244,14 @@ namespace DacEqSwitcher
             if (fadeTo == null || !Known) { StopFade(); return; }
             double to = fadeTo.Value, part = (Environment.TickCount - fadeStart) / (double)FadeMs;
             if (part >= 1) { Set("vol", to); return; }
-            if (State.Set("vol", Step(fadeFrom + (to - fadeFrom) * part))) { Send("vol"); Changed?.Invoke(false); }
+            double vol = State["vol"], optVol = State["optVol"];
+            if (State.Set("vol", Step(fadeFrom + (to - fadeFrom) * part)))
+            {
+                MoveLinked(State["vol"] - vol);
+                NoteVolumes(vol, optVol);
+                Send("vol");
+                Changed?.Invoke(false);
+            }
             fadeStep.Start(FadeStepMs);
         }
 
@@ -249,7 +288,8 @@ namespace DacEqSwitcher
         {
             if (!Known) return;
             StopFade();
-            var before = State.Has("vol") ? State["vol"] : 0;
+            var before = State["vol"];
+            NoteVolumes(before, State["optVol"]);
             var changed = wanted.Where(w => State.Has(w.Key) && State[w.Key] != w.Value).Select(w => w.Key).ToList();
             foreach (var key in changed) State[key] = wanted[key];
             if (changed.Count == 0) return;

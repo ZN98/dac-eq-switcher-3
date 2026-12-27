@@ -49,6 +49,7 @@ namespace DacEqSwitcher
                 if (awake == value) return;
                 awake = value;
                 Hear();
+                if (!value) app.StopListening();
                 OnChanged();
             }
         }
@@ -106,7 +107,7 @@ namespace DacEqSwitcher
                 ["live"] = (app.Paused ? new List<Rule>() : app.LiveRules).Select(r => settings.Rules.IndexOf(r)).ToList(),
                 ["lost"] = settings.Rules.Select(r => r.Do.Where(a => app.Overridden(r, a.Type)).Select(a => a.Type).ToList()).ToList(),
                 ["hotkeys"] = settings.Hotkeys.Select(HotkeyState).ToList(),
-                ["apo"] = app.ApoState.ToString(),
+                ["toldFixed"] = settings.ToldFixed, ["apo"] = app.ApoState.ToString(),
                 ["set"] = new Obj { ["start"] = Startup.On, ["notify"] = settings.Notify, ["updates"] = settings.CheckUpdates, ["repair"] = settings.RepairApo },
                 ["tray"] = settings.TrayMenu.Select(e => { var o = e.ToJson(); o["name"] = e.Title(app); return o; }).ToList(),
                 ["notices"] = Notices.All.Select(a => new Obj { ["key"] = a.Key, ["name"] = a.Value, ["on"] = settings.NotifyAbout.Contains(a.Key) }).ToList(),
@@ -217,6 +218,8 @@ namespace DacEqSwitcher
 
                 // rules
                 case "rules": app.SetRules(c.Items("rules").OfType<Obj>().Select(Rule.FromJson).Where(r => r != null).ToList()); return null;
+                case "rules.check": return RuleLoops.Find(c.Items("rules").OfType<Obj>().Select(Rule.FromJson).Where(r => r != null).ToList(), c.Int("at"));
+                case "fixed.told": app.Settings.ToldFixed = true; app.Settings.Save(); Send(); return null;
                 case "program": return Path.GetFileName(host.OpenFiles(Programs, false).FirstOrDefault())?.ToLowerInvariant();
 
                 // hotkeys

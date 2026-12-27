@@ -84,6 +84,10 @@ namespace DacEqSwitcher.Tests
             LocalPeqProfiles(loop);
             Snapshots(loop);
             SnapshotsAndRules(loop);
+            RuleChanges(loop);
+            RuleVolumes(loop);
+            FixedLevel(loop);
+            Loops();
             TrayMenu(loop);
             Notifications(loop);
             Closing(loop);
@@ -397,7 +401,7 @@ namespace DacEqSwitcher.Tests
                 string before = string.Join(" ", new[] { "k1", "off", "standby", "target", "link", "mask" }.Select(k => t.App.Dac.State[k]));
                 t.Around.True.Add("lock");
                 t.App.RunRules();
-                Check.Same(null, Rule.FromJson(t.Rule("No", "lock", 1.0, "fixed", 1).ToJson()), "fixed 0 dB isn't for rules");
+                Check.That(Rule.FromJson(t.Rule("No", "lock", 1.0, "scene", 1).ToJson()) == null && Rule.FromJson(t.Rule("No", "lock", 1.0, "snapshot", "A").ToJson()) == null, "scenes and snapshots are only for the user");
                 t.Settle();
                 Check.Same("3 0 2 1 1 5", string.Join(" ", new[] { "k1", "off", "standby", "target", "link", "mask" }.Select(k => t.App.Dac.State[k])), "any setting of the DAC");
                 t.Around.True.Clear();
@@ -1309,6 +1313,226 @@ namespace DacEqSwitcher.Tests
                 loop.For(800);
                 Check.Same("0 70", t.Sim.MicMuted + " " + t.Sim.MicVolume, "and gets its volume when it is unmuted");
             }
+        }
+
+        static Action<string, bool> Runs(TestApp t) => (what, on) => { if (on) t.Around.True.Add(what); else t.Around.True.Remove(what); t.App.RunRules(); };
+
+        /// What happens to a rule's settings when something else changes them, and when it is edited or the app is closed.
+        static void RuleChanges(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                var dac = t.App.Dac;
+                var run = Runs(t);
+                t.App.SetRules(new List<Rule> { t.Rule("Game", "run", "game", "bright", 2, "filter", 1, "vol", -50) });
+                double vol = dac.State["vol"];
+                run("game", true);
+                t.App.SetDac("bright", 0);
+                t.App.SetDac("vol", -45);
+                var edited = t.App.Settings.Rules[0].ToJson();
+                edited["name"] = "Playing";
+                t.App.SetRules(new List<Rule> { Rule.FromJson(edited) });
+                Check.Same("0 1 -45", dac.State["bright"] + " " + dac.State["filter"] + " " + dac.Volume, "a rule that gets another name doesn't set everything again");
+                edited["do"] = t.Rule("x", "run", "game", "bright", 2, "filter", 5, "vol", -50).ToJson()["do"];
+                t.App.SetRules(new List<Rule> { Rule.FromJson(edited) });
+                Check.Same("0 5 -45", dac.State["bright"] + " " + dac.State["filter"] + " " + dac.Volume, "only what was changed in it");
+                run("game", false);
+                Check.Same("1 4 -45", dac.State["bright"] + " " + dac.State["filter"] + " " + dac.Volume, "at the end everything goes back, but a volume stays where it was put");
+
+                // a local scene
+                t.App.SetDac("vol", vol);
+                t.App.SetRules(new List<Rule> { t.Rule("Game", "run", "game", "bright", 2, "filter", 1, "gain", 1) });
+                run("game", true);
+                dac.RecallScene(1);
+                t.Settle();
+                Check.Same("2 4 0 1", dac.State["bright"] + " " + dac.State["filter"] + " " + dac.State["gain"] + " " + dac.Scene, "a scene wins over a rule");
+                run("game", false);
+                t.Settle();
+                Check.Same("1 4 0 1", dac.State["bright"] + " " + dac.State["filter"] + " " + dac.State["gain"] + " " + dac.Scene, "and stays when it ends");
+                run("game", true);
+                Check.Same("2 1 1", dac.State["bright"] + " " + dac.State["filter"] + " " + dac.State["gain"], "the next time the rule sets all of it");
+
+                // linked volumes and a key that is held, while pausing
+                run("game", false);
+                t.App.SetDac("mask", 5);
+                t.App.SetDac("link", 1);
+                t.App.SetRules(new List<Rule> { t.Rule("Phones", "run", "game", "outs", 2) });
+                run("game", true);
+                Check.Same("2 0", dac.State["mask"] + " " + dac.State["link"], "headphones have nothing to link");
+                run("game", false);
+                Check.Same("5 1", dac.State["mask"] + " " + dac.State["link"], "afterwards the volumes are linked again");
+                t.App.SetHotkeys(new List<Hotkey> { new Hotkey { Key = 112, Do = { Act("bright", How.Hold, 0) } } });
+                t.Settle();
+                t.Keyboard.Press(0, 112, true);
+                t.App.Paused = true;
+                loop.For(500);
+                Check.Same(1u, t.Sim[0x7A00], "pausing puts back what a held key had changed");
+            }
+
+            // closed during a rule
+            foreach (bool still in new[] { true, false })
+                using (var t = new TestApp(loop))
+                {
+                    var rule = t.Rule("Game", "run", "game", "bright", 2, "vol", -50, "outs", 2);
+                    t.App.SetDac("mask", 1);
+                    t.App.SetRules(new List<Rule> { rule });
+                    double line = t.Sim.Decibels(4), phones = t.Sim.Decibels(3);
+                    Runs(t)("game", true);
+                    t.Settle();
+                    t.App.Dispose();
+                    Check.Same("2 2 -50", t.Sim[0x7A00] + " " + (t.Sim.OutputFrame(2) & 7) + " " + t.Sim.Decibels(3), "closing leaves everything as it is");
+                    if (!still) t.Around.True.Clear();
+                    using (var again = new App((out DacModel model) => SimDac.Open(t.Sim, out model), new EqualizerApo(t.Folder["config"]), t.Around, t.Audio, new FakeKeyboard()))
+                    {
+                        again.Start();
+                        loop.Until(() => again.Dac.Known);
+                        loop.For(2500);
+                        if (still)
+                        {
+                            Check.Same("2 1", t.Sim[0x7A00] + " " + again.LiveRules.Count, "started again, the rule goes on");
+                            t.Around.True.Clear();
+                            again.RunRules();
+                            loop.For(1500);
+                        }
+                        Check.Same($"1 1 {line} {phones}", t.Sim[0x7A00] + " " + (t.Sim.OutputFrame(2) & 7) + " " + t.Sim.Decibels(4) + " " + t.Sim.Decibels(3), still ? "and its end is the end" : "over meanwhile: everything goes back");
+                    }
+                }
+        }
+
+        /// Each output has its own volume.
+        static void RuleVolumes(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                var dac = t.App.Dac;
+                var run = Runs(t);
+                Func<string> all = () => { loop.For(1500); return t.Sim.Decibels(4) + " " + t.Sim.Decibels(3) + " " + t.Sim.Decibels(6); };
+                t.App.SetDac("mask", 1);
+                t.App.SetDac("vol", -30);
+                t.App.SetDac("mask", 2);
+                t.App.SetDac("vol", -40);
+                t.App.SetDac("mask", 1);
+                t.App.SetDac("optVol", -20);
+                t.App.SetRules(new List<Rule> { t.Rule("Quiet", "run", "game", "vol", -60) });
+                run("game", true);
+                Check.Same("-60 -40 -20", all(), "the volume of a rule");
+                t.App.SetDac("mask", 2);
+                Check.Same("-60 -60 -20", all(), "is for another output too, once that plays");
+                t.App.SetDac("vol", -55);
+                t.App.SetDac("mask", 1);
+                t.App.SetDac("mask", 2);
+                Check.Same("-60 -55 -20", all(), "what is changed by hand stays");
+                run("game", false);
+                Check.Same("-30 -55 -20", all(), "also at the end, and the others go back");
+
+                t.App.SetDac("vol", -40);
+                t.App.SetDac("mask", 1);
+                t.App.SetRules(new List<Rule> { t.Rule("Phones", "run", "game", "outs", 2, "vol", -60) });
+                run("game", true);
+                Check.Same("-30 -60 -20", all(), "one that chooses the output too");
+                t.App.SetDac("mask", 1);
+                Check.Same("-30 -60 -20", all(), "is only for that");
+                run("game", false);
+                Check.Same("-30 -40 -20 1", all() + " " + dac.State["mask"], "and it goes back");
+                run("game", true);
+                run("game", false);
+                Check.Same("-30 -40 -20 1", all() + " " + dac.State["mask"], "however short it was");
+
+                t.App.SetDac("mask", 5);
+                t.App.SetDac("link", 1);
+                t.App.SetRules(new List<Rule> { t.Rule("Both", "run", "game", "vol", -50, "optVol", -35) });
+                run("game", true);
+                Check.Same("-50 -40 -35 0", all() + " " + dac.State["link"], "two volumes at once can't be linked");
+                run("game", false);
+                Check.Same("-30 -40 -20 1", all() + " " + dac.State["link"], "afterwards they are again");
+
+                // fading up while linked shows both, and the DAC's own knob counts at once
+                t.App.SetRules(new List<Rule> { t.Rule("Loud", "run", "game", "vol", -25) });
+                run("game", true);
+                loop.For(1100);
+                Check.Same("-25 -15", dac.State["vol"] + " " + dac.State["optVol"], "the optical volume goes along with it");
+                t.App.SetDac("link", 0);
+                t.Settle();
+                t.App.SetDac("vol", -28);
+                loop.For(100);
+                t.Sim.TurnedOutputTo(4, 600);
+                loop.For(800);
+                Check.Same(-39.0, dac.State["vol"], "the knob, right after the volume was set here");
+            }
+        }
+
+        static void FixedLevel(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                var dac = t.App.Dac;
+                var run = Runs(t);
+                Func<string> now = () => dac.State["mask"] + " " + dac.State["fixed"];
+                t.App.SetDac("mask", 2);
+                t.App.SetRules(new List<Rule> { t.Rule("Amp", "run", "amp", "fixed", 1, "outs", 1), t.Rule("Phones", "run", "game", "outs", 2, "fixed", 0, "vol", -50) });
+                run("amp", true);
+                Check.Same("1 1", now(), "fixed 0 dB with its output");
+                run("game", true);
+                Check.Same("1 1", now(), "the higher rule decides about both");
+                run("amp", false);
+                Check.Same("2 0", now(), "then the other one");
+                run("game", false);
+                Check.Same("2 0", now(), "and as before");
+                t.App.SetDac("mask", 1);
+                t.App.SetDac("fixed", 1);
+                run("game", true);
+                t.Settle();
+                Check.Same("2 0 -50", now() + " " + dac.Volume, "headphones: fixed 0 dB is off meanwhile");
+                run("game", false);
+                t.Settle();
+                Check.Same("1 1", now(), "and on again");
+
+                t.App.SetRules(new List<Rule> { t.Rule("Old", "run", "game", "outs", 2), t.Rule("Quiet", "run", "game", "vol", -50) });
+                run("game", true);
+                Check.Same("1 1", now(), "a rule from before that says nothing about it waits");
+                t.App.SetDac("fixed", 0);
+                loop.For(1500);
+                Check.Same("2 0 -50", now() + " " + dac.Volume, "until it is off, and so does a volume");
+                run("game", false);
+
+                t.App.SetRules(new List<Rule>());
+                t.App.SetDac("mask", 2);
+                t.App.Change("fixed", 1.0);
+                Check.Same("2 0", now(), "a hotkey doesn't turn on other outputs");
+                t.App.SetHotkeys(new List<Hotkey> { new Hotkey { Key = 112, Do = { Act("fixed", How.Set, 1), Act("outs", How.Set, 4) } }, new Hotkey { Key = 113, Do = { Act("outs", How.Set, 2), Act("fixed", How.Set, 0) } } });
+                t.Keyboard.Press(0, 112);
+                Check.Same("4 1", now(), "one that chooses them does");
+                t.Keyboard.Press(0, 113);
+                Check.Same("2 0", now(), "and back, in whatever order they are listed");
+                t.Settle();
+                Check.Same("2 0", now(), "in the DAC too");
+            }
+        }
+
+        static void Loops() => FindLoops(null);
+
+        static void FindLoops(Loop _)
+        {
+            Rule rule(string name, object[] waits, params object[] does)
+            {
+                var r = new Rule { Name = name };
+                for (int i = 0; i < waits.Length; i += 2) r.When.Add(new Condition { Type = ((string)waits[i]).TrimStart('!'), Not = ((string)waits[i])[0] == '!', Value = waits[i + 1] is int n ? (double)n : waits[i + 1] });
+                for (int i = 0; i < does.Length; i += 2) r.Do.Add(new RuleAction { Type = (string)does[i], Value = does[i + 1] is int n ? (double)n : does[i + 1] });
+                return r;
+            }
+            object[] when(params object[] c) => c;
+            object times(string from, string to) => new List<object> { from, to };
+            Func<Rule, Rule, string> loop = (a, b) => RuleLoops.Find(new List<Rule> { a, b }, 1);
+            Check.Same("A", loop(rule("A", when("bright", 1), "gain", 1), rule("B", when("gain", 1), "bright", 0)), "two that undo each other");
+            Check.Same(null, loop(rule("A", when("bright", 1), "gain", 1), rule("B", when("gain", 1), "filter", 0)), "one that follows from another");
+            Check.Same(null, loop(rule("A", when("out", 2), "eq", "X"), rule("B", when("run", "cs2.exe"), "outs", 2, "vol", -30)), "the usual ones");
+            Check.Same("A", loop(rule("A", when("run", "a.exe", "out", 1), "outs", 2), rule("B", when("run", "b.exe", "out", 2), "outs", 1)) ?? "A", "outputs back and forth");
+            Check.Same(null, loop(rule("A", when("bright", 1, "time", times("08:00", "12:00")), "gain", 1), rule("B", when("gain", 1, "time", times("12:00", "20:00")), "bright", 0)), "not at the same time");
+            Check.Same(null, loop(rule("A", when("bright", 1, "run", "x.exe"), "gain", 1), rule("B", when("gain", 1, "!run", "x.exe"), "bright", 0)), "a program that is open for one and closed for the other");
+            Check.Same("A", loop(rule("A", when("vol", -30), "gain", 1), rule("B", when("gain", 1), "vol", -40)), "a volume");
+            var off = rule("A", when("bright", 1), "gain", 1);
+            off.On = false;
+            Check.Same(null, loop(off, rule("B", when("gain", 1), "bright", 0)), "one that is off doesn't count");
         }
 
         static void TrayMenu(Loop loop)

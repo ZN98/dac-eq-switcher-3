@@ -82,6 +82,9 @@ namespace DacEqSwitcher
         /// What the DAC's own knob and remote step through for a setting (outs, scene, filter ...), or null if it has no such list.
         public virtual IEnumerable<double> StepsThrough(string key, DacState state) => null;
 
+        /// The setting that "vol" is now, for a model with a volume for each output.
+        public virtual string VolumeInUse(DacState state) => "vol";
+
         /// The messages that change a setting. The state already holds the new value.
         public abstract IEnumerable<byte[]> Write(string key, DacState state);
 

@@ -103,7 +103,7 @@ namespace DacEqSwitcher
             var hotkey = hotkeys[id - 1];
             bool again = hotkey == down;
             if (!again) Release();
-            foreach (var a in hotkey.Do.OrderBy(a => ChangeOrder.Of(a.Type))) if (!again || a.Repeats) Run(a);
+            foreach (var a in hotkey.Do.OrderBy(a => ChangeOrder.Of(a.Type, a.Value))) if (!again || a.Repeats) Run(a);
             if (!again) Used?.Invoke(hotkey);
             if (again || !hotkey.Repeats && !hotkey.Holds) return;
             down = hotkey;

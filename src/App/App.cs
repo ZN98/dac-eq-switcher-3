@@ -30,6 +30,10 @@ namespace DacEqSwitcher
         Eq solo;                   // what plays instead of the EQ in use while one filter is listened to
         double dacRate;
         int looked;
+        Func<string, bool> recalled;   // the user recalled something that has these settings, and the rules don't know yet
+        bool wasFixed, linkWaits;      // volumes were linked until a rule chose outputs that can't be
+        int knownAt;
+        bool restarted;                // rules that were active when the app was closed are still to be gone on with
         bool dacChanging;          // the rules are checked because of the DAC, not the PC
         double? fixedMask;         // to go back to after fixed 0 dB, if it was turned on here
         double fixedLink;
@@ -112,6 +116,9 @@ namespace DacEqSwitcher
             Dac.LastScene = Settings.LastScene;
             Dac.Changed += OnDacChanged;
             Dac.PeqsTold += OnPeqsTold;
+            Dac.SceneRecalled += () => { recalled = type => DacControl.SceneHas(type == "outs" ? "mask" : type); linkWaits = false; };
+            restarted = Settings.Held.Count > 0;
+            engine.FromJson(Settings.Held, Settings.Rules);
             around.Changed += RunRules;
             around.Watch(Settings.Rules);
             Hotkeys = new HotkeyRunner(this, keyboard);
@@ -166,7 +173,9 @@ namespace DacEqSwitcher
             }
             if (Dac.Known && Settings.LastScene != Dac.LastScene) { Settings.LastScene = Dac.LastScene; Settings.Save(); }
             if (byDac && Dac.State["fixed"] == 0) fixedMask = null;
-            if (recalling) return;
+            if (wasFixed && Dac.State["fixed"] == 0) engine.Again("outs", "vol", "optVol");   // they had to wait
+            wasFixed = Dac.State["fixed"] == 1;
+            if (busy) return;
             FollowPeq();
             FollowMic();
             dacChanging = true;
@@ -184,8 +193,10 @@ namespace DacEqSwitcher
         /// Checks the rules and does what follows. Rules rest while the DAC is away: the last EQ stays.
         public void RunRules()
         {
-            if (recalling) return;
-            if (Dac.Known)
+            if (busy) return;
+            if (Dac.Known && restarted && knownAt == 0) knownAt = Environment.TickCount;
+            if (Dac.Known && restarted && Environment.TickCount - knownAt < LookMs) look.Start(LookMs);   // until the DAC has told everything
+            else if (Dac.Known && !Dac.SceneComing)
             {
                 // turning the knob gets here many times a second; the PC doesn't have to be looked at each time
                 if (Environment.TickCount - looked > LookMs || !dacChanging)
@@ -195,8 +206,13 @@ namespace DacEqSwitcher
                     looked = Environment.TickCount;
                 }
                 var before = engine.Live;
-                var started = afterRecall ? engine.Recalled(Settings.Rules, Snapshot.Saves) : engine.Run(Settings.Rules);
-                afterRecall = false;
+                var has = recalled;
+                recalled = null;   // first: what the rules do gets here again
+                restarted = false;
+                var started = has == null ? engine.Run(Settings.Rules) : engine.Recalled(Settings.Rules, has, afterSnapshot);
+                afterSnapshot = false;
+                LinkAgain();
+                KeepHeld();
                 if (started.Count > 0) Log.Write("Rule: " + string.Join(", ", started));
                 // when one takes over from another, only the new one is worth a notification
                 if (!NotifyRules("started", engine.Live.Where(r => !before.Contains(r)).ToList()))
@@ -206,8 +222,25 @@ namespace DacEqSwitcher
                 if (next > 0) look.Start(next); else look.Stop();
                 ApplyEq();
             }
-            else look.Stop();
+            else if (!Dac.Known) look.Stop();
             Changed?.Invoke();
+        }
+
+        /// What goes back when the rules end is stored, so that a restart doesn't make it permanent.
+        void KeepHeld()
+        {
+            var held = engine.ToJson(Settings.Rules);
+            if (held.Count == 0 && Settings.Held.Count == 0 || Json.Write(held) == Json.Write(Settings.Held)) return;
+            Settings.Held = held;
+            Settings.Save();
+        }
+
+        /// The volumes are linked again when the outputs of before are back.
+        void LinkAgain()
+        {
+            if (!linkWaits || engine.Holds("outs") || engine.Holds("fixed")) return;
+            linkWaits = false;
+            Dac.Set("link", 1, true);   // stays off if they can't be
         }
 
         bool Waits(params string[] types) => Settings.Rules.Any(r => types.Any(r.Uses));
@@ -221,8 +254,12 @@ namespace DacEqSwitcher
         /// Replaces the list. Rules that stayed the same keep running as they are.
         public void SetRules(List<Rule> rules)
         {
+            var before = Settings.Rules;
             var old = Settings.Rules.GroupBy(r => Json.Write(r.ToJson())).ToDictionary(g => g.Key, g => g.First());
             Settings.Rules = rules.Select(r => old.TryGetValue(Json.Write(r.ToJson()), out var same) ? same : r).ToList();
+            var gone = before.Except(Settings.Rules).ToList();
+            var added = Settings.Rules.Except(before).ToList();
+            if (gone.Count == 1 && added.Count == 1) engine.Replace(gone[0], added[0]);   // it was edited
             Settings.Save();
             around.Watch(Settings.Rules);
             RunRules();
@@ -237,6 +274,8 @@ namespace DacEqSwitcher
             if (c.Type == "vol" || c.Type == "optVol" || c.Type == "micVol") return c.Not ? (double)now < (double)c.Value : (double)now > (double)c.Value;
             return now.Equals(c.Value) != c.Not;
         }
+
+        public string VolumeInUse => Dac.Model.VolumeInUse(Dac.State);
 
         string OutputKey => Dac.Model.Kind == "dx5" ? "out" : "mask";
 
@@ -264,16 +303,27 @@ namespace DacEqSwitcher
             {
                 case "eq": solo = null; Eq = Eqs.Exists((string)value) ? (string)value : Settings.NoEq; break;
                 case "eqDefault": Settings.DefaultEq = (string)value; Settings.Save(); break;
-                case "outs": if (CanPlay((double)value)) Dac.Set(OutputKey, (double)value, true); break;
+                case "outs": if (CanPlay((double)value)) SetOutputs(OutputKey, (double)value); break;
+                case "fixed": if (MayFix((double)value)) SetOutputs("fixed", (double)value); break;
                 case "peq": if (UsesPeq) Dac.Set("peq", (double)value, true); break;
-                case "optVol": if (Dac.State.Has(type)) Dac.Set(Linked(ref value), (double)value, true); break;
-                case "vol": Dac.FadeVolume(DacControl.Step((double)value)); break;
+                case "optVol": if (Dac.State.Has(type) && Dac.State["fixed"] == 0) Dac.Set(Linked(ref value), (double)value, true); break;
+                case "vol": if (Dac.State["fixed"] == 0) Dac.FadeVolume(DacControl.Step((double)value)); break;   // otherwise once that is off
                 case "micMute": MuteMic((double)value == 1); break;
                 case "micVol": SetMicVolume((double)value); break;
                 case "rate": SetFormat((int)(double)value, BitDepth); break;
                 default: if (Dac.State.Has(type)) Dac.Set(type, (double)value, true); break;   // not every model has everything
             }
         }
+
+        void SetOutputs(string key, double value)
+        {
+            bool linked = Dac.State["link"] == 1;
+            Dac.Set(key, value, true);
+            linkWaits |= linked && Dac.State["link"] == 0;
+        }
+
+        /// Fixed 0 dB is only turned on for outputs that play already: others would start at full volume.
+        bool MayFix(double on) => on == 0 || ((int)Dac.State["mask"] & 5) != 0;
 
         /// Fixed 0 dB leaves out headphones. The DAC would turn line out on instead, at full volume.
         bool CanPlay(double outputs) => Dac.State["fixed"] == 0 || ((int)outputs & 2) == 0;
@@ -344,6 +394,7 @@ namespace DacEqSwitcher
                 case "snapshot": RecallSnapshot((string)value); break;
                 case "outs": if (Dac.Known && CanPlay((double)value)) SetDac(OutputKey, (double)value); break;
                 case "peq": if (UsesPeq) SetDac("peq", (double)value); break;
+                case "fixed": if (MayFix((double)value)) SetDac(type, (double)value); break;
                 case "vol":
                 case "optVol": if (Dac.State["fixed"] == 0) SetDac(type, (double)value); break;
                 default: SetDac(type, (double)value); break;
@@ -390,12 +441,19 @@ namespace DacEqSwitcher
                 value = (double)optical;
             }
             if (key == "vol") value = DacControl.Step(value);
+            if (key == "link") linkWaits = false;
             if (key == "fixed" && value == 1) { fixedMask = Dac.State["mask"]; fixedLink = Dac.State["link"]; }
-            Dac.Set(key, value);
-            if (key != "fixed" || value == 1 || fixedMask == null) return;
-            Dac.Set("mask", fixedMask.Value);
-            Dac.Set("link", fixedLink);
+            if (key != "fixed" || value == 1 || fixedMask == null) { Dac.Set(key, value); return; }
+            busy = true;
+            try
+            {
+                Dac.Set(key, value);
+                Dac.Set("mask", fixedMask.Value);
+                Dac.Set("link", fixedLink);
+            }
+            finally { busy = false; }
             fixedMask = null;
+            OnDacChanged(false);
         }
 
         /// Rests: no rules, no hotkeys and no connection to the DAC. The sound stays as it is.
@@ -404,8 +462,8 @@ namespace DacEqSwitcher
             get => Dac.Paused;
             set
             {
+                Hotkeys.Paused = value;   // first: it puts back what a held key had changed
                 Dac.Paused = value;
-                Hotkeys.Paused = value;
                 Changed?.Invoke();
             }
         }
@@ -555,7 +613,8 @@ namespace DacEqSwitcher
         public int PeqVersion { get => peqVersion + Dac.PeqVersion; private set => peqVersion = value - Dac.PeqVersion; }
 
         // ------------------------------------------------------------- snapshots --
-        bool recalling, afterRecall;
+        bool busy;                 // several things are being set together; the rules are checked when all are
+        bool afterSnapshot;
         double? micVolumeWaits;    // the DAC unmutes its microphone when its volume changes, so a muted one gets it later
 
         /// The snapshot in use: the last one that was recalled or saved, as long as everything is as it says.
@@ -581,7 +640,7 @@ namespace DacEqSwitcher
             if (s == null || !Dac.Known) return;
             StopListening();
             Hotkeys.Forget();
-            recalling = true;
+            busy = true;
             try
             {
                 Settings.Snapshot = name;
@@ -605,8 +664,10 @@ namespace DacEqSwitcher
                 LookAtMic();
                 if (s.MicVolume != null && s.MicVolume != MicVolume) SetMicVolumeOnce(s.MicVolume.Value);
             }
-            finally { recalling = false; }
-            afterRecall = true;
+            finally { busy = false; }
+            recalled = Snapshot.Saves;
+            afterSnapshot = true;
+            linkWaits = false;
             OnDacChanged(false);
         }
 

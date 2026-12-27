@@ -77,10 +77,10 @@ namespace DacEqSwitcher
             return known ? rule : null;
         }
 
-        /// Fixed 0 dB plays at full volume, which nothing should turn on by itself. A scene is several settings at once, which couldn't be put back one by one.
-        static bool CanSet(string type) => type != null && type != "fixed" && type != "scene" && !type.StartsWith("cyc");
+        /// A scene is several settings at once, which couldn't be put back one by one.
+        static bool CanSet(string type) => type != null && type != "scene" && type != "snapshot" && !type.StartsWith("cyc");
 
-        static bool CanWaitFor(string type) => type != null && type != "cap" && !type.StartsWith("cyc");
+        static bool CanWaitFor(string type) => type != null && type != "cap" && type != "snapshot" && !type.StartsWith("cyc");
 
         static object Plain(Obj o, string key) => o.TryGetValue(key, out var v) && v is bool b ? (b ? 1.0 : 0.0) : v;
     }

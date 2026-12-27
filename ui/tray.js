@@ -1,7 +1,7 @@
 /* The menu of the tray icon: its editor, which App settings opens. The items are on the left, and what the chosen one does is on
    the right. Nothing changes until it is saved. */
 
-import { actionEditor, describe, say } from './actions.js';
+import { actionEditor, describe, say, unchosen } from './actions.js';
 import { $, deleteButton, esc, icon, openEditor, sortable, tellMissing } from './dom.js';
 import { send } from './host.js';
 import { S } from './state.js';
@@ -60,6 +60,8 @@ const chosenHtml = () =>
 
 function check() {
   const without = items.find((item) => !item.do.length);
+  const open = items.find((item) => unchosen(item.do));
+  if (!without && open) return tellMissing(dialog, unchosen(open.do) + (open === chosen ? '' : ` for ${nameOf(open)}`));
   tellMissing(dialog, without && (without === chosen ? 'Add an action' : `Add an action to ${nameOf(without)}`));
 }
 

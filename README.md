@@ -6,8 +6,9 @@ Controls a TOPPING DX1 II from Windows, and switches [Equalizer APO](https://sou
 
 - **The whole DAC.** Volume, output, input, gain, filter, local scenes, screen, knob, remote and standby. Turning the knob or using the remote shows at once.
 - **EAPO profiles with sliders.** Separate settings for left and right, tabs to keep things apart, automatic preamp, mute and solo. Imports Equalizer APO, Peace and AutoEq presets, graphic EQ curves and impulse responses, and sorts them into channels as Equalizer APO does.
-- **Rules.** "When the output is Headphones, use this EAPO profile." Rules can wait for the output, input, gain, a program, a full-screen program, the time, the day, the PC not being used or playing, a locked PC, or under Advanced any other setting. They can set the EAPO profile or Local PEQ profile, the microphone and every setting of the DAC except local scenes and line out / optical fixed 0dB.
-- **Or Local PEQ.** EQ mode on App settings chooses between Equalizer APO and the Local PEQ profiles stored in the DAC.
+- **Rules.** "When the output is Headphones, use this EAPO profile." Rules can wait for the output, input, gain, a program, a full-screen program, the time, the day, the PC not being used or playing, a locked PC, or under Advanced any other setting. They can set the EAPO profile or Local PEQ profile, the microphone and every setting of the DAC except local scenes.
+- **Or Local PEQ.** EQ mode on App settings chooses between Equalizer APO and the Local PEQ profiles stored in the DAC, which can be edited, named, imported and exported.
+- **Snapshots.** Save the complete setup under a name, and recall it from Home, with a hotkey or from the tray menu.
 - **Tray icon menu.** Right-click the icon by the clock to change the EAPO profile, local scene, output and more. You make the menu yourself on App settings; an item can open a list or do several things at once.
 - **Hotkeys.** One key can do several things: toggle mute, turn the volume up, go to the next EAPO profile, switch the output, or unmute the microphone only while it is held. They work everywhere in Windows.
 - **Light.** It waits in the notification area and only does something when the DAC or Windows says that something changed. The window is taken out of memory when it is closed.

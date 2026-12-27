@@ -303,9 +303,11 @@ def dac_settings(app, shots):
     check('Enable line out / optical fixed 0dB?' in page.inner_text('#dialog'), 'fixed 0 dB is asked about')
     app.do(lambda p: p.click('#dialog .main'), 700)
     check(dim('vol') and playing() == 5 and page.is_disabled('#p-dac [data-key=mask] [data-v="2"]'), 'fixed 0 dB leaves out headphones')
-    app.do(lambda p: p.click('#p-dac [data-key=fixed]'))
-    app.do(lambda p: p.click('#dialog .main'), 700)
-    check(playing() == 7 and page.is_checked('#p-dac [data-key=link]'), 'off: as before')
+    app.do(lambda p: p.click('#p-dac [data-key=fixed]'), 700)
+    check(not page.is_visible('#dialog') and playing() == 7 and page.is_checked('#p-dac [data-key=link]'), 'off: as before, without asking')
+    app.do(lambda p: p.click('#p-dac [data-key=fixed]'), 700)
+    check(not page.is_visible('#dialog') and playing() == 5, 'on again: it was only asked the first time')
+    app.do(lambda p: p.click('#p-dac [data-key=fixed]'), 700)
     for key, value in (('bright', 0), ('off', 4), ('standby', 3), ('arrow', 1)):
         app.do(lambda p: p.click(f'#p-dac [data-key={key}] [data-v="{value}"]'), 30)
     app.do(lambda p: p.select_option('#p-dac [data-key=k2]', '10'))
@@ -714,6 +716,63 @@ def snapshots(app, shots):
     check(app.ask()['mistakes'] == '', 'nothing wrong was sent to the DAC')
 
 
+def together(app, shots):
+    """Settings that only make sense together, and rules that undo each other."""
+    page = app.page
+    go(app, 'rules')
+    parts = lambda dialog: page.locator(f'#{dialog} [data-list=do] .part > span').all_inner_texts()
+
+    def add(dialog, key, side='do'):
+        app.do(lambda p: p.click(f'#{dialog} [data-list={side}] [data-add]'))
+        if not page.is_visible(f'#menu [data-key={key}]'):
+            app.do(lambda p: p.click('#menu summary'))
+        app.do(lambda p: p.click(f'#menu [data-key={key}]'))
+
+    app.do(lambda p: p.click('#newRule'))
+    add('ruleDialog', 'lock', 'when')
+    add('ruleDialog', 'outs')
+    app.do(lambda p: p.select_option('#ruleDialog [data-list=do] select', label='Headphones'))
+    check(parts('ruleDialog') == ['Output', 'Line out / optical fixed 0dB'], f"headphones: fixed 0 dB is off with them {parts('ruleDialog')}")
+    check(page.locator('#ruleDialog [data-list=do] .part:nth-of-type(2) .ic').count() == 0, 'and that cannot be taken away')
+    snap(app, shots, 'together-phones')
+    app.do(lambda p: p.select_option('#ruleDialog [data-list=do] select', label='Line out'))
+    check(parts('ruleDialog') == ['Output'], 'line out needs nothing')
+    app.do(lambda p: p.click('#ruleDialog [data-list=do] .part .ic'))
+    add('ruleDialog', 'fixed')
+    check('Add line out / optical fixed 0dB?' in page.inner_text('#dialog'), 'adding it is asked about')
+    app.do(lambda p: p.click('#dialog [data-cancel]'))
+    check(parts('ruleDialog') == [], 'cancelled')
+    add('ruleDialog', 'fixed')
+    app.do(lambda p: p.click('#dialog .main'))
+    check(parts('ruleDialog') == ['Line out / optical fixed 0dB', 'Output'], 'with its output')
+    check(page.locator('#ruleDialog [data-list=do] option:disabled').count() == 4, 'which cannot be headphones')
+    snap(app, shots, 'together-fixed')
+    app.do(lambda p: p.click('#ruleDialog .part:has-text("fixed") .ic'))
+    check(parts('ruleDialog') == [], 'and goes with it')
+    add('ruleDialog', 'vol')
+    add('ruleDialog', 'optVol')
+    check(parts('ruleDialog')[-1] == 'Link LO/HP and OPT volumes', 'two volumes are not linked')
+    app.do(lambda p: p.click('#ruleDialog [data-cancel]'))
+
+    def rule(name, when, does):
+        app.do(lambda p: p.click('#newRule'))
+        app.do(lambda p: p.fill('.title input', name))
+        add('ruleDialog', when[0], 'when')
+        app.do(lambda p: p.select_option('#ruleDialog [data-list=when] [data-part=v]', label=when[1]))
+        add('ruleDialog', does[0])
+        app.do(lambda p: p.select_option('#ruleDialog [data-list=do] [data-part=v]', label=does[1]))
+        app.do(lambda p: p.click('#ruleDialog .main'), 400)
+
+    rule('Bright', ('bright', '1'), ('filter', 'F-2 Linear phase fast (apodizing)'))
+    check(not page.is_visible('#ruleDialog'), 'a rule')
+    rule('Dark', ('filter', 'F-2 Linear phase fast (apodizing)'), ('bright', '3'))
+    said = page.inner_text('#ruleDialog .problem')
+    check(said == 'Rule conflict with Bright: they would keep undoing each other', f'another that undoes it cannot be saved: {said}')
+    snap(app, shots, 'loop')
+    app.do(lambda p: p.click('#ruleDialog [data-cancel]'))
+    check(app.ask()['mistakes'] == '', 'nothing wrong was sent to the DAC')
+
+
 def rules(app, shots):
     page = app.page
     go(app, 'rules')
@@ -880,19 +939,19 @@ def hotkeys(app, shots):
     add('outs')
     app.do(lambda p: p.select_option(part(4) + '[data-part=v]', label='Headphones'))
     add('bright')
-    how(5, 'While held')
-    app.do(lambda p: p.select_option(part(5) + '[data-part=v]', label='3'))
+    how(6, 'While held')
+    app.do(lambda p: p.select_option(part(6) + '[data-part=v]', label='3'))
     add('notify')
     snap(app, shots, 'hotkey')
     app.do(lambda p: p.click(dialog + '.main'))
-    wanted = ['DAC mute Toggle', 'Line out / headphones volume Increase by 2.5dB', 'EAPO profile Next', 'Output Headphones', 'Screen brightness 3 while held', 'Notification (forced)']
+    wanted = ['DAC mute Toggle', 'Line out / headphones volume Increase by 2.5dB', 'EAPO profile Next', 'Output Headphones', 'Line out / optical fixed 0dB Off', 'Screen brightness 3 while held', 'Notification (forced)']
     check(said() == wanted, f'in words: {said()}')
     app.tell('!press 3 77')
     app.wait(600)
     check(app.ask()['output'] == 2, 'pressing it works')
 
     app.do(lambda p: p.click('.hotkey .open'))
-    check(page.inner_text(part(6)) == 'Notification (forced)', 'its own notification is kept')
+    check(page.inner_text(part(7)) == 'Notification (forced)', 'its own notification is kept')
     how(1, 'Off while held')
     app.do(lambda p: p.click(part(2) + '.ic'))
     app.do(lambda p: p.click(dialog + '.main'))
@@ -1094,7 +1153,7 @@ def reasons(app, shots):
     check(page.is_hidden('#away'), 'and back')
 
 
-TESTS = [pages, side, reasons, home, dac_settings, typed_values, fields, eq_profiles, impulse_response, local_peq, peq_profiles, snapshots, rules, hotkeys, settings]
+TESTS = [pages, side, reasons, home, dac_settings, typed_values, fields, eq_profiles, impulse_response, local_peq, peq_profiles, snapshots, together, rules, hotkeys, settings]
 
 if __name__ == '__main__':
     main()
