@@ -84,6 +84,7 @@ $app.Refresh()
 [void][Native.Window]::SetWindowPos($app.MainWindowHandle, [IntPtr]::Zero, 0, 3, 0, 0, 5)   # moved, same size
 [void]$app.CloseMainWindow()
 Wait-For { (Web).Count -eq 0 }
+Start-Sleep 8   # it frees memory a few seconds after closing, which isn't what is measured here
 $closed = Measure-App 'Window closed again' 30
 Check ($closed.WebProcesses -eq 0) 'nothing of the page is left after closing the window'
 Check ($closed.CpuPercent -lt 0.1) 'next to nothing is used in the background'

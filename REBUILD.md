@@ -66,7 +66,7 @@ The tests are those of 3.2 together with those of the rewrite (`RebuildTests`, `
 
 ## Recommended next hardware checks
 
-1. Follow [FIRST-RUN.txt](FIRST-RUN.txt). Confirm the detected device, sample rate, output, volume and three slots before writing.
+1. Make a backup and export the Local PEQ profiles. Confirm the detected device, sample rate, output, volume and three slots before writing.
 2. Edit a spare profile in linked and split modes. Confirm both channels after reconnect. Use the export to restore the original and check the preamp and names.
 3. Recall one EAPO snapshot and one Local PEQ snapshot with playback paused. Verify the format, profile, volume, mute and output before playing. Repeat after restarting the app.
 4. Test a held hotkey, a rule taking and relinquishing control, and disconnecting and reconnecting the DAC. Confirm there are no unexpected output changes.
