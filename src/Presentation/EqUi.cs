@@ -59,7 +59,6 @@ namespace DacEqSwitcher
             state["localPeq"] = playback.Local;
             state["hasPeq"] = playback.SupportsLocal;
             state["eqVersion"] = playback.Revision;
-            state["eqs"] = eqs.Names();
             state["peqs"] = playback.Local ? dac.Peq.Slots?.Select(s => s.Profile.ToJson()).ToList() : null;
             state["peqAt"] = playback.PeqAt;
             state["peqVersion"] = local.Version;

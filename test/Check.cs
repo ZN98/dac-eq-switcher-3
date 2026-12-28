@@ -118,10 +118,15 @@ namespace DacEqSwitcher.Tests
     sealed class FakeSurroundings : Surroundings
     {
         public readonly HashSet<string> True = new HashSet<string>();
-        public override void Watch(IReadOnlyList<Rule> rules) { }
+        readonly HashSet<string> watched = new HashSet<string>();   // as the real one, it knows nothing about the rest
+        public override void Watch(IReadOnlyList<Rule> rules)
+        {
+            watched.Clear();
+            watched.UnionWith(rules.Where(r => r.On).SelectMany(r => r.When).Select(c => c.Type));
+        }
         public override void Look() { }
         public override int NextLook() => 0;
-        public override bool Holds(Condition c, IList<Condition> with) => True.Contains(c.Value as string ?? c.Type) != c.Not;
+        public override bool Holds(Condition c, IList<Condition> with) => (watched.Contains(c.Type) && True.Contains(c.Value as string ?? c.Type)) != c.Not;
         public override void Dispose() { }
     }
 

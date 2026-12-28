@@ -218,7 +218,7 @@ async function restore() {
 
 async function restoreFirst() {
   const { at } = E;
-  const text = `Its filters, preamp and name will be replaced with the copy of ${dateName(S.peqFirst)}, before the first change.`;
+  const text = `Its filters, preamp and name will be replaced with the copy of ${dateName(S.peqFirst)}, before the first change. The copy is from the first DX1 II used with DAC Control.`;
   if (!(await confirm(`Restore the original Local PEQ profile EQ${at + 1}?`, text, 'Restore'))) return;
   await stored();
   await call('peq.first', { at });

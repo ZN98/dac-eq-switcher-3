@@ -34,7 +34,7 @@ namespace DacEqSwitcher
         public LocalPeqDevice Peq { get; }
         int sentAt;
         double? fadeTo;
-        double fadeFrom;
+        double fadeFrom, fadeFromOptical;
         int fadeStart;
         readonly HashSet<string> own = new HashSet<string>();   // settings this app is changing
         bool sceneComing, sceneSaid;
@@ -219,8 +219,9 @@ namespace DacEqSwitcher
             if (key == "vol" || key == "optVol") RememberVolumes();
             double move = value - State[key];
             if (!State.Set(key, value)) return;
-            if (key == "vol" && State["link"] == 1) State["optVol"] = Step(State["optVol"] + move);   // the DAC does the same
+            if (key == "vol") MoveOptical(State["optVol"], move);
             if (Model.Kind == "dx1") KeepSense();
+            if (key == "peq" && value > 0) Peq.Selected((int)value - 1);
             Send(key);
             if (byRule && sceneMark != null) sceneMark = Mark;
             CheckScene();
@@ -250,6 +251,12 @@ namespace DacEqSwitcher
         /// The volume that is set or being faded to.
         public double Volume => fadeTo ?? State["vol"];
 
+        /// The same for optical, which moves along while it is linked.
+        public double OpticalVolume => fadeTo.HasValue && State["link"] == 1 ? Step(fadeFromOptical + fadeTo.Value - fadeFrom) : State["optVol"];
+
+        /// Linked volumes keep their distance. The DAC does the same.
+        void MoveOptical(double from, double by) { if (State["link"] == 1) State["optVol"] = Step(from + by); }
+
         /// Goes up gradually, so that a rule doesn't startle anyone. Going down is done at once.
         public void FadeVolume(double to)
         {
@@ -258,6 +265,7 @@ namespace DacEqSwitcher
             if (to <= State["vol"] || State["mute"] == 1 || State["power"] == 0) { Set("vol", to); return; }
             fadeTo = to;
             fadeFrom = State["vol"];
+            fadeFromOptical = State["optVol"];
             fadeStart = Environment.TickCount;
             fadeStep.Start(FadeStepMs);
         }
@@ -266,17 +274,19 @@ namespace DacEqSwitcher
         {
             if (fadeTo == null || !Known) { StopFade(); return; }
             double to = fadeTo.Value, part = (Environment.TickCount - fadeStart) / (double)FadeMs;
-            if (part >= 1) { Set("vol", to); return; }
-            double value = Step(fadeFrom + (to - fadeFrom) * part);
+            bool last = part >= 1;
+            double value = last ? to : Step(fadeFrom + (to - fadeFrom) * part);
             if (State["vol"] != value)
             {
                 RememberVolumes();
-                if (State["link"] == 1) State["optVol"] = Step(State["optVol"] + value - State["vol"]);
+                MoveOptical(fadeFromOptical, value - fadeFrom);
                 State["vol"] = value;
                 Send("vol");
+                if (last) StopFade(); else fadeStep.Start(FadeStepMs);
                 Changed?.Invoke(false);
             }
-            fadeStep.Start(FadeStepMs);
+            else if (last) StopFade();
+            else fadeStep.Start(FadeStepMs);
         }
 
         void StopFade()
@@ -304,6 +314,7 @@ namespace DacEqSwitcher
             double before = State["vol"];
             foreach (var key in keys) State[key] = values[key];
             if (Model is Dx1) KeepSense();
+            if (keys.Contains("peq") && State["peq"] > 0) Peq.Selected((int)State["peq"] - 1);
             own.UnionWith(keys);
             if (keys.Any(k => volumes.Contains(k) || outputs.Contains(k)))
             {

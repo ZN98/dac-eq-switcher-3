@@ -15,7 +15,8 @@ namespace DacEqSwitcher
             };
             foreach (var key in dac.Model.SnapshotKeys.Concat(Snapshot.Volumes).Where(dac.State.Has))
                 result.Dac.Add(key, dac.State[key]);
-            result.Dac["vol"] = dac.Volume;
+            result.Dac["vol"] = dac.Volume;   // where they go, if they still move
+            if (dac.State.Has("optVol")) result.Dac["optVol"] = dac.OpticalVolume;
             return result;
         }
 

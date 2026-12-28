@@ -94,10 +94,7 @@ namespace DacEqSwitcher
         /// Goes over to other settings, for a backup or a reset (see SettingsTransfer).
         public void Become(Settings other)
         {
-            Rules = other.Rules; Hotkeys = other.Hotkeys; Snapshots = other.Snapshots; Snapshot = other.Snapshot; Held = other.Held; ToldFixed = other.ToldFixed;
-            DefaultEq = other.DefaultEq; EqOn = other.EqOn; LocalPeq = other.LocalPeq; LastPeq = other.LastPeq;
-            CheckUpdates = other.CheckUpdates; Notify = other.Notify; NotifyAbout = other.NotifyAbout; RepairApo = other.RepairApo; TrayMenu = other.TrayMenu;
-            ApoSetup = other.ApoSetup; Model = other.Model; Firmware = other.Firmware; Left = other.Left; Top = other.Top; LastScene = other.LastScene; ToldVersion = other.ToldVersion;
+            foreach (var setting in typeof(Settings).GetProperties().Where(p => p.CanWrite)) setting.SetValue(this, setting.GetValue(other));
             Save();
         }
 

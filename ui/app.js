@@ -2,7 +2,7 @@
 
 import { $, $$, explain, note } from './dom.js';
 import { listen, send } from './host.js';
-import { S, kiloHertz, whyAway } from './state.js';
+import { S, kiloHertz, namesOf, whyAway } from './state.js';
 import * as home from './home.js';
 import * as dac from './dac.js';
 import * as eq from './eq.js';
@@ -86,6 +86,7 @@ addEventListener('unhandledrejection', (e) => note(e.reason.message));
 listen(
   (state) => {
     Object.assign(S, state);
+    S.eqs = namesOf('eq').slice(0, -1); // without the last, which is none
     keepVolumes();
     renderFoot();
     home.renderMeters();

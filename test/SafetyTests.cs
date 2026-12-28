@@ -13,6 +13,10 @@ namespace DacEqSwitcher.Tests
             SettingsFile();
             RecycleBins(loop);
             LocalPeqBackup(loop);
+            LocalPeqOrder(loop);
+            LinkedVolumes(loop);
+            RulesOfABackup(loop);
+            EverySetting();
         }
 
         static Rule Mine(string name) => new Rule { Name = name, When = { new Condition { Type = "lock", Value = 1.0 } }, Do = { new RuleAction { Type = "bright", Value = 1.0 } } };
@@ -145,6 +149,130 @@ namespace DacEqSwitcher.Tests
                     try { t.App.Transfer.Restore(file, true); } catch (IOException) { said = true; }
                     Check.That(said && t.App.Settings.Rules.Count == 1, "without the DAC nothing is restored halfway");
                 }
+            }
+        }
+
+        /// Several profiles changed in a row each reach their own slot, whichever one is in use.
+        static void LocalPeqOrder(Loop loop)
+        {
+            Func<int, double, PeqProfile> made = (at, gain) =>
+            {
+                Func<PeqProfile.Side> side = () => new PeqProfile.Side { Preamp = -gain, Filters = { new EqFilter { Type = "PK", Fc = 100 * (at + 1), Gain = gain, Q = 1, On = true } } };
+                return new PeqProfile { Name = "P" + (at + 1), Left = side(), Right = side() };
+            };
+            Func<PeqProfile, Obj> json = p => (Obj)Json.Parse(Json.Write(p.ToJson()));
+            foreach (int last in new[] { 1, 2, 3 })
+                foreach (bool on in new[] { true, false })
+                    using (var t = new TestApp(loop))
+                    {
+                        t.App.Settings.StoreLocalPeq(true);
+                        t.App.Dac.WindowOpen = true;
+                        loop.Until(() => t.App.Dac.Peq.Slots != null);
+                        t.App.Dac.Set("peq", last);
+                        t.Settle();
+                        if (!on) t.App.Dac.Set("peq", 0);
+                        t.Settle();
+                        string with = $", with EQ{last} {(on ? "on" : "off")}", playing = (on ? last : 0).ToString();
+                        Func<string> stored = () => string.Join("\n", t.Sim.Peqs.Select(PeqText.Of)) + " " + t.Sim.Peq;
+                        int refused = 0;
+                        t.App.Local.Refused += () => refused++;
+
+                        var wanted = Enumerable.Range(0, 3).Select(at => made(at, 3)).ToList();
+                        t.App.Local.Restore(wanted.Select(json).ToList());
+                        loop.For(2500);
+                        Check.Same(string.Join("\n", wanted.Select(PeqText.Of)) + " " + playing, stored(), "every profile is restored in its own slot" + with);
+
+                        var order = new Random(last * 2 + (on ? 1 : 0));
+                        for (int i = 0; i < 40; i++)
+                        {
+                            int at = order.Next(3);
+                            wanted[at] = made(at, order.Next(1, 12));
+                            t.App.Local.Save(at, json(wanted[at]));
+                            loop.For(order.Next(3) * 15);
+                        }
+                        // another one chosen in the middle of it
+                        if (on) { t.App.Dac.Set("peq", last % 3 + 1); playing = (last % 3 + 1).ToString(); }
+                        wanted[last - 1] = made(last - 1, 11.5);
+                        t.App.Local.Save(last - 1, json(wanted[last - 1]));
+                        loop.For(3500);
+                        Check.Same(string.Join("\n", wanted.Select(PeqText.Of)) + " " + playing, stored(), "and every change goes to its own" + with);
+                        Check.Same(0, refused, "nothing is refused" + with);
+                    }
+        }
+
+        /// The optical volume follows when a rule raises a linked volume, and both go back.
+        static void LinkedVolumes(Loop loop)
+        {
+            using (var t = new TestApp(loop))
+            {
+                var dac = t.App.Dac;
+                Func<string> now = () => FormattableString.Invariant($"{dac.State["vol"]} {dac.State["optVol"]} {t.Sim.Decibels(6)}");
+                dac.Set("mask", 5);
+                t.Settle();
+                dac.Set("vol", -14);
+                dac.Set("optVol", -24);
+                t.Settle();
+                dac.Set("link", 1);
+                t.Settle();
+                foreach (var wanted in new[] { new[] { "optVol", "-15", "-5 -15 -15" }, new[] { "vol", "-5", "-5 -15 -15" } })
+                {
+                    t.App.Rules.Replace(new List<Rule> { t.Rule("Louder", "run", "x", wanted[0], double.Parse(wanted[1])) });
+                    t.Around.True.Add("x");
+                    t.App.RunRules();
+                    loop.For(300);
+                    Check.Same(-15.0, dac.OpticalVolume, "where the optical volume goes is known at once");
+                    loop.For(1700);
+                    Check.Same(wanted[2], now(), "a rule raises linked volumes: " + wanted[0]);
+                    t.Around.True.Clear();
+                    t.App.RunRules();
+                    loop.For(1500);
+                    Check.Same("-14 -24 -24", now(), "and both go back when it ends: " + wanted[0]);
+                }
+            }
+        }
+
+        /// A rule for when a program is not open doesn't start before it is known what is open.
+        static void RulesOfABackup(Loop loop)
+        {
+            using (var away = new TempFolder())
+            using (var t = new TestApp(loop))
+            {
+                t.AddEq("A", 3);
+                t.App.Actions.Select("A");
+                var closed = t.Rule("Closed", "run", "game.exe", "bright", 2);
+                closed.When[0].Not = true;
+                t.Around.True.Add("game.exe");
+                t.App.Rules.Replace(new List<Rule> { closed, t.Rule("Profile", "eq", "A", "filter", 1) });
+                t.App.Transfer.Save(away["Backup.zip"]);
+                t.App.Rules.Replace(new List<Rule>());
+                t.Settle();
+                bool started = false;
+                t.App.Rules.Transition += (before, after) => started |= after.Any(r => r.Name == "Closed");
+                t.App.Transfer.Restore(away["Backup.zip"]);
+                t.Settle();
+                Check.That(!started && t.App.Rules.Live.Count == 1, "restoring a backup starts only the rules that apply");
+            }
+        }
+
+        /// None is forgotten when the app goes over to other settings.
+        static void EverySetting()
+        {
+            using (var folder = new TempFolder())
+            {
+                var all = typeof(Settings).GetProperties().Where(p => p.CanWrite).ToList();
+                Settings from = Settings.Load(folder["a.json"]), to = Settings.Load(folder["b.json"]);
+                foreach (var p in all)
+                {
+                    object value = p.GetValue(from);
+                    if (p.PropertyType == typeof(bool)) value = !(bool)value;
+                    else if (p.PropertyType == typeof(string)) value = p.Name;
+                    else if (p.PropertyType == typeof(int) || p.PropertyType == typeof(int?)) value = 3;
+                    else value = Activator.CreateInstance(typeof(List<>).MakeGenericType(p.PropertyType.GetGenericArguments()));
+                    p.SetValue(from, value);
+                }
+                to.Become(from);
+                Check.Same("", string.Join(", ", all.Where(p => !Equals(p.GetValue(from), p.GetValue(to))).Select(p => p.Name)), "every setting is taken over");
+                Check.That(all.Count >= 22, "all of them are looked at");
             }
         }
     }

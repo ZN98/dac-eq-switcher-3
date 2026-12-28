@@ -181,6 +181,7 @@ namespace DacEqSwitcher
             all["vol"] = Ordinary("vol", v => dac.State["fixed"] == 0);
             all["vol"].Get = all["vol"].Known = () => dac.Volume;   // also while it still fades there
             all["optVol"] = Ordinary("optVol", v => dac.State["fixed"] == 0);
+            all["optVol"].Get = all["optVol"].Known = () => dac.State.Has("optVol") ? (object)dac.OpticalVolume : null;
             all["fixed"] = Ordinary("fixed", v => v == 0 || ((int)dac.State["mask"] & (Dx1.LineOut | Dx1.Optical)) != 0);
         }
 

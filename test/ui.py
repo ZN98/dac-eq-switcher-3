@@ -284,9 +284,13 @@ def home(app, shots):
     check('dim' not in page.get_attribute('#meter', 'class'), 'newer firmware does')
     snap(app, shots, 'quiet')
     app.tell('!clip')
-    app.wait(300)
-    check(page.locator('#meter .lit').all_inner_texts() == ['L'], 'the side that clips is lit')
-    check(page.eval_on_selector_all('#meter i', 'all => all.map((e) => Math.round(e.style.getPropertyValue("--level") * 10))') == [10, 8], 'and how loud each side is')
+    # it is only shown for a moment, so it is caught when it comes
+    levels = 'JSON.stringify([...document.querySelectorAll("#meter i")].map((e) => Math.round(e.style.getPropertyValue("--level") * 10)))'
+    until = time.time() + 3
+    while page.evaluate(levels) != '[10,8]' and time.time() < until:
+        app.wait(10)
+    check(time.time() < until, 'how loud each side is')
+    check(page.locator('#meter .lit').all_inner_texts() == ['L'], 'and the side that clips is lit')
     snap(app, shots, 'clip')
     app.wait(1200)
     check(not page.locator('#meter .lit').count() and page.get_attribute('#meter i', 'style') == '--level: 0;', 'and ends again')

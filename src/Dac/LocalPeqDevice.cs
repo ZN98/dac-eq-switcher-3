@@ -13,6 +13,7 @@ namespace DacEqSwitcher
         Dx1 model;
         PeqBank bank;
         int visit;
+        int selected = -1;   // the slot the DAC was last told to use, from 0; -1: none
         bool sending, awaiting;
         public PeqSlot[] Slots { get; private set; }
         public int Revision { get; private set; }
@@ -32,6 +33,7 @@ namespace DacEqSwitcher
         {
             verify.Stop();
             sending = awaiting = false;
+            selected = -1;
             model = device;
             // Keep the last view while offline. New connections must read their own bank.
             if (device != null) Slots = null;
@@ -57,19 +59,35 @@ namespace DacEqSwitcher
             return true;
         }
 
+        /// The DAC was told to use a slot.
+        public void Selected(int at) => selected = at;
+
+        /// Changes go to the slot the DAC uses when they arrive. So it is only left alone if that is certain to be the right one:
+        /// other changes that switch the slot may still be on their way.
+        bool Uses(int at)
+        {
+            int playing = (int)state["peq"];
+            return (playing == 0 || playing == at + 1) && reported["peqAt"] == at && (selected == -1 || selected == at);
+        }
+
         public void Edit(int at, PeqProfile next)
         {
             var changes = Slots[at].Edit(next);
             if (changes.Count == 0) return;
-            int playing = (int)state["peq"];
-            bool select = playing != at + 1 && (playing != 0 || reported["peqAt"] != at);
-            if (select) connection.Send("visit " + ++visit, new[] { Dx1.SelectPeq(at), null });
+            bool select = !Uses(at);
+            if (select)
+            {
+                connection.Send("visit " + ++visit, new[] { Dx1.SelectPeq(at), null });
+                selected = at;
+            }
             foreach (var group in changes)
                 connection.Send("peq " + at + " " + group.Key, group.Value.Select((v, i) => Frame.Write(group.Key + i, v)));
             if (select)
             {
+                // Under a name of its own: a later one must not replace it, or the changes in between would go to this slot.
                 restoring();
-                connection.Send("peq", model.Write("peq", state));
+                connection.Send("return " + visit, model.Write("peq", state));
+                if (state["peq"] != 0) selected = (int)state["peq"] - 1;
             }
             Verify();
         }

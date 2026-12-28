@@ -81,6 +81,7 @@ namespace DacEqSwitcher
             playback.SelectLocal(next.LastPeq);
             actions.UseLocal(next.LocalPeq, peqOn);
             settings.Become(next);
+            rules.Watch();   // choosing the EQ below can already start one
             user.StartWithWindows = startWithWindows;
             updates.Start();
             actions.Select(eq ?? next.DefaultEq);
