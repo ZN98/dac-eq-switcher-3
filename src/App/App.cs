@@ -10,8 +10,6 @@ namespace DacEqSwitcher
     /// Makes the parts of the app, connects them, and says in which order they follow the DAC. What they do is up to them.
     sealed class App : IDisposable
     {
-        public static string DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DAC EQ Switcher 3");
-        public static string ExePath => Assembly.GetEntryAssembly().Location;
         int batching;
         bool evaluating, disposed;
         double lastSignalRate;
@@ -44,11 +42,11 @@ namespace DacEqSwitcher
         {
             User = user ?? new WindowsUser();
             Apo = apo;
-            Directory.CreateDirectory(DataFolder);
-            string file = Path.Combine(DataFolder, "settings.json");
+            Directory.CreateDirectory(AppInfo.DataFolder);
+            string file = Path.Combine(AppInfo.DataFolder, "settings.json");
             bool first = !File.Exists(file);
             Settings = Settings.Load(file);
-            Eqs = new EqStore(Path.Combine(DataFolder, "EQ profiles"));
+            Eqs = new EqStore(Path.Combine(AppInfo.DataFolder, "EQ profiles"));
             if (first)
             {
                 User.Migrate(Settings, Eqs);
@@ -59,7 +57,7 @@ namespace DacEqSwitcher
             Audio = new AudioSession(Dac, audio, Settings);
             Playback = new EqPlayback(Dac, Eqs, apo, Settings);
             Profiles = new EapoProfiles(Eqs, Playback, Audio, apo);
-            Local = new LocalProfiles(Dac, Settings, DataFolder);
+            Local = new LocalProfiles(Dac, Settings, AppInfo.DataFolder);
             Actions = new SettingControl(Dac, Audio, Playback, around, Settings, Batch);
             Rules = new RuleSession(Dac, Audio, Actions, around, Settings);
             Hotkeys = new HotkeyRunner(Actions, keyboard);

@@ -221,14 +221,18 @@ Every push is built and tested on Windows by [GitHub Actions](https://github.com
 
 | Folder | Contents |
 |:--|:--|
-| `src/Dac` | USB communication with the DAC |
+| `src/Common` | Shared basics: files, log and timers |
 | `src/Eq` | EQ profiles, import and frequency response |
+| `src/Dac` | USB communication with the DAC |
+| `src/Audio` | Windows audio devices and spectrum |
 | `src/Apo` | Equalizer APO setup |
-| `src/Rules`, `src/Hotkeys` | Rules and hotkeys |
-| `src/Playback` | EQ in use, profiles, snapshots and Windows audio format |
+| `src/Rules`, `src/Actions`, `src/Hotkeys` | Rules, actions and hotkeys |
+| `src/Settings` | Stored settings and snapshots |
+| `src/Playback` | EQ in use, profiles and Windows audio format |
 | `src/Automation` | Applies settings for the interface, rules and hotkeys |
+| `src/Services` | Backup, updates, notifications and Equalizer APO monitoring |
 | `src/Presentation` | Connection between the app and its interface |
-| `src/App` | Application start, window, tray icon, backup and updates |
+| `src/App` | Application start, window and tray icon |
 | `ui` | Interface, shown with the WebView2 runtime of Windows |
 | `test` | Tests with a simulated DAC |
 

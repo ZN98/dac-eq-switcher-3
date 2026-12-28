@@ -12,35 +12,15 @@ namespace DacEqSwitcher
         public bool LocalPeq, EqOn;
         public double? MicVolume;
         public readonly Dictionary<string, double> Dac = new Dictionary<string, double>();
-        static readonly string[] volumes = { "vol", "optVol" };
+        public static readonly string[] Volumes = { "vol", "optVol" };
 
         public static bool Saves(string key) => key != "mute" && key != "micMute" && key != "power";
-
-        public static Snapshot Capture(string name, DacControl dac, AudioSession audio, EqPlayback playback)
-        {
-            var result = new Snapshot
-            {
-                Name = name, Rate = audio.Rate, Bits = audio.Bits, MicVolume = audio.MicVolume,
-                LocalPeq = playback.Local, EqOn = playback.On, Peq = playback.Local ? playback.PeqAt + 1 : 0,
-                Eq = playback.Local ? null : playback.Selected
-            };
-            foreach (var key in dac.Model.SnapshotKeys.Concat(volumes).Where(dac.State.Has))
-                result.Dac.Add(key, dac.State[key]);
-            result.Dac["vol"] = dac.Volume;
-            return result;
-        }
-
-        public bool Matches(DacControl dac, AudioSession audio, EqPlayback playback) =>
-            dac.Known && LocalPeq == playback.Local && EqOn == playback.On &&
-            (LocalPeq ? Peq == playback.PeqAt + 1 : Eq == playback.Selected) &&
-            (Rate == 0 || Rate == audio.Rate && Bits == audio.Bits) &&
-            Dac.All(pair => volumes.Contains(pair.Key) || dac.State.Has(pair.Key) && pair.Value == dac.State[pair.Key]);
 
         public Dictionary<string, double> ValuesFor(DacModel model)
         {
             bool fixedLevel = Dac.TryGetValue("fixed", out var value) && value == 1;
             var allowed = new HashSet<string>(model.SnapshotKeys);
-            if (!fixedLevel) allowed.UnionWith(volumes);
+            if (!fixedLevel) allowed.UnionWith(Volumes);
             return Dac.Where(pair => allowed.Contains(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value);
         }
 

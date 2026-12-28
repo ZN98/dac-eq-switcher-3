@@ -63,7 +63,7 @@ namespace DacEqSwitcher
         /// Downloads the new version, checks it and starts it; this one should then exit. Returns what went wrong, or null.
         public async Task<string> Install(bool showWindow)
         {
-            string exe = App.ExePath, fresh = exe + ".new", old = exe + ".old";
+            string exe = AppInfo.ExePath, fresh = exe + ".new", old = exe + ".old";
             try
             {
                 await Download(url, s => { using (var f = File.Create(fresh)) s.CopyTo(f); return 0; });
@@ -75,7 +75,7 @@ namespace DacEqSwitcher
                 File.Move(exe, old);
                 try { File.Move(fresh, exe); }
                 catch { File.Move(old, exe); throw; }
-                Process.Start(exe, Program.AfterUpdate + (showWindow ? "" : " " + Program.InTray));
+                Process.Start(exe, AppInfo.AfterUpdate + (showWindow ? "" : " " + AppInfo.InTray));
                 return null;
             }
             catch (Exception ex) when (ex is WebException || ex is IOException || ex is UnauthorizedAccessException)
@@ -89,7 +89,7 @@ namespace DacEqSwitcher
         /// Removes what an update left behind.
         public static void CleanUp()
         {
-            try { File.Delete(App.ExePath + ".old"); }
+            try { File.Delete(AppInfo.ExePath + ".old"); }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
         }
     }

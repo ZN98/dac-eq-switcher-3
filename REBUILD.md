@@ -16,20 +16,26 @@ The changes of the finished 3.2 were then added:
 
 | Area | Responsibility and entry points |
 | --- | --- |
-| `src/App/App.cs` | Makes the parts, connects them, and decides in which order they follow the DAC. Nothing else belongs here. |
-| `src/Presentation` | One `...Ui` class for each subject: DAC, EQ, automation and app settings. Each has the commands of the page and its share of the state. `UiBridge` manages message timing and the lifetime of the page. |
-| `src/Playback` | `EqPlayback` owns which EQ is in use. `LocalProfiles` and `EapoProfiles` manage edits. `AudioSession` owns the Windows format and the microphone. `Snapshot` defines saved values and `SnapshotLibrary` handles recall. |
-| `src/Automation` | `SettingControl` applies settings from the interface, hotkeys, tray icon menu and rules. `RuleSession` owns the rules and decides when to evaluate them. |
-| `src/Rules` | `RuleEngine` determines which rule owns a value and when to restore it. `RuleLoops` runs the same engine in memory for the editor. `ChangeOrder` controls ordering dependencies. |
-| `src/Hotkeys` | `HotkeyList` owns the hotkeys. `HotkeyRunner` registers them, handles repeats and restores held actions on release. |
-| `src/App` | `Settings`, `SettingsTransfer` (backup, restore, reset), `QuickMenu`, `Notifications`, updates, Equalizer APO monitoring, tray icon and window. |
+| `src/Common` | What every part uses: JSON, the log, safe file writing, timers, the name and folders of the app. |
+| `src/Eq` | Parses, renders and stores EQ profiles. `PeqProfile` is a Local PEQ profile. |
 | `src/Dac` | `DacConnection` owns transport and message ordering. `DacControl` reconciles requested values and incoming reports. `Dx1` and `Dx5` define hardware differences. `PeqBank` decodes profile words, and `LocalPeqDevice` sends and verifies changes. |
-| `src/Eq` and `src/Apo` | Parse, render, store and apply EQ profiles. Windows Equalizer APO setup and repair remain here. |
+| `src/Audio` | Windows audio devices and formats, and the spectrum. |
+| `src/Apo` | Applies EQ profiles with Equalizer APO. Its setup and repair in Windows remain here. |
+| `src/Rules` | `RuleEngine` determines which rule owns a value and when to restore it. `RuleLoops` runs the same engine in memory for the editor. `ChangeOrder` controls ordering dependencies. |
+| `src/Actions` | What a hotkey or an item of the tray icon menu does. |
+| `src/Hotkeys` | `HotkeyRunner` registers hotkeys, handles repeats and restores held actions on release. |
+| `src/Settings` | What the app stores. `Snapshot` defines the saved values of one. |
+| `src/Playback` | `EqPlayback` owns which EQ is in use. `LocalProfiles` and `EapoProfiles` manage edits. `AudioSession` owns the Windows format and the microphone. `LiveSnapshot` compares a snapshot with what is in use. |
+| `src/Automation` | `SettingControl` applies settings from the interface, hotkeys, tray icon menu and rules. `RuleSession` owns the rules and decides when to evaluate them. `SnapshotLibrary`, `HotkeyList` and `QuickMenu` own the snapshots, the hotkeys and the tray icon menu. |
+| `src/Services` | `SettingsTransfer` (backup, restore, reset), `Notifications`, updates, Equalizer APO monitoring, start with Windows, import from version 2. |
+| `src/Presentation` | One `...Ui` class for each subject: DAC, EQ, automation and app settings. Each has the commands of the page and its share of the state. `UiBridge` manages message timing and the lifetime of the page. |
+| `src/App` | `App` makes the parts, connects them, and decides in which order they follow the DAC. Nothing else belongs there. The window and the tray icon. |
 | `ui` | One file for each page. Editors are files of their own (`ruleEditor.js`, `hotkeyEditor.js`, `tray.js`) and share their frame from `dom.js`. `conditions.js` and `actions.js` describe what rules wait for and do, `ruleChecks.js` what can be wrong with one. |
 | `test` | Simulated USB, keyboard, Windows audio, user environment and APO folders. C# tests cover domain logic and interactions. Playwright drives the embedded page sources through the C# bridge. |
 
-Three rules keep it this way:
+Four rules keep it this way:
 
+- **A part only uses the parts above it in this table.** `test/parts.py` checks this at the start of the interface tests.
 - **One owner for each stored setting.** `Settings` can be read by anyone. It is only changed through its `Store...` methods, and each of them is called by one class, named above it. Other classes ask that class.
 - **One description for each setting.** Its name, kind and choices are in the DAC's model (`Dx1.cs`, `Dx5.cs`, as a `SettingInfo`). How it is read and set, and when that does something, is a `Setting` in `SettingControl`, which only lists the ones that are not an ordinary value of the DAC. Rules, hotkeys, the tray icon menu, notifications and the page all use these. To add a setting, describe it there, and add its key to the menus in `ui/actions.js`.
 - **A class only gets what it uses.** Only `Tray` is given the whole `App`, because it starts and ends it. When a profile or snapshot is renamed or deleted, its library says so with an event, and `App` connects that to everyone who refers to it by name.

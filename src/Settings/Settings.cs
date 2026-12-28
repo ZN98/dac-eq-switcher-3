@@ -2,17 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 
 namespace DacEqSwitcher
 {
     /// What the app remembers, apart from the EQs. Anyone can read it; how it is changed is below.
     sealed class Settings
     {
-        public const string NoEq = "No EQ";
-        /// An EAPO profile's name in words: NoEq is only what it is stored as.
-        public static string EqName(string name) => name == NoEq ? "None" : name;
-
         readonly string file;
 
         public IReadOnlyList<Rule> Rules { get; private set; } = new List<Rule>();
@@ -21,7 +16,7 @@ namespace DacEqSwitcher
         public string Snapshot { get; private set; }               // the one that was recalled or saved last
         public IReadOnlyList<object> Held { get; private set; } = new List<object>();   // see RuleEngine
         public bool ToldFixed { get; private set; }
-        public string DefaultEq { get; private set; } = NoEq;      // the one in use, also to start with next time
+        public string DefaultEq { get; private set; } = EqStore.None;      // the one in use, also to start with next time
         public bool EqOn { get; private set; } = true;
         public bool LocalPeq { get; private set; } = true;         // the DAC's own EQ is used instead of Equalizer APO,
         public int LastPeq { get; private set; } = 1;              // and the one that was on last
@@ -29,7 +24,7 @@ namespace DacEqSwitcher
         public bool Notify { get; private set; }                   // whether it notifies at all,
         public IReadOnlyList<string> NotifyAbout { get; private set; } = new List<string>();   // and about what
         public bool RepairApo { get; private set; } = true;        // put Equalizer APO back when Windows removes it
-        public IReadOnlyList<MenuEntry> TrayMenu { get; private set; } = QuickMenu.AtFirst;
+        public IReadOnlyList<MenuEntry> TrayMenu { get; private set; } = MenuEntry.AtFirst;
         public string ApoSetup { get; private set; }               // how it was set up on the DAC
         public string Model { get; private set; }                  // the DAC seen last
         public string Firmware { get; private set; }
@@ -187,7 +182,7 @@ namespace DacEqSwitcher
             Rules = rules;
             Hotkeys = o.Items("hotkeys").OfType<Obj>().Select(Hotkey.FromJson).Where(h => h != null).ToList();
             Snapshots = o.Items("snapshots").OfType<Obj>().Select(DacEqSwitcher.Snapshot.FromJson).Where(s => s != null).ToList();
-            DefaultEq = o.Str("defaultEq", NoEq);
+            DefaultEq = o.Str("defaultEq", EqStore.None);
             EqOn = o.Flag("eqOn", true);
             LocalPeq = o.Flag("localPeq");   // before there was a choice it was Equalizer APO
             LastPeq = Math.Max(1, Math.Min(3, o.Int("lastPeq")));
@@ -228,71 +223,6 @@ namespace DacEqSwitcher
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Write("Settings could not be saved: " + ex.Message); }
             Changed?.Invoke();
-        }
-    }
-
-    static class SafeFile
-    {
-        const int Attempts = 20, WaitMs = 100;
-
-        /// Where the copy of a file is.
-        public static string Copy(string file) => file + ".bak";
-
-        /// Replaces a file in one go, so that it is never left half written. copy: what was in it is kept as the copy.
-        public static void Write(string file, string text, bool copy = false)
-        {
-            string fresh = file + ".new";
-            byte[] data = new UTF8Encoding(false).GetBytes(text);
-            using (var to = File.Create(fresh))
-            {
-                to.Write(data, 0, data.Length);
-                to.Flush(true);   // on the disk itself, or it could be empty after a power cut
-            }
-            if (File.Exists(file)) File.Replace(fresh, file, copy ? Copy(file) : null); else File.Move(fresh, file);
-        }
-
-        /// Other programs, such as a virus scanner, may have a file for a moment.
-        public static string Read(string file)
-        {
-            for (int attempt = 1; ; attempt++)
-            {
-                try
-                {
-                    using (var from = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                    using (var text = new StreamReader(from)) return text.ReadToEnd();
-                }
-                catch (Exception ex) when (attempt < Attempts && (ex is IOException || ex is UnauthorizedAccessException)) { System.Threading.Thread.Sleep(WaitMs); }
-            }
-        }
-    }
-
-    /// A short log for finding out what went wrong.
-    static class Log
-    {
-        const long MaxSize = 256 * 1024;
-        static readonly object gate = new object();
-        static string File => Path.Combine(App.DataFolder, "log.txt");
-
-        /// Shows it in the program that is used for text files. False if there is none yet.
-        public static bool Open()
-        {
-            if (!System.IO.File.Exists(File)) return false;
-            Links.Open(File);
-            return true;
-        }
-
-        public static void Write(string line)
-        {
-            lock (gate)
-            {
-                try
-                {
-                    var info = new FileInfo(File);
-                    if (info.Exists && info.Length > MaxSize) info.Delete();
-                    System.IO.File.AppendAllText(File, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss  ") + line + "\r\n");
-                }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
-            }
         }
     }
 }

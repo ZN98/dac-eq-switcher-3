@@ -68,7 +68,7 @@ namespace DacEqSwitcher
         /// Null if there is none or it can't be worked out.
         public double[][] Curves(double[] frequencies)
         {
-            var eq = playback.Selected == Settings.NoEq ? null : playback.Load(playback.Selected);
+            var eq = playback.Selected == EqStore.None ? null : playback.Load(playback.Selected);
             var sides = eq == null ? null : Response.Of(eq, store.FilesOf(playback.Selected), DrawnRate, frequencies);
             if (sides == null) return null;
             var both = eq.Locked ? null : eq.Sided ? Response.Of(eq.Shared(), store.FilesOf(playback.Selected), DrawnRate, frequencies)?[0] : sides[0];

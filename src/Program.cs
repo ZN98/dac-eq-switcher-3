@@ -7,7 +7,6 @@ namespace DacEqSwitcher
 {
     static class Program
     {
-        public const string Name = "DAC Control", InTray = "--tray", AfterUpdate = "--updated";
         const int UpdateWaitMs = 15000;
 
         [STAThread]
@@ -21,16 +20,16 @@ namespace DacEqSwitcher
             using (var version3 = new Mutex(false, @"Local\DacEqSwitcher3"))
             {
                 bool only;
-                try { only = running.WaitOne(args.Contains(AfterUpdate) ? UpdateWaitMs : 0); }
+                try { only = running.WaitOne(args.Contains(AppInfo.AfterUpdate) ? UpdateWaitMs : 0); }
                 catch (AbandonedMutexException) { only = true; }
                 if (!only)
                 {
-                    if (IsFree(version3)) MessageBox.Show("Version 2, called DAC EQ Switcher, is running. Right-click its icon next to the clock, choose Exit, and start this one again.", Name);
-                    else if (!args.Contains(InTray)) show.Set();
+                    if (IsFree(version3)) MessageBox.Show("Version 2, called DAC EQ Switcher, is running. Right-click its icon next to the clock, choose Exit, and start this one again.", AppInfo.Name);
+                    else if (!args.Contains(AppInfo.InTray)) show.Set();
                     return 0;
                 }
                 version3.WaitOne();
-                Run(!args.Contains(InTray), show);
+                Run(!args.Contains(AppInfo.InTray), show);
                 version3.ReleaseMutex();
                 running.ReleaseMutex();
                 return 0;

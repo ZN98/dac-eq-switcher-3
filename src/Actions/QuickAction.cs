@@ -53,7 +53,7 @@ namespace DacEqSwitcher
         public void RenameEq(string from, string to)
         {
             if (Type != "eq") return;
-            if (from.Equals(Value)) Value = to ?? Settings.NoEq;
+            if (from.Equals(Value)) Value = to ?? EqStore.None;
             if (Among == null) return;
             Among = Among.Where(v => to != null || !from.Equals(v)).Select(v => from.Equals(v) ? to : v).ToList();
             if (Among.Count == 0) Among = null;

@@ -234,87 +234,16 @@ namespace DacEqSwitcher
                     string keyPath = RenderPath + "\\" + newGuid;
                     using (var ep = root.OpenSubKey(keyPath))
                         if (ep == null) { message = "the new playback device was not found"; return NotFound; }
-                    bool created = false;
-                    RegistryKey fxNew;
-                    using (var probe = root.OpenSubKey(keyPath + "\\FxProperties")) created = probe == null;
-                    if (created)
+                    using (var fx = OpenEffects(root, keyPath, out bool created))
                     {
-                        // no effects key yet: create it, taking ownership of the device's key first if Windows
-                        // doesn't let administrators write there (as Device Selector does)
-                        try { fxNew = root.CreateSubKey(keyPath + "\\FxProperties"); }
-                        catch (Exception ex) when (ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
-                        {
-                            MakeWritable(root, keyPath);
-                            fxNew = root.CreateSubKey(keyPath + "\\FxProperties");
-                        }
-                        fxNew.SetValue(FxTitle, "Equalizer APO", RegistryValueKind.String);
-                    }
-                    else
-                    {
-                        try { fxNew = root.OpenSubKey(keyPath + "\\FxProperties", true); }
-                        catch (Exception ex) when (ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
-                        {
-                            MakeWritable(root, keyPath + "\\FxProperties");
-                            fxNew = root.OpenSubKey(keyPath + "\\FxProperties", true);
-                        }
-                    }
-                    using (fxNew)
-                    {
-                        // the device's own (driver) effects, as DeviceAPOInfo::load reads them
-                        var original = new string[5];
-                        for (int i = 0; i < 5; i++)
-                        {
-                            var v = fxNew.GetValue(AllFx[i]) as string;
-                            original[i] = created ? NoKey : v == null || IsApo(v) ? NoValue : v;
-                        }
-
-                        // DeviceAPOInfo::install
+                        var original = OriginalEffects(fx, created);
                         using (var child = root.CreateSubKey(ChildPath + "\\" + newGuid))
                         {
-                            var backup = new List<string>();
-                            for (int i = 0; i < 5; i++)
-                            {
-                                child.SetValue(AllFx[i], original[i], RegistryValueKind.String);
-                                if (original[i] != NoValue) backup.Add("\"" + AllFx[i] + "\"=\"" + original[i] + "\"");
-                            }
-                            if (!created && backup.Count > 0 && backupDir != null)
-                                try
-                                {
-                                    Directory.CreateDirectory(backupDir);
-                                    File.WriteAllText(Path.Combine(backupDir, "fx-backup-" + newGuid.Trim('{', '}') + ".reg"),
-                                        "Windows Registry Editor Version 5.00\r\n\r\n[HKEY_LOCAL_MACHINE\\" + keyPath + "\\FxProperties]\r\n" + string.Join("\r\n", backup) + "\r\n", Encoding.Unicode);
-                                }
-                                catch { }
-
-                            child.SetValue("PreMixChild", st.UseOriginalPre ? OriginalPre(st.Mode, original) : "", RegistryValueKind.String);
-                            child.SetValue("PostMixChild", st.UseOriginalPost ? OriginalPost(st.Mode, original) : "", RegistryValueKind.String);
-                            child.SetValue("AllowSilentBufferModification", st.AllowSilent ? "true" : "false", RegistryValueKind.String);
-                            if (st.AutoAdjust) { if (child.GetValue("DisableAutomaticAdjustment") != null) child.DeleteValue("DisableAutomaticAdjustment"); }
-                            else child.SetValue("DisableAutomaticAdjustment", "true", RegistryValueKind.String);
-                            child.SetValue("Version", "2", RegistryValueKind.String);
+                            foreach (var at in Enumerable.Range(0, 5)) child.SetValue(AllFx[at], original[at], RegistryValueKind.String);
+                            if (!created && backupDir != null) BackUpEffects(backupDir, newGuid, keyPath, original);
+                            WriteOptions(child, st, original);
                         }
-
-                        Action<string> del = n => { if (fxNew.GetValue(n) != null) fxNew.DeleteValue(n); };
-                        Action<string, string> modes = (n, v) => { if (fxNew.GetValue(n) == null) fxNew.SetValue(n, new[] { v }, RegistryValueKind.MultiString); };
-                        if (st.Mode == 0)
-                        {
-                            if (st.PreMix) fxNew.SetValue(Lfx, PreMixGuid, RegistryValueKind.String);
-                            if (st.PostMix) fxNew.SetValue(Gfx, PostMixGuid, RegistryValueKind.String);
-                            del(Sfx); del(Mfx); del(Efx);
-                        }
-                        else if (st.Mode == 1)
-                        {
-                            del(Lfx); del(Gfx);
-                            if (st.PreMix) { fxNew.SetValue(Sfx, PreMixGuid, RegistryValueKind.String); modes(SfxModes, DefaultMode); }
-                            if (st.PostMix) { fxNew.SetValue(Mfx, PostMixGuid, RegistryValueKind.String); modes(MfxModes, DefaultMode); }
-                        }
-                        else
-                        {
-                            del(Lfx); del(Gfx);
-                            if (st.PreMix) { fxNew.SetValue(Sfx, PreMixGuid, RegistryValueKind.String); modes(SfxModes, DefaultMode); }
-                            if (st.PostMix) { fxNew.SetValue(Efx, PostMixGuid, RegistryValueKind.String); modes(EfxModes, DefaultMode); }
-                        }
-                        del(DisableEnhancements);   // force-enable enhancements
+                        WriteEffects(fx, st);
                     }
                 }
             }
@@ -330,6 +259,79 @@ namespace DacEqSwitcher
             }
             return RestartAudio(out message) ? Ok : RestartFailed;
         }
+
+        /// The device's effects key. If there is none yet it is created. Where Windows doesn't let administrators write, ownership is
+        /// taken first, as Device Selector does.
+        static RegistryKey OpenEffects(RegistryKey root, string keyPath, out bool created)
+        {
+            string path = keyPath + "\\FxProperties";
+            using (var probe = root.OpenSubKey(path)) created = probe == null;
+            if (!created) return WithAccess(root, path, () => root.OpenSubKey(path, true));
+            var fx = WithAccess(root, keyPath, () => root.CreateSubKey(path));
+            fx.SetValue(FxTitle, "Equalizer APO", RegistryValueKind.String);
+            return fx;
+        }
+
+        static RegistryKey WithAccess(RegistryKey root, string owned, Func<RegistryKey> open)
+        {
+            try { return open(); }
+            catch (Exception ex) when (ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+            {
+                MakeWritable(root, owned);
+                return open();
+            }
+        }
+
+        /// The device's own (driver) effects, as DeviceAPOInfo::load reads them.
+        static string[] OriginalEffects(RegistryKey fx, bool created) => AllFx.Take(5).Select(name =>
+        {
+            var value = fx.GetValue(name) as string;
+            return created ? NoKey : value == null || IsApo(value) ? NoValue : value;
+        }).ToArray();
+
+        static void BackUpEffects(string folder, string guid, string keyPath, string[] original)
+        {
+            var lines = Enumerable.Range(0, 5).Where(i => original[i] != NoValue).Select(i => "\"" + AllFx[i] + "\"=\"" + original[i] + "\"").ToList();
+            if (lines.Count == 0) return;
+            try
+            {
+                Directory.CreateDirectory(folder);
+                File.WriteAllText(Path.Combine(folder, "fx-backup-" + guid.Trim('{', '}') + ".reg"),
+                    "Windows Registry Editor Version 5.00\r\n\r\n[HKEY_LOCAL_MACHINE\\" + keyPath + "\\FxProperties]\r\n" + string.Join("\r\n", lines) + "\r\n", Encoding.Unicode);
+            }
+            catch { }
+        }
+
+        /// DeviceAPOInfo::install, the part Equalizer APO keeps for itself.
+        static void WriteOptions(RegistryKey child, InstallState st, string[] original)
+        {
+            child.SetValue("PreMixChild", st.UseOriginalPre ? OriginalPre(st.Mode, original) : "", RegistryValueKind.String);
+            child.SetValue("PostMixChild", st.UseOriginalPost ? OriginalPost(st.Mode, original) : "", RegistryValueKind.String);
+            child.SetValue("AllowSilentBufferModification", st.AllowSilent ? "true" : "false", RegistryValueKind.String);
+            if (st.AutoAdjust) Remove(child, "DisableAutomaticAdjustment");
+            else child.SetValue("DisableAutomaticAdjustment", "true", RegistryValueKind.String);
+            child.SetValue("Version", "2", RegistryValueKind.String);
+        }
+
+        /// DeviceAPOInfo::install, the part Windows reads: which effects the device has.
+        static void WriteEffects(RegistryKey fx, InstallState st)
+        {
+            // by mode: where the effects before and after mixing go
+            string pre = st.Mode == 0 ? Lfx : Sfx, post = st.Mode == 0 ? Gfx : st.Mode == 1 ? Mfx : Efx;
+            foreach (string name in st.Mode == 0 ? new[] { Sfx, Mfx, Efx } : new[] { Lfx, Gfx }) Remove(fx, name);
+            if (st.PreMix) fx.SetValue(pre, PreMixGuid, RegistryValueKind.String);
+            if (st.PostMix) fx.SetValue(post, PostMixGuid, RegistryValueKind.String);
+            if (st.Mode != 0)
+            {
+                if (st.PreMix) AddMode(fx, SfxModes);
+                if (st.PostMix) AddMode(fx, st.Mode == 1 ? MfxModes : EfxModes);
+            }
+            Remove(fx, DisableEnhancements);   // force-enable enhancements
+        }
+
+        static void AddMode(RegistryKey fx, string name) { if (fx.GetValue(name) == null) fx.SetValue(name, new[] { DefaultMode }, RegistryValueKind.MultiString); }
+
+        static void Remove(RegistryKey key, string name) { if (key.GetValue(name) != null) key.DeleteValue(name); }
 
         /// RegistryHelper::takeOwnership + makeWritable: Administrators own the key and get full control
         /// (inherited by new subkeys). Only used when Windows refuses the write otherwise.

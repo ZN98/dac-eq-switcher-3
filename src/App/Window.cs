@@ -36,8 +36,8 @@ namespace DacEqSwitcher
             this.settings = settings;
             this.dac = dac;
             this.lookAgain = lookAgain;
-            Text = Program.Name;
-            Icon = Icon.ExtractAssociatedIcon(App.ExePath);
+            Text = AppInfo.Name;
+            Icon = Icon.ExtractAssociatedIcon(AppInfo.ExePath);
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -89,7 +89,7 @@ namespace DacEqSwitcher
             catch (WebView2RuntimeNotFoundException)
             {
                 opening = false;
-                if (MessageBox.Show(this, "The window needs Microsoft Edge WebView2, which is missing on this PC. Open its download page?", Program.Name, MessageBoxButtons.OKCancel) == DialogResult.OK)
+                if (MessageBox.Show(this, "The window needs Microsoft Edge WebView2, which is missing on this PC. Open its download page?", AppInfo.Name, MessageBoxButtons.OKCancel) == DialogResult.OK)
                     Links.Open(Links.WebView);
                 Close();
             }
@@ -98,7 +98,7 @@ namespace DacEqSwitcher
                 opening = false;
                 if (IsDisposed) return;   // closed before it was ready
                 Log.Write("Window: " + ex);
-                MessageBox.Show(this, "Could not open the window: " + ex.Message, Program.Name);
+                MessageBox.Show(this, "Could not open the window: " + ex.Message, AppInfo.Name);
                 Close();
             }
         }
@@ -247,41 +247,5 @@ namespace DacEqSwitcher
         [DllImport("user32.dll")] static extern int GetDpiForWindow(IntPtr window);
         [DllImport("user32.dll")] static extern bool AdjustWindowRectExForDpi(ref Rect rect, int style, bool menu, int extended, int dpi);
         [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
-    }
-
-    /// Files inside the program.
-    static class Resources
-    {
-        /// For what can be made again at any time.
-        public static string LocalFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DAC EQ Switcher 3");
-
-        public static Stream Open(string name) => Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
-
-        /// WebView2 comes as two libraries. Both are inside the program so that it stays a single file; Windows can load
-        /// one of them only from a real file.
-        public static void PrepareWebView()
-        {
-            const string Library = "Microsoft.Web.WebView2.Core", Loader = "WebView2Loader.dll";
-            AppDomain.CurrentDomain.AssemblyResolve += (s, e) => new AssemblyName(e.Name).Name == Library ? Assembly.Load(Read(Library + ".dll")) : null;
-            Directory.CreateDirectory(LocalFolder);
-            string file = Path.Combine(LocalFolder, Loader);
-            byte[] wanted = Read(Loader);
-            if (!File.Exists(file) || !File.ReadAllBytes(file).SequenceEqual(wanted)) File.WriteAllBytes(file, wanted);
-            UseLoader();
-        }
-
-        /// On its own because it needs the library that is only found from here on.
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-        static void UseLoader() => CoreWebView2Environment.SetLoaderDllFolderPath(LocalFolder);
-
-        static byte[] Read(string name)
-        {
-            using (var from = Open(name))
-            using (var to = new MemoryStream())
-            {
-                from.CopyTo(to);
-                return to.ToArray();
-            }
-        }
     }
 }

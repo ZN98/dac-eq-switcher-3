@@ -235,7 +235,7 @@ namespace DacEqSwitcher
         {
             if (devices.Missing == null) return null;
             if (!ApoDevices.ApoRegistered()) return "Equalizer APO needs to be installed again";
-            int code = RunElevated(RepairArgument, devices.Missing.Guid, devices.Template?.Guid ?? "-", remembered ?? "-", App.DataFolder);
+            int code = RunElevated(RepairArgument, devices.Missing.Guid, devices.Template?.Guid ?? "-", remembered ?? "-", AppInfo.DataFolder);
             switch (code)
             {
                 case ApoDevices.Ok: return null;
@@ -257,7 +257,7 @@ namespace DacEqSwitcher
 
         static int RunElevated(params string[] arguments)
         {
-            var start = new ProcessStartInfo(App.ExePath, string.Join(" ", arguments.Select(a => "\"" + a.TrimEnd('\\') + "\"")))
+            var start = new ProcessStartInfo(AppInfo.ExePath, string.Join(" ", arguments.Select(a => "\"" + a.TrimEnd('\\') + "\"")))
             { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
             try { using (var p = Process.Start(start)) { p.WaitForExit(); return p.ExitCode; } }
             catch (Win32Exception) { return Cancelled; }

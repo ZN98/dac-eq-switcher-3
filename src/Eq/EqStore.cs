@@ -12,6 +12,11 @@ namespace DacEqSwitcher
     /// files) are in a folder beside it called "name files".
     sealed class EqStore
     {
+        /// Stands for no profile where the name of one is stored.
+        public const string None = "No EQ";
+        /// A profile's name in words.
+        public static string Title(string name) => name == None ? "None" : name;
+
         const int MaxIncludeDepth = 10;
         readonly string folder;
 

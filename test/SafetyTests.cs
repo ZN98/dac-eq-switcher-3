@@ -22,7 +22,7 @@ namespace DacEqSwitcher.Tests
         {
             using (var folder = new TempFolder())
             {
-                App.DataFolder = folder.Path;
+                AppInfo.DataFolder = folder.Path;
                 string file = folder["settings.json"], good = "";
                 Func<Settings> load = () => Settings.Load(file);
                 load().StoreRules(new List<Rule> { Mine("One") });

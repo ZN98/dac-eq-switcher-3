@@ -60,7 +60,7 @@ namespace DacEqSwitcher
             {
                 var all = (Obj)Json.Parse(text.ReadToEnd());
                 if (all.Int("backup") < 1) throw NotOne(file);
-                if (all.Int("backup") > Format) throw new IOException("This backup needs a newer version of " + Program.Name);
+                if (all.Int("backup") > Format) throw new IOException("This backup needs a newer version of " + AppInfo.Name);
                 return all;
             }
         });
@@ -91,6 +91,6 @@ namespace DacEqSwitcher
             catch (Exception ex) when (ex is InvalidDataException || ex is FormatException || ex is InvalidCastException || ex is ArgumentException || ex is NotSupportedException) { throw NotOne(file); }
         }
 
-        static IOException NotOne(string file) => new IOException(Path.GetFileName(file) + " is not a working backup of " + Program.Name);
+        static IOException NotOne(string file) => new IOException(Path.GetFileName(file) + " is not a working backup of " + AppInfo.Name);
     }
 }

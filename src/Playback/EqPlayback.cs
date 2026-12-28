@@ -47,7 +47,7 @@ namespace DacEqSwitcher
         {
             if (solo != null) dirty = true;
             solo = null;
-            settings.StoreEq(name != null && store.Exists(name) ? name : Settings.NoEq);
+            settings.StoreEq(name != null && store.Exists(name) ? name : EqStore.None);
         }
 
         /// The Local PEQ profile to use, from 1, without turning it on.
@@ -105,7 +105,7 @@ namespace DacEqSwitcher
         {
             started |= dac.Known;
             if (!started) return;
-            string name = !Local && On && Selected != Settings.NoEq ? Selected : null;
+            string name = !Local && On && Selected != EqStore.None ? Selected : null;
             if (!force && !dirty && written == name) return;
             var eq = name == null ? null : solo ?? Load(name);
             apo.Use(name, eq, eq != null && store.HasFiles(name) ? store.FilesOf(name) : null, dac.Model?.Name ?? settings.Model);
@@ -131,7 +131,7 @@ namespace DacEqSwitcher
 
         public void Replaced()
         {
-            if (!store.Exists(Selected)) settings.StoreEq(Settings.NoEq);
+            if (!store.Exists(Selected)) settings.StoreEq(EqStore.None);
             solo = null;
             dirty = true;
             Redraw();

@@ -51,7 +51,7 @@ namespace DacEqSwitcher
             }
         }
 
-        static string Known(EqStore eqs, string name) => eqs.Exists(name) ? name : Settings.NoEq;
+        static string Known(EqStore eqs, string name) => eqs.Exists(name) ? name : EqStore.None;
 
         /// Version 2's rules only set the EQ. Null if a rule waits for something that rules can't any more.
         static Rule TakeRule(Obj old, EqStore eqs)

@@ -36,7 +36,7 @@ namespace DacEqSwitcher
         {
             if (!dac.Known) throw new IOException("The DAC is not connected");
             audio.ReadMic();
-            var item = Snapshot.Capture(name, dac, audio, playback);
+            var item = LiveSnapshot.Capture(name, dac, audio, playback);
             var all = settings.Snapshots.ToList();
             int at = all.FindIndex(s => s.Name == name);
             if (at < 0) all.Add(item); else all[at] = item;
@@ -82,7 +82,7 @@ namespace DacEqSwitcher
         /// An EAPO profile got another name, or null: it was deleted.
         public void RenameEq(string from, string to)
         {
-            foreach (var s in settings.Snapshots.Where(s => s.Eq == from)) s.Eq = to ?? Settings.NoEq;
+            foreach (var s in settings.Snapshots.Where(s => s.Eq == from)) s.Eq = to ?? EqStore.None;
             settings.StoreSnapshots(settings.Snapshots, settings.Snapshot);
         }
     }

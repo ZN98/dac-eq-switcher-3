@@ -16,6 +16,7 @@ import threading
 import time
 import wave
 
+import parts
 from playwright.sync_api import sync_playwright
 
 UI = pathlib.Path(__file__).resolve().parent.parent / 'ui'
@@ -125,6 +126,8 @@ def check(ok, what):
 
 
 def main():
+    for problem in parts.wrong(UI.parent / 'src'):
+        check(False, problem)
     program = sys.argv[1]
     shots = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else None
     if shots:

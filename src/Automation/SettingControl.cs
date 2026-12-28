@@ -25,7 +25,7 @@ namespace DacEqSwitcher
         public event Action<string> Recall;
         public event Action ModeChanged;
         public string CurrentSnapshot => settings.Snapshots.FirstOrDefault(s =>
-            s.Name == settings.Snapshot && s.Matches(dac, audio, playback))?.Name;
+            s.Name == settings.Snapshot && LiveSnapshot.Matches(s, dac, audio, playback))?.Name;
 
         public SettingControl(DacControl dac, AudioSession audio, EqPlayback playback,
             Surroundings surroundings, Settings settings, Action<Action> batch)
@@ -77,10 +77,23 @@ namespace DacEqSwitcher
         Dictionary<string, Setting> Special()
         {
             var all = new Dictionary<string, Setting>();
+            AddEq(all);
+            AddRecalls(all);
+            AddSound(all);
+            AddOutputs(all);
+            foreach (var setting in all.Values)
+            {
+                setting.Known = setting.Known ?? setting.Get;
+                if (setting.Steps == null) setting.Steps = () => setting.OptionsNow.Select(o => o.Key);
+            }
+            return all;
+        }
 
+        void AddEq(Dictionary<string, Setting> all)
+        {
             all["eq"] = new Setting
             {
-                Describe = () => SettingInfo.List("eq", "EAPO profile", playback.Names().Concat(new[] { Settings.NoEq }).Select(n => SettingInfo.Option(n, Settings.EqName(n)))),
+                Describe = () => SettingInfo.List("eq", "EAPO profile", playback.Names().Concat(new[] { EqStore.None }).Select(n => SettingInfo.Option(n, EqStore.Title(n)))),
                 Get = () => playback.Selected,
                 Set = (value, rule) => { if (rule) playback.Select((string)value); else if (!playback.Local) Select((string)value); },
                 Works = () => !playback.Local,
@@ -89,10 +102,19 @@ namespace DacEqSwitcher
             all["eqOn"] = new Setting
             {
                 Describe = () => SettingInfo.Switch("eqOn", playback.Local ? "Local PEQ" : "EAPO EQ"),
-                Get = () => playback.On && (playback.Local || playback.Selected != Settings.NoEq) ? 1.0 : 0.0,
+                Get = () => playback.On && (playback.Local || playback.Selected != EqStore.None) ? 1.0 : 0.0,
                 Set = (value, rule) => { playback.SetOn((double)value == 1); Manual?.Invoke("eqOn"); },
-                Works = () => playback.Local ? dac.Known : playback.Selected != Settings.NoEq,
+                Works = () => playback.Local ? dac.Known : playback.Selected != EqStore.None,
             };
+            all["peq"] = Ordinary("peq", v => playback.Local);
+            all["peq"].Works = () => dac.Known && playback.Local && dac.State.Has("peq");
+            all["peqRoute"] = Ordinary("peqRoute");
+            all["peqRoute"].Works = () => dac.Known && playback.Local && dac.State.Has("peqRoute");
+        }
+
+        /// What recalls several settings at once.
+        void AddRecalls(Dictionary<string, Setting> all)
+        {
             all["snapshot"] = new Setting
             {
                 Describe = () => new SettingInfo("snapshot", "Snapshot", settings.Snapshots.Select(s => SettingInfo.Option(s.Name, s.Name))) { Action = "Recall snapshot" },
@@ -109,6 +131,11 @@ namespace DacEqSwitcher
                 Works = () => dac.Known,
                 Steps = Ordinary("scene").Steps,
             };
+        }
+
+        /// What belongs to Windows, or to Windows and the DAC.
+        void AddSound(Dictionary<string, Setting> all)
+        {
             all["rate"] = new Setting
             {
                 Describe = () => SettingInfo.List("rate", "Sample rate", (audio.Formats.Count > 0 ? audio.Formats.Select(f => f.Rate).Distinct() : usualRates)
@@ -135,7 +162,10 @@ namespace DacEqSwitcher
                 Set = (value, rule) => audio.SetLevel((double)value),
                 Works = () => { audio.ReadMic(); return dac.Known && audio.MicVolume != null; },
             };
+        }
 
+        void AddOutputs(Dictionary<string, Setting> all)
+        {
             Func<object, bool> plays = value => dac.State["fixed"] == 0 || ((int)(double)value & Dx1.Headphones) == 0;   // fixed 0 dB leaves headphones out
             all["outs"] = new Setting
             {
@@ -152,17 +182,6 @@ namespace DacEqSwitcher
             all["vol"].Get = all["vol"].Known = () => dac.Volume;   // also while it still fades there
             all["optVol"] = Ordinary("optVol", v => dac.State["fixed"] == 0);
             all["fixed"] = Ordinary("fixed", v => v == 0 || ((int)dac.State["mask"] & (Dx1.LineOut | Dx1.Optical)) != 0);
-            all["peq"] = Ordinary("peq", v => playback.Local);
-            all["peq"].Works = () => dac.Known && playback.Local && dac.State.Has("peq");
-            all["peqRoute"] = Ordinary("peqRoute");
-            all["peqRoute"].Works = () => dac.Known && playback.Local && dac.State.Has("peqRoute");
-
-            foreach (var setting in all.Values)
-            {
-                setting.Known = setting.Known ?? setting.Get;
-                if (setting.Steps == null) setting.Steps = () => setting.OptionsNow.Select(o => o.Key);
-            }
-            return all;
         }
 
         public bool Holds(Condition condition, IList<Condition> conditions)

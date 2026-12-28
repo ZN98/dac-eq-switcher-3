@@ -112,7 +112,7 @@ namespace DacEqSwitcher.Tests
                 app.Actions.SelectLocal(1);
                 t.Settle();
                 Check.That(loop.Until(() => app.Local.Editable), "complete local bank available");
-                string archive = Path.Combine(App.DataFolder, "Local PEQ at first.json");
+                string archive = Path.Combine(AppInfo.DataFolder, "Local PEQ at first.json");
                 string original = File.ReadAllText(archive);
                 var saved = ((Obj)Json.Parse(original)).Items("profiles").Cast<Obj>().ToList();
                 Check.That(saved.Count == 3 && saved.All(p => p.Items("stored").Count() == 78), "original device words archived");

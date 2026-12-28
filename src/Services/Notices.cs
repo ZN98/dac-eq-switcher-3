@@ -76,7 +76,7 @@ namespace DacEqSwitcher
             return names.Count > 0;
         }
 
-        string Eq => !playback.On ? menu.EqSwitch + ": off" : playback.Local ? "Local PEQ profile: EQ" + (playback.PeqAt + 1) : "EAPO profile: " + Settings.EqName(playback.Selected);
+        string Eq => !playback.On ? menu.EqSwitch + ": off" : playback.Local ? "Local PEQ profile: EQ" + (playback.PeqAt + 1) : "EAPO profile: " + EqStore.Title(playback.Selected);
 
         public void HotkeyUsed(Hotkey h)
         {
@@ -89,7 +89,7 @@ namespace DacEqSwitcher
         }
 
         /// UpdateSession already asked whether the user wants to know.
-        public void UpdateAvailable(string version) => Notice?.Invoke(Program.Name + " " + version, "An update is available in App settings");
+        public void UpdateAvailable(string version) => Notice?.Invoke(AppInfo.Name + " " + version, "An update is available in App settings");
 
         /// What a hotkey did, in words.
         string Describe(Hotkey hotkey)

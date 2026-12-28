@@ -144,53 +144,63 @@ namespace DacEqSwitcher
 
         bool Apply(Dictionary<string, (Rule Owner, object Value)> plan, List<Rule> fresh)
         {
-            bool changed = false;
-            foreach (var lease in active.Values.Where(l => !plan.ContainsKey(l.Key)).OrderBy(l => ChangeOrder.Restore(l.Key, l.Before)).ToArray())
+            bool changed = End(plan.Keys);
+            foreach (var pair in plan.OrderBy(p => ChangeOrder.Of(p.Key, p.Value.Value)))
+                changed |= Take(pair.Key, pair.Value.Owner, pair.Value.Value, fresh);
+            return changed;
+        }
+
+        /// Gives back what no rule sets any more.
+        bool End(ICollection<string> wanted)
+        {
+            var ended = active.Values.Where(l => !wanted.Contains(l.Key)).OrderBy(l => ChangeOrder.Restore(l.Key, l.Before)).ToArray();
+            foreach (var lease in ended)
             {
                 active.Remove(lease.Key);
                 Restore(lease);
-                if (lease.Key == "vol")
-                {
-                    foreach (var other in otherOutputs) Restore(other);
-                    otherOutputs.Clear();
-                }
-                changed = true;
+                if (lease.Key != "vol") continue;
+                foreach (var other in otherOutputs) Restore(other);
+                otherOutputs.Clear();
             }
+            return ended.Length > 0;
+        }
 
-            foreach (var pair in plan.OrderBy(p => ChangeOrder.Of(p.Key, p.Value.Value)))
+        /// Sets one thing for a rule, unless it already did. Returns whether anything changed.
+        bool Take(string key, Rule owner, object value, List<Rule> fresh)
+        {
+            var chosen = owner.Do.FirstOrDefault(a => a.Type == "outs")?.Value;
+            var lease = LeaseOf(key, owner, chosen);
+            if (lease != null && lease.Owner == owner && Equals(lease.Requested, value)) return false;
+            if (lease != null && lease.Owner != owner && lease.Requested != null && !fresh.Contains(owner) && !Unchanged(lease))
             {
-                string key = pair.Key;
-                var request = pair.Value;
-                active.TryGetValue(key, out var lease);
-                var chosen = request.Owner.Do.FirstOrDefault(a => a.Type == "outs")?.Value;
-                if (lease != null && key == "vol" && lease.Output != target.VolumeInUse &&
-                    !(lease.Owner == request.Owner && chosen != null && chosen.Equals(lease.Chosen)))
-                {
-                    otherOutputs.Add(lease);
-                    lease = otherOutputs.FirstOrDefault(l => l.Output == target.VolumeInUse);
-                    active.Remove(key);
-                    if (lease != null) { otherOutputs.Remove(lease); active.Add(key, lease); }
-                }
-                if (lease != null && lease.Owner == request.Owner && Equals(lease.Requested, request.Value)) continue;
-                changed = true;
-                if (lease != null && lease.Owner != request.Owner && lease.Requested != null && !fresh.Contains(request.Owner) && !Unchanged(lease))
-                {
-                    // This rule started before the change by hand, so it leaves it too.
-                    lease.Owner = request.Owner;
-                    lease.Requested = request.Value;
-                    continue;
-                }
-                bool capture = lease == null || !Unchanged(lease) || lease.Owner.Keep && !Live.Contains(lease.Owner);
-                if (lease == null) active.Add(key, lease = new Lease { Key = key });
-                if (capture) lease.Before = target.Get(key);
-                target.Set(key, request.Value);
-                lease.Owner = request.Owner;
-                lease.Requested = request.Value;
-                lease.Observed = target.Get(key);
-                lease.Output = target.VolumeInUse;
-                lease.Chosen = chosen;
+                // This rule started before the change by hand, so it leaves it too.
+                lease.Owner = owner;
+                lease.Requested = value;
+                return true;
             }
-            return changed;
+            bool capture = lease == null || !Unchanged(lease) || lease.Owner.Keep && !Live.Contains(lease.Owner);
+            if (lease == null) active.Add(key, lease = new Lease { Key = key });
+            if (capture) lease.Before = target.Get(key);
+            target.Set(key, value);
+            lease.Owner = owner;
+            lease.Requested = value;
+            lease.Observed = target.Get(key);
+            lease.Output = target.VolumeInUse;
+            lease.Chosen = chosen;
+            return true;
+        }
+
+        /// The lease for a setting, or null. Each output has a volume of its own, so after a change of output it is that one's.
+        Lease LeaseOf(string key, Rule owner, object chosen)
+        {
+            active.TryGetValue(key, out var lease);
+            if (lease == null || key != "vol" || lease.Output == target.VolumeInUse) return lease;
+            if (lease.Owner == owner && chosen != null && chosen.Equals(lease.Chosen)) return lease;
+            otherOutputs.Add(lease);
+            active.Remove(key);
+            lease = otherOutputs.FirstOrDefault(l => l.Output == target.VolumeInUse);
+            if (lease != null) { otherOutputs.Remove(lease); active.Add(key, lease); }
+            return lease;
         }
 
         string Address(Lease lease) => lease.Key == "vol" && lease.Output != target.VolumeInUse ? lease.Output : lease.Key;

@@ -75,7 +75,7 @@ namespace DacEqSwitcher
                 menu.MenuItems.Add(line);
             }
             if (quick.Count > 0) Add("-", null);
-            Add("Pause " + Program.Name, () => app.Paused = !app.Paused, app.Paused);
+            Add("Pause " + AppInfo.Name, () => app.Paused = !app.Paused, app.Paused);
             Add("Exit", ExitThread);
         }
 
@@ -86,23 +86,23 @@ namespace DacEqSwitcher
 
         EqPlayback Eq => app.Playback;
 
-        string Status => (app.Dac.Paused ? "Paused" : app.Dac.Connected ? app.Audio.Model : "DAC not connected") + ": " + (!Eq.On ? app.Menu.EqSwitch + " off" : Eq.Local ? "Local PEQ profile EQ" + Eq.PeqToUse : "EAPO profile " + Settings.EqName(Eq.Selected));
+        string Status => (app.Dac.Paused ? "Paused" : app.Dac.Connected ? app.Audio.Model : "DAC not connected") + ": " + (!Eq.On ? app.Menu.EqSwitch + " off" : Eq.Local ? "Local PEQ profile EQ" + Eq.PeqToUse : "EAPO profile " + EqStore.Title(Eq.Selected));
 
         void ToggleEq()
         {
-            if (Eq.Local || Eq.Selected != Settings.NoEq) app.Actions.TurnEq(!Eq.On);   // otherwise nothing would show that it's off
+            if (Eq.Local || Eq.Selected != EqStore.None) app.Actions.TurnEq(!Eq.On);   // otherwise nothing would show that it's off
         }
 
         async void Update()
         {
             string problem = await app.Updates.InstallUpdate(window != null);
-            if (problem != null) MessageBox.Show(problem, Program.Name);
+            if (problem != null) MessageBox.Show(problem, AppInfo.Name);
         }
 
         void Refresh()
         {
-            bool on = Eq.On, none = !Eq.Local && Eq.Selected == Settings.NoEq;
-            string tip = Program.Name + "\n" + Status;
+            bool on = Eq.On, none = !Eq.Local && Eq.Selected == EqStore.None;
+            string tip = AppInfo.Name + "\n" + Status;
             icon.Text = tip.Length > MaxTip ? tip.Substring(0, MaxTip - 1) + "…" : tip;
 
             if (!on) Draw(null, grey);
@@ -195,7 +195,7 @@ namespace DacEqSwitcher
 
         public WindowsMessages()
         {
-            CreateHandle(new CreateParams { Caption = Program.Name });
+            CreateHandle(new CreateParams { Caption = AppInfo.Name });
             WTSRegisterSessionNotification(Handle, 0);
         }
 

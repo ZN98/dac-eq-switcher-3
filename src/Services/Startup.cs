@@ -22,9 +22,9 @@ namespace DacEqSwitcher
     /// replaced, so that only one of them is started.
     static class Startup
     {
-        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", Name = Program.Name, OldName = "DAC EQ Switcher";
+        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", Name = AppInfo.Name, OldName = "DAC EQ Switcher";
 
-        static string Command => "\"" + App.ExePath + "\" " + Program.InTray;
+        static string Command => "\"" + AppInfo.ExePath + "\" " + AppInfo.InTray;
 
         /// Moves an entry of 3.0.1 to the new name.
         public static void Update() { if (On) On = true; }

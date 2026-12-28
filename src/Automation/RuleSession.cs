@@ -58,7 +58,7 @@ namespace DacEqSwitcher
                 rule.RenameEq(from, to ?? "");
                 rule.On &= to != null;
             }
-            Engine.RenameEq(from, to ?? Settings.NoEq);
+            Engine.RenameEq(from, to ?? EqStore.None);
             settings.StoreRules(settings.Rules);
         }
 

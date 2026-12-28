@@ -27,7 +27,7 @@ namespace DacEqSwitcher.Tests
             Directory.CreateDirectory(config);
             File.WriteAllText(Path.Combine(config, "config.txt"), "Include: daceqswitcher_active.txt\r\n");
             File.WriteAllText(ActiveFile, "");
-            App.DataFolder = Folder["data"];
+            AppInfo.DataFolder = Folder["data"];
             if (dx5) Dx5 = new SimDx5();
             App = new App((out DacModel model) => dx5 ? SimDx5.Open(Dx5, out model) : SimDac.Open(Sim, out model), new EqualizerApo(config), Around, Audio, Keyboard, user: new TestUser());
             loop.Busy = () => !App.Dac.Idle;
@@ -556,25 +556,25 @@ namespace DacEqSwitcher.Tests
                     t.App.Transfer.Reset(all);
                     t.Settle();
                     var s = t.App.Settings;
-                    Check.That(!s.Notify && s.NotifyAbout.Count == 0 && s.CheckUpdates && s.LocalPeq && s.EqOn && s.TrayMenu.Count == QuickMenu.AtFirst.Count, kind + ": settings are as at first");
+                    Check.That(!s.Notify && s.NotifyAbout.Count == 0 && s.CheckUpdates && s.LocalPeq && s.EqOn && s.TrayMenu.Count == MenuEntry.AtFirst.Count, kind + ": settings are as at first");
                     Check.Same(0u, t.Sim.Peq, kind + ": Local PEQ is chosen, but not turned on");
                     Check.Same("DX1 II", s.Model, kind + ": the DAC is still known");
                     Check.Same(all ? 0 : 1, s.Rules.Count, kind + ": rules");
                     Check.Same(all ? 0 : 1, s.Hotkeys.Count, kind + ": hotkeys");
                     Check.Same(all ? 0 : 1, t.Keyboard.Count, kind + ": keys in use");
                     Check.Same(all ? 0 : 2, t.App.Eqs.Names().Count, kind + ": EQs");
-                    Check.Same(all ? DacEqSwitcher.Settings.NoEq : "Rock", t.App.Playback.Selected, kind + ": EQ in use");
+                    Check.Same(all ? DacEqSwitcher.EqStore.None : "Rock", t.App.Playback.Selected, kind + ": EQ in use");
                     Check.Same(all ? 0.0 : 1.0, t.App.Dac.State["mute"], kind + ": what the rule changed on the DAC");
                     Check.Same(all ? 1.0 : 0.0, t.App.Dac.State["bright"], kind + ": and its brightness");
                     Check.That(!t.Active.Contains("Filter"), kind + ": Equalizer APO is off");
 
-                    var stored = DacEqSwitcher.Settings.Load(Path.Combine(App.DataFolder, "settings.json"));
+                    var stored = DacEqSwitcher.Settings.Load(Path.Combine(AppInfo.DataFolder, "settings.json"));
                     Check.That(stored.Rules.Count == s.Rules.Count && stored.CheckUpdates && !stored.Notify, kind + ": it is stored");
                     t.AddEq("New", 1);
                     Check.That(t.App.Eqs.Exists("New"), kind + ": a new EQ can be made");
                     t.Around.True.Clear();
                     t.App.RunRules();
-                    Check.Same(all ? DacEqSwitcher.Settings.NoEq : "Pop", t.App.Playback.Selected, kind + ": EQ when no rule sets one");
+                    Check.Same(all ? DacEqSwitcher.EqStore.None : "Pop", t.App.Playback.Selected, kind + ": EQ when no rule sets one");
                 }
 
             using (var t = new TestApp(loop))
@@ -600,7 +600,7 @@ namespace DacEqSwitcher.Tests
                 {
                     t.AddEq("Rock", 3);
                     t.AddEq("Ünïcode & co", 2);
-                    string files = Path.Combine(App.DataFolder, "EQ profiles", "Room files");
+                    string files = Path.Combine(AppInfo.DataFolder, "EQ profiles", "Room files");
                     t.AddEq("Room", 1);
                     Directory.CreateDirectory(files);
                     File.WriteAllText(Path.Combine(files, "a.wav"), "sound");
@@ -633,7 +633,7 @@ namespace DacEqSwitcher.Tests
                     t.Settle();
                     var s = t.App.Settings;
                     Check.Same("Rock, Room, Ünïcode & co", string.Join(", ", t.App.Eqs.Names()), "restored EQs");
-                    Check.Same("sound", File.ReadAllText(Path.Combine(App.DataFolder, "EQ profiles", "Room files", "a.wav")), "with their files");
+                    Check.Same("sound", File.ReadAllText(Path.Combine(AppInfo.DataFolder, "EQ profiles", "Room files", "a.wav")), "with their files");
                     Check.Same(3.0, t.App.Playback.Load("Rock").Tabs[0].Filters[0].Gain, "an EQ with the same name is the one of the backup");
                     Check.That(t.Active.Contains("Gain 3 dB"), "and plays at once");
                     Check.Same(rules, string.Join("", s.Rules.Select(r => Json.Write(r.ToJson()))), "restored rules");
@@ -647,7 +647,7 @@ namespace DacEqSwitcher.Tests
                     Check.That(t.App.Playback.Selected == "Room" && t.App.Dac.State["mute"] == 1, "a restored rule runs");
 
                     // files that can't be used change nothing
-                    string before = File.ReadAllText(Path.Combine(App.DataFolder, "settings.json"));
+                    string before = File.ReadAllText(Path.Combine(AppInfo.DataFolder, "settings.json"));
                     File.WriteAllBytes(away["Broken.zip"], File.ReadAllBytes(file).Take(300).ToArray());
                     away.Write("Text.zip", "hello");
                     Zip(away["Other.zip"], "readme.txt", "hello");
@@ -659,9 +659,9 @@ namespace DacEqSwitcher.Tests
                         try { t.App.Transfer.Restore(away[name + ".zip"], true); }
                         catch (IOException ex) { problem = ex.Message; }
                         Check.Same(name == "Missing" ? problem : name == "Newer" ? "This backup needs a newer version of DAC Control" : name + ".zip is not a working backup of DAC Control", problem, name + " is refused");
-                        Check.That(problem != null && t.App.Eqs.Names().Count == 3 && File.ReadAllText(Path.Combine(App.DataFolder, "settings.json")) == before, name + ": nothing changes");
+                        Check.That(problem != null && t.App.Eqs.Names().Count == 3 && File.ReadAllText(Path.Combine(AppInfo.DataFolder, "settings.json")) == before, name + ": nothing changes");
                     }
-                    Check.That(!File.Exists(Path.Combine(App.DataFolder, "evil.txt")) && !Directory.Exists(Path.Combine(App.DataFolder, "EQ profiles.new")), "and nothing is left behind");
+                    Check.That(!File.Exists(Path.Combine(AppInfo.DataFolder, "evil.txt")) && !Directory.Exists(Path.Combine(AppInfo.DataFolder, "EQ profiles.new")), "and nothing is left behind");
                 }
             }
         }

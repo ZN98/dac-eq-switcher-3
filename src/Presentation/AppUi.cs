@@ -37,7 +37,7 @@ namespace DacEqSwitcher
                     case "repair": monitor.RepairByItself(on); break;
                 }
             });
-            Ask("backup.save", c => SaveAs(host, Program.Name + " backup " + DateTime.Now.ToString("yyyy-MM-dd") + ".zip", Backups, transfer.Save));
+            Ask("backup.save", c => SaveAs(host, AppInfo.Name + " backup " + DateTime.Now.ToString("yyyy-MM-dd") + ".zip", Backups, transfer.Save));
             Ask("backup.choose", c => ChooseBackup());
             On("backup.restore", c => transfer.Restore(chosen, c.Flag("local")));
             On("app.reset", c => transfer.Reset(c.Flag("all")));
