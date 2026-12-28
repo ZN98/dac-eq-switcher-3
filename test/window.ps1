@@ -53,6 +53,18 @@ function Color-At([int]$X, [int]$Y) {
     '#{0:x2}{1:x2}{2:x2}' -f $c.R, $c.G, $c.B
 }
 
+# Puts a picture in the log, small, so that it can be seen without downloading anything
+function Print-Picture([string]$Name) {
+    $picture = New-Object System.Drawing.Bitmap (Join-Path $Shots "$Name.png")
+    $small = New-Object System.Drawing.Bitmap $picture, 900, ([int](900 * $picture.Height / $picture.Width))
+    $data = New-Object System.IO.MemoryStream
+    $small.Save($data, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+    $picture.Dispose()
+    $text = [Convert]::ToBase64String($data.ToArray())
+    Write-Host "PICTURE $Name"
+    for ($i = 0; $i -lt $text.Length; $i += 1000) { Write-Host ('| ' + $text.Substring($i, [math]::Min(1000, $text.Length - $i))) }
+}
+
 # A slow PC can take a minute to show the page, or to take it down
 function Wait-For([scriptblock]$What, [int]$Seconds = 90) {
     $end = (Get-Date).AddSeconds($Seconds)
@@ -74,10 +86,13 @@ Shot 'window'
 $places = @(
     @(508, 118, '#3a1b13', 'that the DAC is on'), @(10, 300, '#110e0e', 'the side'), @(200, 30, '#110e0e', 'the controls'),
     @(226, 250, '#3a1b13', 'the input in use'), @(100, 600, '#0d0b0b', 'the page'), @(1290, 764, '#0d0b0b', 'its lower right corner'))
+$wrong = $false
 foreach ($place in $places) {
     $color = Color-At $place[0] $place[1]
+    if ($color -ne $place[2]) { $wrong = $true }
     Check ($color -eq $place[2]) "the window shows $($place[3]): $color"
 }
+if ($wrong) { Print-Picture 'window' }
 $open = Measure-App 'Window open' 10
 Check ($open.WebProcesses -gt 0) 'the window shows its page'
 $app.Refresh()
