@@ -10,7 +10,7 @@ namespace DacEqSwitcher
         public static Action<string> Put = path =>
         {
             var move = new Operation { Do = Delete, From = path + "\0", Flags = AllowUndo | NoConfirmation | Silent | NoErrorWindow | WarnIfForGood };
-            if (SHFileOperation(ref move) != 0 || move.Cancelled) throw new IOException("Could not move the EAPO profile to the Recycle Bin");
+            if (SHFileOperation(ref move) != 0 || move.Cancelled) throw new IOException("Could not move the EAPO profiles to the Recycle Bin");
         };
 
         const int Delete = 3;

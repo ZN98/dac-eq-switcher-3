@@ -164,15 +164,10 @@ namespace DacEqSwitcher
             });
         }
 
+        /// Why Open returned null on this thread: what Windows said, or which playback devices there are.
+        public static string Problem => problem ?? "the DAC is not among the playback devices: " + (seen == null || seen.Count == 0 ? "none" : string.Join(", ", seen));
         [ThreadStatic] static string problem;
         [ThreadStatic] static List<string> seen;
-        public static string Problem => problem ?? "the DAC is not among the playback devices: " +
-            (seen == null || seen.Count == 0 ? "none" : string.Join(", ", seen));
-
-        static string Plain(string name) => (name ?? "").ToUpperInvariant().Replace("Ⅱ", "II").Replace(" ", "").Replace("-", "");
-        public static bool IsDac(string name, string hardwareId, string model) =>
-            !string.IsNullOrEmpty(model) && (Plain(name).Contains(Plain(model)) ||
-                (hardwareId ?? "").IndexOf("VID_152A&PID_8750", StringComparison.OrdinalIgnoreCase) >= 0);
 
         /// Something Windows offers for the DAC's playback device, or null. It has to be released.
         public static T Open<T>(string model) where T : class
@@ -180,10 +175,9 @@ namespace DacEqSwitcher
             return With<T>(model, Playback, null, device =>
             {
                 var id = typeof(T).GUID;
-                int error = device.Activate(ref id, ClassContextAll, IntPtr.Zero, out var o);
-                if (error == 0) return (T)o;
-                problem = typeof(T).Name + " 0x" + error.ToString("X8") + " from " + Text(device, friendlyName);
-                return null;
+                int result = device.Activate(ref id, ClassContextAll, IntPtr.Zero, out var o);
+                if (result != 0) problem = typeof(T).Name + " 0x" + result.ToString("X8") + " from " + Text(device, friendlyName);
+                return result == 0 ? (T)o : null;
             });
         }
 
@@ -205,13 +199,19 @@ namespace DacEqSwitcher
             return result;
         }
 
+        /// By its name, or by its USB numbers, whatever Windows calls it.
+        public static bool IsDac(string name, string hardware, string model) =>
+            Plain(name).Contains(Plain(model)) || (hardware ?? "").IndexOf(HidLink.UsbNumbers, StringComparison.OrdinalIgnoreCase) >= 0;
+
+        static string Plain(string name) => (name ?? "").ToUpperInvariant().Replace("Ⅱ", "II").Replace(" ", "").Replace("-", "");
+
         /// Goes through the active devices until one was the right one.
         static void Each(int direction, Func<IMMDevice, bool> use)
         {
             Enumerate<object>(all =>
             {
-                int error = all.EnumAudioEndpoints(direction, Active, out var list);
-                if (error != 0) { problem = "devices 0x" + error.ToString("X8"); return null; }
+                int result = all.EnumAudioEndpoints(direction, Active, out var list);
+                if (result != 0) { problem = "devices 0x" + result.ToString("X8"); return null; }
                 try
                 {
                     list.GetCount(out int count);
@@ -235,22 +235,24 @@ namespace DacEqSwitcher
             finally { if (all != null) Marshal.ReleaseComObject(all); }
         }
 
-        static string Text(IMMDevice device, PropertyKey key)
+        /// A property of a device that is a text, or nothing.
+        static string Text(IMMDevice device, PropertyKey wanted)
         {
             if (device.OpenPropertyStore(0, out var properties) != 0) return "";
             IntPtr value = NewValue();
             try
             {
+                var key = wanted;
                 return properties.GetValue(ref key, value) == 0 && Marshal.ReadInt16(value) == TypeString ? Marshal.PtrToStringUni(Marshal.ReadIntPtr(value, 8)) ?? "" : "";
             }
-            finally { FreeValue(value); Marshal.ReleaseComObject(properties); }
+            finally { FreeValue(value); }
         }
 
         // -------------------------------------------------------------- Windows --
         const short TypeString = 31, TypeBlob = 65;
         const int ValueSize = 24;
-        static readonly PropertyKey hardware = new PropertyKey { Id = new Guid("b3f8fa53-0004-438e-9003-51a46e139bfc"), Number = 2 };
         static readonly PropertyKey friendlyName = new PropertyKey { Id = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), Number = 14 };
+        static readonly PropertyKey hardware = new PropertyKey { Id = new Guid("b3f8fa53-0004-438e-9003-51a46e139bfc"), Number = 2 };   // such as {1}.USB\VID_...
         static readonly PropertyKey deviceFormat = new PropertyKey { Id = new Guid("f19f064d-082c-4e27-bc73-6882a1bb8e4c"), Number = 0 };
 
         static IntPtr NewValue()

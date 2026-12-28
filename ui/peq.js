@@ -4,7 +4,7 @@
    sides. S.peqAt is the one in use, or the next one while Local PEQ is off. S.peqVersion counts up when they changed other than by
    what is done here, so that the page takes them over. */
 
-import { $, $$, askName, confirm, dateName, esc, fill, icon, iconButton, menu, note, press } from './dom.js';
+import { $, $$, askName, confirm, esc, fill, icon, iconButton, menu, note, press } from './dom.js';
 import { STEPS, clamp, connectFields, fieldHtml, readNumber, signed, stepper } from './fields.js';
 import { TYPES, filterInGap, hasGain, retype, shape, typeName } from './filters.js';
 import { FREQUENCIES, frame, plot } from './graph.js';
@@ -216,14 +216,6 @@ async function restore() {
   await call('peq.restore', { at });
 }
 
-async function restoreFirst() {
-  const { at } = E;
-  const text = `Its filters, preamp and name will be replaced with the copy of ${dateName(S.peqFirst)}, before the first change.`;
-  if (!(await confirm(`Restore the original Local PEQ profile EQ${at + 1}?`, text, 'Restore'))) return;
-  await stored();
-  await call('peq.first', { at });
-}
-
 export function setUp() {
   $('#peqs').onchange = (e) => send('peq.pick', { at: +e.target.value });
   $('#peqOn').onchange = (e) => send('eq.on', { value: e.target.checked });
@@ -231,7 +223,6 @@ export function setUp() {
     menu($('#peqMenu'), [
       { label: 'Rename', disabled: S.peqReadOnly, act: rename },
       { label: 'Export', act: exportEq },
-      { label: 'Restore original', disabled: S.peqReadOnly || !S.peqFirst, act: restoreFirst },
       { label: 'Reset', disabled: S.peqReadOnly, act: restore },
     ]);
   for (const button of $$('[data-side]', page)) button.onclick = () => openSide(button.dataset.side);

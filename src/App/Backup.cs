@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -8,22 +7,20 @@ using System.Text;
 namespace DacEqSwitcher
 {
     /// Everything the user has set and made in one file: a zip with the settings and the EQ profiles, which can be looked into.
-    /// The Local PEQ profiles of the DAC are in it too, if they are known. What only fits this PC or this DAC isn't.
+    /// What only fits this PC or this DAC isn't in it, and neither is what the DAC stores itself.
     static class Backup
     {
         const int Format = 1;   // goes up when an older version couldn't read it any more
         const string SettingsEntry = "settings.json", Eqs = "EQ profiles/";
 
         /// ownEq: the EQ to go back to while a rule sets another, or null.
-        /// peqs: the Local PEQ profiles, or null.
-        public static void Save(string file, Settings settings, string ownEq, bool startWithWindows, string eqs, List<Obj> peqs)
+        public static void Save(string file, Settings settings, string ownEq, bool startWithWindows, string eqs)
         {
             var all = settings.ToJson();
             all["backup"] = Format;
             if (ownEq != null) all["defaultEq"] = ownEq;   // not the one a rule has set for now
             all["date"] = DateTime.Now.ToString("yyyy-MM-dd");
             all["start"] = startWithWindows;
-            if (peqs != null) all["localPeqs"] = peqs;
             string fresh = file + ".new";
             try
             {
@@ -38,13 +35,6 @@ namespace DacEqSwitcher
                 File.Move(fresh, file);
             }
             catch { File.Delete(fresh); throw; }
-        }
-
-        /// The Local PEQ profiles in what was read, or null.
-        public static List<Obj> PeqsOf(Obj backup)
-        {
-            var peqs = backup.Items("localPeqs").OfType<Obj>().Where(p => p.Sub("L") != null && p.Sub("R") != null).ToList();
-            return peqs.Count == PeqProfile.Count ? peqs : null;
         }
 
         static void Add(ZipArchive zip, string name, Stream from)

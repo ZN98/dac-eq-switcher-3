@@ -27,8 +27,6 @@ namespace DacEqSwitcher
         readonly string configFolder, installFolder;
         string failure;            // why the last write didn't work
         string written, writtenName;
-        string inUse;             // the text of the EQ in use, before it is limited to the DAC
-        bool looked;               // which devices there are
 
         /// The DAC's playback device without Equalizer APO on it, if there is one.
         ApoDevices.Status devices = new ApoDevices.Status();
@@ -55,8 +53,7 @@ namespace DacEqSwitcher
             var lines = ConfigLines();
             if (!lines.Any(IsInclude) || !CanWrite(ActiveFile)) return State.NeedsSetup;
             if (failure != null) return State.Failed;
-            LookAt(model);
-            Limit();
+            if (model != null) devices = ApoDevices.Check(model);
             if (devices.Missing != null) return State.NotOnDac;
             return lines.Any(IsOtherEq) ? State.OtherEq : State.Ready;
         }
@@ -88,44 +85,15 @@ namespace DacEqSwitcher
             return on == null ? null : ApoDevices.ReadState(on.Guid, out _)?.ToString();
         }
 
-        void LookAt(string model)
-        {
-            if (model == null) return;
-            devices = ApoDevices.Check(model);
-            looked = true;
-        }
-
         // -------------------------------------------------------------- the EQ --
-        /// The EQ is only for the DAC, if Equalizer APO is on other devices too. Every device that the DAC was before is in it, because it
-        /// may come back as one of those. Without Equalizer APO on the DAC itself, what is heard comes through another device.
-        string OnlyOnDac(string text)
-        {
-            if (!devices.Dac.Any(e => e.Active && e.Installed)) return text;
-            return "Device: " + string.Join("; ", devices.Dac.Where(e => e.Installed).Select(e => e.Guid)) + "\r\n" + text + "Device: all\r\n";
-        }
-
-        /// Goes along when the DAC became another device in Windows.
-        void Limit()
-        {
-            if (inUse == null) return;
-            string text = OnlyOnDac(inUse);
-            if (text == written) return;
-            try { Write(ActiveFile, text); written = text; }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Write("Could not limit the EQ to the DAC: " + ex.Message); }
-        }
-
         /// Makes Equalizer APO use an EQ (null: none). It notices the change by itself. Does nothing if that EQ is already in use.
-        /// model: the DAC it is for.
-        public void Use(string name, Eq eq, string filesFolder, string model = null)
+        public void Use(string name, Eq eq, string filesFolder)
         {
             if (!Directory.Exists(configFolder)) return;
-            if (!looked) LookAt(model);
             try
             {
                 string text = eq == null ? "# No EQ\r\n" : EqText.WriteActive(eq);
                 if (eq != null && filesFolder != null && Directory.Exists(filesFolder)) text = Sync(name, text, filesFolder);
-                inUse = eq == null ? null : text;
-                if (eq != null) text = OnlyOnDac(text);
                 if (text != written || !File.Exists(ActiveFile)) Write(ActiveFile, text);
                 if (writtenName != name) Log.Write("EQ: " + (name ?? "none"));
                 written = text;

@@ -38,6 +38,8 @@ namespace DacEqSwitcher
         const string ConnectionName = "{a45c254e-df1c-4efd-8020-67d146a850e0},2";
         const string DeviceName = "{b3f8fa53-0004-438e-9003-51a46e139bfc},6";
 
+        const string HardwareName = "{b3f8fa53-0004-438e-9003-51a46e139bfc},2";
+
         public sealed class Endpoint
         {
             public string Guid, Device, Connection, Hardware;
@@ -78,7 +80,7 @@ namespace DacEqSwitcher
                             var e = new Endpoint { Guid = guid, Active = Convert.ToInt32(k.GetValue("DeviceState") ?? 0) == 1 };
                             using (var p = k.OpenSubKey("Properties"))
                             {
-                                if (p != null) { e.Hardware = p.GetValue("{b3f8fa53-0004-438e-9003-51a46e139bfc},2") as string; e.Device = p.GetValue(DeviceName) as string ?? ""; e.Connection = p.GetValue(ConnectionName) as string ?? ""; }
+                                if (p != null) { e.Device = p.GetValue(DeviceName) as string ?? ""; e.Connection = p.GetValue(ConnectionName) as string ?? ""; e.Hardware = p.GetValue(HardwareName) as string; }
                             }
                             using (var fx = k.OpenSubKey("FxProperties"))
                                 e.Installed = fx != null && AllFx.Any(n => IsApo(fx.GetValue(n)));

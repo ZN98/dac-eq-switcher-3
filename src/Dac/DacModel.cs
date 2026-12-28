@@ -1,6 +1,6 @@
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace DacEqSwitcher
 {
@@ -58,9 +58,6 @@ namespace DacEqSwitcher
         public abstract IEnumerable<byte[]> Poll();
         public abstract int PollMs(bool windowOpen);
 
-        /// It repeats every change it accepts. Otherwise it has to be asked after a change.
-        public virtual bool TellsChanges => true;
-
         /// Sent every second while the window is open, and once when it closes: for what only the window shows.
         public virtual IEnumerable<byte[]> Watch() => new byte[0][];
         public virtual IEnumerable<byte[]> Unwatch() => new byte[0][];
@@ -71,28 +68,32 @@ namespace DacEqSwitcher
         /// Puts what the DAC said into the state. True if anything changed.
         public abstract bool Read(Frame frame, DacState state);
 
-        /// Every setting it has. The output is called outs here, whatever the model calls it.
-        public abstract IReadOnlyList<SettingInfo> Settings { get; }
+        /// For models without a page of their own: the settings to show.
+        public virtual IEnumerable<Obj> Describe() => null;
 
-        /// For models without a page of their own: the settings to show, each with the card it is on.
-        public virtual IEnumerable<Obj> Page => null;
+        /// What a setting (outs, input, gain, filter or bright) can be set to: the values and their names.
+        public abstract IEnumerable<KeyValuePair<double, string>> Choices(string key);
+
+        protected static IEnumerable<KeyValuePair<double, string>> Numbered(params string[] names)
+        {
+            for (int i = 0; i < names.Length; i++) yield return new KeyValuePair<double, string>(i, names[i]);
+        }
 
         /// What the DAC's own knob and remote step through for a setting (outs, scene, filter ...), or null if it has no such list.
         public virtual IEnumerable<double> StepsThrough(string key, DacState state) => null;
 
+        /// The setting that "vol" is now, for a model with a volume for each output.
+        public virtual string VolumeInUse(DacState state) => "vol";
+
         /// The messages that change a setting. The state already holds the new value.
         public abstract IEnumerable<byte[]> Write(string key, DacState state);
 
-        public abstract IEnumerable<string> SnapshotKeys { get; }
-        public virtual string VolumeInUse(DacState state) => "vol";
-
-        // A quieter volume must reach the DAC before other settings can increase the level.
+        /// The same for many settings at once. quieter: the volume goes down.
         public virtual IEnumerable<byte[]> WriteAll(IList<string> keys, DacState state, bool quieter)
         {
             bool volume = keys.Contains("vol");
             if (volume && quieter) foreach (var f in Write("vol", state)) yield return f;
-            foreach (var key in keys.Where(k => k != "vol"))
-                foreach (var f in Write(key, state)) yield return f;
+            foreach (var key in keys.Where(k => k != "vol")) foreach (var f in Write(key, state)) yield return f;
             if (volume) foreach (var f in Write("vol", state)) yield return f;
         }
 
@@ -105,6 +106,16 @@ namespace DacEqSwitcher
         /// by a message of its own; it is busy with that for a while, and only then takes the other one.
         public abstract byte[] FactoryReset(bool ownEq);
         public virtual byte[] ResetFirst => null;
+
+        /// The settings that a snapshot saves, apart from the volumes and which Local PEQ is on.
+        public abstract IEnumerable<string> SnapshotKeys { get; }
+
+        /// The EQs in the DAC as it last told them, or null; peqsRead in its state counts how often it did.
+        public PeqProfile[] Peqs { get; protected set; }
+        public virtual IEnumerable<byte[]> ReadPeqs() => new byte[0][];
+        public virtual byte[] SelectPeq(int at) => throw new NotSupportedException();
+        public virtual byte[] SetPeq(int setting, uint value) => throw new NotSupportedException();
+        public virtual IEnumerable<byte[]> RenamePeq(int at, uint[] name) => throw new NotSupportedException();
 
         /// The model for a USB product name, or null if it isn't supported.
         public static DacModel For(string product)

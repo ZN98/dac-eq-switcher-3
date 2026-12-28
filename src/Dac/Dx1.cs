@@ -1,6 +1,6 @@
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace DacEqSwitcher
 {
@@ -24,7 +24,7 @@ namespace DacEqSwitcher
     ///   scene      the scene just recalled on the DAC;  rate  Hz;  firmware  one byte per part
     sealed class Dx1 : DacModel
     {
-        const int Connect = 0x1101, Agree = 0x1120, SampleRate = 0x1107, EqSelect = 0x110E, EqOn = 0x1204, EqInUse = 0x1206,
+        const int Connect = 0x1101, Agree = 0x1120, SampleRate = 0x1107, EqSelect = 0x110E, EqOn = 0x1204, EqInUse = 0x1206, PeqAll = 0x1106, PeqNameOf = 0x110C, PeqName = 0x110D,
                   Power = 0x7100, Filter = 0x7300, Gain = 0x7500, SceneSave = 0x7700, SceneCall = 0x7800, Standby = 0x7900, Bright = 0x7A00,
                   Input = 0x7B00, OptMode = 0x7C00, ScreenOff = 0x7D00, RemoteLock = 0x8102, Firmware = 0x8105, Show = 0x8109,
                   Output = 0x810A, Balance = 0x810B, OpticalBalance = 0x810C, Cycle = 0x810D, RemoteArrow = 0x810E, RemoteMute = 0x810F, KnobSingle = 0x8200, KnobDouble = 0x8300,
@@ -62,68 +62,36 @@ namespace DacEqSwitcher
         public override string Kind => "dx1";
         public override int Scenes => 3;
 
-        public const int LineOut = 1, Headphones = 2, Optical = 4;
+        const int LineOut = 1, Headphones = 2, Optical = 4;
+
+        /// An output is a sum of bits, so that several can be on.
+        static readonly Dictionary<double, string> outputs = new Dictionary<double, string>
+        {
+            { LineOut, "Line out" }, { Headphones, "Headphones" }, { Optical, "Optical" }, { LineOut + Headphones, "Line out + headphones" },
+            { LineOut + Optical, "Line out + optical" }, { Headphones + Optical, "Headphones + optical" }, { LineOut + Headphones + Optical, "Line out + headphones + optical" },
+        };
+
         public override IEnumerable<string> SnapshotKeys => new[]
         {
-            "input", "optMode", "gain", "filter", "bal", "optBal", "mask", "fixed", "link", "target", "peqRoute", "bright",
-            "show", "off", "standby", "remote", "arrow", "rmute", "k1", "k2", "cycOutput", "cycFixed", "cycRoute", "cycFilter", "cycEq", "cycScene"
+            "input", "optMode", "gain", "filter", "bal", "optBal", "mask", "fixed", "link", "target", "peqRoute", "bright", "show", "off", "standby",
+            "remote", "arrow", "rmute", "k1", "k2", "cycOutput", "cycFixed", "cycRoute", "cycFilter", "cycEq", "cycScene",
         };
 
-        public override string VolumeInUse(DacState state) => VolumeSlot(state);
-        public static byte[] SelectPeq(int at) => Frame.Write(EqInUse, at);
-
-        public static IEnumerable<byte[]> RenamePeq(int at, uint[] words)
+        public override IEnumerable<KeyValuePair<double, string>> Choices(string key)
         {
-            yield return Frame.Write(0x110C, at);
-            yield return null;
-            for (int i = 0; i < words.Length; i++) yield return Frame.Write(0x110D, words[i], i, words.Length);
-            yield return null;
-        }
-
-        static KeyValuePair<object, string> Option(int value, string name) => SettingInfo.Option((double)value, name);
-
-        // 14 to 16: the two for the DAC's own PEQ have the highest values
-        static readonly KeyValuePair<object, string>[] knobActions = new[]
-        {
-            "Input", "Screen brightness", "PCM filter", "Output", "Headphone gain", "Recall local scene", "Screen shows", "Link LO/HP and OPT volumes", "Volume to control",
-            "Screen off", "DAC mute", "Play / pause", "Previous track", "Next track",
-        }.Select((name, i) => Option(i, name)).Concat(new[] { Option(15, "Local PEQ profile"), Option(16, "Local PEQ output routing"), Option(14, "Nothing") }).ToArray();
-
-        static readonly SettingInfo[] settings =
-        {
-            // a sum of bits, so that several can be on
-            SettingInfo.List("outs", "Output", new[]
+            switch (key)
             {
-                Option(LineOut, "Line out"), Option(Headphones, "Headphones"), Option(Optical, "Optical"), Option(LineOut + Headphones, "Line out + headphones"),
-                Option(LineOut + Optical, "Line out + optical"), Option(Headphones + Optical, "Headphones + optical"), Option(LineOut + Headphones + Optical, "Line out + headphones + optical"),
-            }),
-            SettingInfo.List("input", "Input", "USB", "Optical"),
-            SettingInfo.List("optMode", "Optical input mode", "Mode 1", "Mode 2"),
-            SettingInfo.List("gain", "Headphone gain", "Low", "High"),
-            SettingInfo.List("filter", "PCM filter", "F-1 Minimum phase", "F-2 Linear phase fast (apodizing)", "F-3 Linear phase fast", "F-4 Linear phase fast (low ripple)",
-                "F-5 Linear phase slow", "F-6 Minimum phase fast", "F-7 Minimum phase slow", "F-8 Minimum phase slow (low dispersion)"),
-            SettingInfo.List("peq", "Local PEQ profile", "Off", "EQ1", "EQ2", "EQ3"),
-            SettingInfo.List("peqRoute", "Local PEQ output routing", "Line out / headphones", "Optical", "Line out / headphones + optical"),
-            SettingInfo.Of("vol", "Line out / headphones volume", SettingKind.Db),
-            SettingInfo.Of("optVol", "Optical volume", SettingKind.Db),
-            SettingInfo.Switch("mute", "DAC mute"),
-            SettingInfo.Switch("fixed", "Line out / optical fixed 0dB"),
-            SettingInfo.Switch("link", "Link LO/HP and OPT volumes"),
-            SettingInfo.List("target", "Volume to control", "Line out / headphones", "Optical"),
-            SettingInfo.Of("bal", "Line out / headphones balance", SettingKind.Balance),
-            SettingInfo.Of("optBal", "Optical balance", SettingKind.Balance),
-            SettingInfo.List("bright", "Screen brightness", "1", "2", "3"),
-            SettingInfo.List("show", "Screen shows", "Volume", "Sample rate"),
-            SettingInfo.List("off", "Screen off after", "5s", "10s", "30s", "60s", "Never"),
-            SettingInfo.List("standby", "Auto standby", "1min", "5min", "10min", "Never"),
-            SettingInfo.Switch("power", "DAC power", "Standby"),
-            SettingInfo.Switch("remote", "Remote control"),
-            SettingInfo.List("arrow", "Remote ◀ ▶ keys", "Input", "Track"),
-            SettingInfo.List("rmute", "Remote mute key", "DAC mute", "Play / pause on USB, DAC mute on optical"),
-            SettingInfo.List("k1", "Knob single press", knobActions),
-            SettingInfo.List("k2", "Knob double press", knobActions),
-        };
-        public override IReadOnlyList<SettingInfo> Settings => settings;
+                case "outs": return outputs;
+                case "input": return Numbered("USB", "Optical");
+                case "gain": return Numbered("Low", "High");
+                case "bright": return Numbered("1", "2", "3");
+                case "peq": return Numbered("Off", "EQ1", "EQ2", "EQ3");
+                case "filter":
+                    return Numbered("F-1 Minimum phase", "F-2 Linear phase fast (apodizing)", "F-3 Linear phase fast", "F-4 Linear phase fast (low ripple)",
+                        "F-5 Linear phase slow", "F-6 Minimum phase fast", "F-7 Minimum phase slow", "F-8 Minimum phase slow (low dispersion)");
+                default: throw new ArgumentException(key);
+            }
+        }
 
         public override IEnumerable<byte[]> Hello()
         {
@@ -134,7 +102,7 @@ namespace DacEqSwitcher
             foreach (var f in Poll()) yield return f;
             yield return Frame.ReadChecked(MicState);       // older firmware doesn't answer these two
             yield return Frame.ReadChecked(MeterAbility);
-            yield return Frame.Read(PeqBank.ReadCommand);
+            foreach (var f in ReadPeqs()) yield return f;
         }
 
         /// Only commands that are safe to read: asking for some of the others sets them to 0.
@@ -196,6 +164,7 @@ namespace DacEqSwitcher
                 case RemoteLock: return s.Set("remote", v == 0 ? 1 : 0);
                 case EqOn: s["peqOn"] = ((v & 4) != 0 ? (v & 2) != 0 : (v & 1) != 0) ? 1 : 0; return ReadPeq(s);
                 case EqInUse: if (v >= 0 && v < PeqProfile.Count) s["peqAt"] = v; return ReadPeq(s);
+                case PeqAll: return ReadPeqs(f) && s.Set("peqsRead", s["peqsRead"] + 1);
                 case MicState: return ReadMic(f, s);
                 case MeterAbility:
                     meters = (f.Value & MeterMask) == MeterVersion;
@@ -210,6 +179,46 @@ namespace DacEqSwitcher
         /// Whether it is on and which one it is come one after the other.
         static bool ReadPeq(DacState s) =>
             s.Has("peqOn") && (s["peqOn"] == 0 ? s.Set("peq", 0) : s.Has("peqAt") && s.Set("peq", s["peqAt"] + 1));
+
+        // ------------------------------------------------------------ Local PEQ --
+        /// TOPPING's own app asks for them in the same way each time it connects.
+        public override IEnumerable<byte[]> ReadPeqs() { yield return Frame.Read(PeqAll); }
+
+        uint[] coming;             // the one that is being told, and how much of it has come
+        int came;
+        List<PeqProfile> told = new List<PeqProfile>();
+
+        /// They come one after the other, each in 78 frames, after two frames about them. If one is missing none counts. True if all are in.
+        bool ReadPeqs(Frame f)
+        {
+            if (f.Count == 2) { told.Clear(); coming = null; }
+            if (f.Count <= 2) return false;
+            if (f.Index == 0) { coming = new uint[f.Count]; came = 0; }
+            if (coming == null || f.Index != came || f.Count != coming.Length) { told.Clear(); coming = null; return false; }
+            coming[came++] = f.Value;
+            if (came < f.Count) return false;
+            var one = PeqProfile.FromWords(coming);
+            coming = null;
+            if (one == null) { told.Clear(); return false; }
+            told.Add(one);
+            if (told.Count < PeqProfile.Count) return false;
+            Peqs = told.ToArray();
+            told.Clear();
+            return true;
+        }
+
+        public override byte[] SelectPeq(int at) => Frame.Write(EqInUse, at);
+
+        /// Changes a setting of the one that is selected. It is heard and stored at once.
+        public override byte[] SetPeq(int setting, uint value) => Frame.Write(setting, value);
+
+        public override IEnumerable<byte[]> RenamePeq(int at, uint[] name)
+        {
+            yield return Frame.Write(PeqNameOf, at);
+            yield return null;
+            for (int i = 0; i < name.Length; i++) yield return Frame.Write(PeqName, name[i], i, name.Length);
+            yield return null;
+        }
 
         static bool SetChoice(DacState s, string key, int[] codes, int code)
         {
@@ -254,6 +263,8 @@ namespace DacEqSwitcher
             }
         }
 
+        public override string VolumeInUse(DacState s) => VolumeSlot(s);
+
         /// The DAC remembers a volume for headphones, one for line out and one for both together; vol is the one in use.
         static string VolumeSlot(DacState s)
         {
@@ -275,13 +286,13 @@ namespace DacEqSwitcher
                 case "vol":
                     string slot = VolumeSlot(s);
                     s[slot] = s["vol"];
-                    yield return Volume(VolumeFrame(slot), s["vol"]);
+                    yield return Volume(slot == "volHp" ? FrameHeadphones : slot == "volLo" ? FrameLine : FrameBoth, s["vol"]);
                     break;
                 case "volHp":
                 case "volLo":
                 case "volBoth":
                     ShowVolume(s);
-                    yield return Volume(VolumeFrame(key), s[key]);
+                    yield return Volume(key == "volHp" ? FrameHeadphones : key == "volLo" ? FrameLine : FrameBoth, s[key]);
                     break;
                 case "optVol": yield return Volume(FrameOptical, s["optVol"]); break;
                 case "mute": yield return Frame.Write(Output, v != 0 ? 3 : 0, FrameMute, OutputFrames); break;
@@ -326,34 +337,31 @@ namespace DacEqSwitcher
             }
         }
 
-        // What each bit of the lists for the knob and remote stands for
-        static int VolumeFrame(string slot) => slot == "volHp" ? FrameHeadphones : slot == "volLo" ? FrameLine : FrameBoth;
+        static readonly string[] outputKeys = { "mask", "fixed", "link", "target", "peqRoute", "vol", "optVol" };
 
-        // A single ordered batch prevents a linked optical volume from moving twice on recall.
-        public override IEnumerable<byte[]> WriteAll(IList<string> keys, DacState state, bool quieter)
+        /// The volumes are set before the outputs are turned on, so that none plays at another volume for a moment. The DAC may only take them
+        /// once fixed 0 dB is off, so they are sent again. Linked ones would move each other, so they are linked last.
+        public override IEnumerable<byte[]> WriteAll(IList<string> keys, DacState s, bool quieter)
         {
-            var group = new[] { "mask", "fixed", "link", "target", "peqRoute", "vol", "optVol" };
-            foreach (var key in keys.Except(group))
-                foreach (var frame in Write(key, state)) yield return frame;
-            if (!keys.Intersect(group).Any()) yield break;
-
-            const uint linked = 16;
-            uint old = (uint)state["word"];
-            string slot = VolumeSlot(state);
-            state[slot] = state["vol"];
-            var analog = Volume(VolumeFrame(slot), state["vol"]);
-            var optical = Volume(FrameOptical, state["optVol"]);
-            var output = Write("mask", state).Single();
-            uint next = (uint)state["word"];
-            if ((old & linked) != 0) yield return Frame.Write(Output, old & ~linked, FrameState, OutputFrames);
-            yield return analog;
-            yield return optical;
-            yield return Frame.Write(Output, next & ~linked, FrameState, OutputFrames);
-            yield return analog;
-            yield return optical;
-            if ((next & linked) != 0) yield return output;
+            foreach (var key in keys.Except(outputKeys)) foreach (var f in Write(key, s)) yield return f;
+            if (!keys.Intersect(outputKeys).Any()) yield break;
+            const uint LinkBit = 16;
+            uint before = (uint)s["word"];
+            string slot = VolumeSlot(s);
+            s[slot] = s["vol"];
+            byte[] vol = Volume(slot == "volHp" ? FrameHeadphones : slot == "volLo" ? FrameLine : FrameBoth, s["vol"]), optVol = Volume(FrameOptical, s["optVol"]);
+            foreach (var f in Write("mask", s)) { }   // works out the new word
+            uint now = (uint)s["word"];
+            if ((before & LinkBit) != 0) yield return Frame.Write(Output, before & ~LinkBit, FrameState, OutputFrames);
+            yield return vol;
+            yield return optVol;
+            yield return Frame.Write(Output, now & ~LinkBit, FrameState, OutputFrames);
+            yield return vol;
+            yield return optVol;
+            if ((now & LinkBit) != 0) yield return Frame.Write(Output, now, FrameState, OutputFrames);
         }
 
+        // What each bit of the lists for the knob and remote stands for
         static readonly double[] cycledOutputs = { 1, 2, 4, 3, 5, 6, 7 }, cycledFixed = { 1, 4, 5 }, cycledFilters = { 0, 1, 2, 3, 4, 5, 6, 7 }, cycledPeqs = { 0, 1, 2, 3 }, cycledScenes = { 1, 2, 3 };
 
         public override IEnumerable<double> StepsThrough(string key, DacState s)

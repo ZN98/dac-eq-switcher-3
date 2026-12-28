@@ -2,7 +2,7 @@
    the right. Nothing changes until it is saved. */
 
 import { actionEditor, describe, say, unchosen } from './actions.js';
-import { $, deleteButton, editorButtons, editorTitle, esc, icon, openEditor, sortable, tellMissing } from './dom.js';
+import { $, deleteButton, esc, icon, openEditor, sortable, tellMissing } from './dom.js';
 import { send } from './host.js';
 import { S } from './state.js';
 
@@ -70,7 +70,8 @@ function refresh() {
   const lists = ['.items', '[data-list=do]'];
   const scrolled = lists.map((list) => $(list, dialog)?.scrollTop ?? 0);
   dialog.innerHTML =
-    editorTitle('<h2>Tray icon menu</h2>') +
+    '<div class="title"><h2>Tray icon menu</h2><span class="problem" role="status"></span>' +
+    '<button class="btn main">Save</button><button class="btn" data-cancel>Cancel</button></div>' +
     `<div class="sides"><section><h2>Items</h2><div class="items">${items.map(itemHtml).join('')}</div>` +
     `<button class="adds" id="newItem">${icon('plus')}Add item</button></section>` +
     `<section data-list="do">${chosen ? chosenHtml() : ''}</section></div><div class="strip">${chosen ? deleteButton : ''}</div>`;
@@ -78,19 +79,20 @@ function refresh() {
   check();
 }
 
-function save() {
-  send('tray', { items: items.map((item) => ({ ...item, name: item.name.trim() })) });
-  dialog.close();
-}
-
-function click(button) {
-  if (button.matches('#newItem')) add();
-  else if (button.matches('.pick-item')) choose(items[button.parentNode.dataset.i]);
-  else if (!button.matches('.grip')) editor.click(button);
-}
-
 export function setUpTray() {
-  editorButtons(dialog, { save, remove, other: click });
+  dialog.onclick = ({ target }) => {
+    const button = target.closest('button');
+    if (!button) return;
+    if (button.matches('[data-cancel]')) return dialog.close();
+    if (button.matches('.main')) {
+      send('tray', { items: items.map((item) => ({ ...item, name: item.name.trim() })) });
+      return dialog.close();
+    }
+    if (button.matches('#newItem')) return add();
+    if (button.matches('.pick-item')) return choose(items[button.parentNode.dataset.i]);
+    if (button.matches('[data-delete]')) return remove();
+    if (!button.matches('.grip')) editor.click(button);
+  };
   dialog.oninput = ({ target }) => {
     if (!target.matches('.named input')) return;
     chosen.name = target.value;

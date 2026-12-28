@@ -4,37 +4,31 @@ using System.Linq;
 
 namespace DacEqSwitcher
 {
-    /// Bounded preview for the editor. Evaluate predicate boundaries in memory, without touching the DAC.
+    /// Finds rules that would keep undoing each other: one sets something that starts the other, which sets something that ends or starts the
+    /// first. Two rules are tried together with everything they wait for being in every way that makes a difference to them.
     static class RuleLoops
     {
-        const int Limit = 20000;
+        const int MostTries = 20000, MinutesOfDay = 24 * 60;
 
-        public static string Find(IReadOnlyList<Rule> rules, int at)
+        /// The name of the rule that the one at a place goes round in circles with, or null.
+        public static string Find(IList<Rule> rules, int at)
         {
-            if (at < 0 || at >= rules.Count || !rules[at].On) return null;
-            var edited = rules[at];
-            foreach (var other in rules.Where(r => r != edited && r.On))
-                if (!Loops(new[] { other }) && Loops(rules.Where(r => r == edited || r == other).ToList())) return other.Name;
-            return null;
+            var rule = rules[at];
+            if (!rule.On) return null;
+            return rules.FirstOrDefault(other => other != rule && other.On && !Loops(new[] { other }) && Loops(rules.Where(r => r == rule || r == other).ToList()))?.Name;
         }
 
-        static bool Loops(IReadOnlyList<Rule> rules)
+        static bool Loops(IList<Rule> rules)
         {
-            var actions = rules.SelectMany(r => r.Do).ToList();
-            var inputs = rules.SelectMany(r => r.When).GroupBy(Key).ToList();
-            if (!inputs.Any(g => actions.Any(a => a.Type == g.Key))) return false;
-            var choices = inputs.ToDictionary(g => g.Key, g => g.SelectMany(Samples)
-                .Concat(actions.Where(a => a.Type == g.Key).Select(a => a.Value)).Distinct().ToList());
-            long count = choices.Values.Aggregate(1L, (n, list) => Math.Min(Limit, n * list.Count));
-            for (int i = 0; i < count; i++)
+            var set = new HashSet<string>(rules.SelectMany(r => r.Do).Select(a => a.Type));
+            if (!rules.Any(r => r.When.Any(c => set.Contains(Name(c))))) return false;
+            var choices = rules.SelectMany(r => r.When).GroupBy(Name).ToDictionary(g => g.Key, g => g.SelectMany(Around).Concat(rules.SelectMany(r => r.Do).Where(a => a.Type == g.Key).Select(a => a.Value)).Distinct().ToList());
+            long tries = choices.Values.Aggregate(1L, (all, c) => Math.Min(MostTries, all * c.Count));
+            for (long n = 0; n < tries; n++)
             {
-                var world = new Preview();
-                int index = i;
-                foreach (var entry in choices)
-                {
-                    world.Set(entry.Key, entry.Value[index % entry.Value.Count]);
-                    index /= entry.Value.Count;
-                }
+                var world = new World();
+                long rest = n;
+                foreach (var c in choices) { world.Now[c.Key] = c.Value[(int)(rest % c.Value.Count)]; rest /= c.Value.Count; }
                 var engine = new RuleEngine(world);
                 engine.Run(rules);
                 if (!engine.Settled) return true;
@@ -42,46 +36,48 @@ namespace DacEqSwitcher
             return false;
         }
 
-        static string Key(Condition c) => c.Type == "out" ? "outs" :
-            c.Type == "run" || c.Type == "front" ? c.Type + " " + c.Text : c.Type;
-        static bool Level(Condition c) => c.Type == "vol" || c.Type == "optVol" || c.Type == "micVol" || c.Type == "idle";
-        static int[] Times(Condition c) => ((List<object>)c.Value).Select(v => (int)TimeSpan.Parse((string)v).TotalMinutes).ToArray();
+        /// What a condition looks at. Each program is something of its own.
+        static string Name(Condition c) => c.Type == "out" ? "outs" : c.Type == "run" || c.Type == "front" ? c.Type + " " + c.Text : c.Type;
 
-        static IEnumerable<object> Samples(Condition c)
+        /// Values that make it true and that don't.
+        static IEnumerable<object> Around(Condition c)
         {
             switch (c.Type)
             {
-                case "run": case "full": case "lock": case "front": return new object[] { 0.0, 1.0 };
-                case "time": return Times(c).SelectMany(t => new object[] { (double)t, (double)((t + 1439) % 1440) });
-                case "day": return Enumerable.Range(0, 7).Select(day => (object)(double)(1 << day));
-                case "out": return Enumerable.Range(1, 7).Select(n => (object)(double)n);
-                case "eq": return new object[] { c.Value, "\n" };
-                default:
-                    double v = (double)c.Value;
-                    return Level(c) ? new object[] { v - 1, v + 1 } : new object[] { v, v == 0 ? 1.0 : v - 1 };
+                case "run": case "front": case "full": case "lock": return new object[] { 0.0, 1.0 };
+                case "time": return Times(c).SelectMany(t => new object[] { (double)t, (double)((t + MinutesOfDay - 1) % MinutesOfDay) });
+                case "day": return Enumerable.Range(0, 7).Select(d => (object)(double)(1 << d));
+                case "eq": return new[] { c.Value, "\n" };   // no EQ is called that
+                case "out": return new object[] { 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0 };
+                default: return IsLevel(c) || c.Type == "idle" ? new object[] { (double)c.Value - 1, (double)c.Value + 1 } : new object[] { c.Value, (double)c.Value == 0 ? 1.0 : (double)c.Value - 1 };
             }
         }
 
-        sealed class Preview : IRuleTarget
-        {
-            readonly Dictionary<string, object> values = new Dictionary<string, object>();
-            public string VolumeInUse => "vol";
-            public object Get(string key) => values.TryGetValue(key, out var v) ? v : null;
-            public void Set(string key, object value) { if (value != null) values[key] = value; }
+        static bool IsLevel(Condition c) => c.Type == "vol" || c.Type == "optVol" || c.Type == "micVol";
 
-            public bool Holds(Condition c, IList<Condition> conditions)
+        static int[] Times(Condition c) => ((List<object>)c.Value).Select(v => (int)TimeSpan.Parse((string)v).TotalMinutes).ToArray();
+
+        /// A PC and a DAC in which only what the rules look at exists.
+        sealed class World : IRuleTarget
+        {
+            public readonly Dictionary<string, object> Now = new Dictionary<string, object>();
+            public string VolumeInUse => "vol";
+            public object Get(string type) => Now.TryGetValue(type, out var v) ? v : null;
+            public void Set(string type, object value) { if (value != null) Now[type] = value; }
+
+            public bool Holds(Condition c, IList<Condition> with)
             {
-                var now = Get(Key(c));
-                switch (c.Type)
+                object now = Now[Name(c)];
+                if (c.Type == "time")
                 {
-                    case "time":
-                        var time = Times(c);
-                        double minute = (double)now;
-                        return time[0] > time[1] ? minute >= time[0] || minute < time[1] : minute >= time[0] && minute < time[1];
-                    case "day": return ((int)(double)now & c.Number) != 0;
-                    case "run": case "front": case "lock": case "full": return 1.0.Equals(now) != c.Not;
-                    default: return c.Matches(now, true, Level(c));
+                    int t = (int)(double)now, from = Times(c)[0], to = Times(c)[1];
+                    return from <= to ? t >= from && t < to : t >= from || t < to;
                 }
+                if (c.Type == "day") return ((int)(double)now & c.Number) != 0;
+                if (c.Type == "run" || c.Type == "front" || c.Type == "full" || c.Type == "lock") return 1.0.Equals(now) != c.Not;
+                if (c.Includes) return ((int)(double)now & c.Number) == c.Number != c.Not;
+                if (IsLevel(c) || c.Type == "idle") return c.Not ? (double)now < (double)c.Value : (double)now > (double)c.Value;
+                return now.Equals(c.Value) != c.Not;
             }
         }
     }

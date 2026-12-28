@@ -17,6 +17,8 @@ namespace DacEqSwitcher
         const int SceneBackMs = 5000;  // after connecting, for the DAC to say that its settings are still those of the last scene
         const int SceneMs = 700;       // for the DAC to report a scene it was told to recall
         const int SceneQuietMs = 150;  // once it has started to, the scene is in when nothing came for this long
+        const int SnapshotMs = 1200;   // for the DAC to take over a snapshot
+        const int PeqCheckMs = 1500;   // after the last change of a Local PEQ, before the DAC is asked what it has
         const int ResetStartMs = 1800, ResetLookMs = 300, ResetMostMs = 12000;   // for the DAC to begin with a reset, and to be done
         static readonly string[] volumes = { "vol", "optVol", "volHp", "volLo", "volBoth" };
         static readonly string[] outputs = { "mask", "fixed", "link", "target", "peqRoute", "word" };
@@ -24,17 +26,11 @@ namespace DacEqSwitcher
 
         readonly DacConnection connection;
         readonly DacState said = new DacState();
-        readonly Later settle, fadeStep, resetStep;
-        readonly HashSet<(string Key, double Value)> previousVolumes = new HashSet<(string, double)>();
-        bool linkAfterFade, linkedByRule;
-        int recalls;
-        public bool SceneComing => sceneComing;
-        public event Action SceneRecalled;
-        public static bool SceneHas(string key) => sceneSettings.Contains(key) || volumes.Contains(key);
-        public LocalPeqDevice Peq { get; }
+        readonly Later settle, fadeStep, resetStep, peqCheck;
         int sentAt;
         double? fadeTo;
         double fadeFrom;
+        bool linkAfterFade, linkedByRule;
         int fadeStart;
         readonly HashSet<string> own = new HashSet<string>();   // settings this app is changing
         bool sceneComing, sceneSaid;
@@ -55,6 +51,13 @@ namespace DacEqSwitcher
         /// Something changed. True if it was the DAC (its knob, remote or menu) and not this app.
         public event Action<bool> Changed;
 
+        /// A scene was recalled, here or on the DAC, and all of its settings are in.
+        public event Action SceneRecalled;
+
+        /// One was, and they aren't in yet.
+        public bool SceneComing => sceneComing;
+        public static bool SceneHas(string setting) => sceneSettings.Contains(setting) || volumes.Contains(setting);
+
         /// How loud the sound is, many times a second. Only while the window is open, and if the DAC tells (meters).
         public event Action<Levels> LevelsRead;
 
@@ -68,11 +71,9 @@ namespace DacEqSwitcher
             settle = new Later(Settle);
             fadeStep = new Later(FadeStep);
             resetStep = new Later(ResetStep);
-            Peq = new LocalPeqDevice(connection, State, said, () => { own.Add("peq"); settle.Start(SettleMs); });
+            peqCheck = new Later(CheckPeqs);
         }
 
-        /// Everything that was changed has been sent.
-        public bool Idle => connection.Idle;
         public void Start() => connection.Start();
         public void Look() => connection.Look();
         public bool WindowOpen
@@ -80,7 +81,7 @@ namespace DacEqSwitcher
             set
             {
                 connection.WindowOpen = value;
-                if (value && Connected) Peq.Request();
+                if (value && Connected) connection.Send("peqs", Model.ReadPeqs());   // TOPPING's app may have changed them
                 if (!value && Connected) connection.Send("watch", Model.Unwatch());
             }
         }
@@ -101,14 +102,11 @@ namespace DacEqSwitcher
             said.Clear();
             State.Clear();
             own.Clear();
-            sceneComing = false;
-            asked = 0;
-            linkAfterFade = false;
-            previousVolumes.Clear();
-            Peq.Connect(model as Dx1);
+            sceneComing = linkAfterFade = false;
             Scene = 0;
             sceneMark = null;
             connectedAt = Environment.TickCount;
+            peqsRead = 0;   // the ones of before stay until it has told them again
             Changed?.Invoke(true);
         }
 
@@ -116,7 +114,8 @@ namespace DacEqSwitcher
         {
             StopFade();
             resetStep.Stop();
-            Peq.Connect(null);
+            peqCheck.Stop();
+            peqsChanged = peqsSent = false;
             Connected = false;
             Changed?.Invoke(true);
         }
@@ -124,72 +123,47 @@ namespace DacEqSwitcher
         void OnReceived(List<Frame> frames)
         {
             if (!Connected) return;
-            answered = true;
             bool any = false;
             int recalled = 0;
             foreach (var f in frames)
             {
-                if (f.Cmd == PeqBank.ReadCommand) { any |= Peq.Receive(f); continue; }
                 if (Model.Read(f, said)) any = true;
                 if (said["scene"] != 0) { recalled = (int)said["scene"]; said["scene"] = 0; }   // it says so each time
             }
             if (!any) return;
+            if (said["peqsRead"] != peqsRead) TakePeqs();
             if (recalled != 0) ShowScene(recalled, SceneQuietMs);
             else if (sceneComing && sceneSaid) settle.Start(SceneQuietMs);
             if (!sceneComing) Accept();
         }
 
-        const int AnswerMs = 50, MostAnswers = 20;
-        int asked;             // how often it was looked whether the DAC has answered; 0: it wasn't asked
-        bool answered;
-
-        /// What a DAC that doesn't repeat changes said last is from before them. True until it has been asked again and has answered.
-        bool Outdated()
-        {
-            if (!Connected || Model.TellsChanges) return false;
-            if (asked == 0)
-            {
-                answered = false;
-                connection.Send("poll", Model.Poll());
-            }
-            if (!answered && asked++ < MostAnswers) return true;
-            asked = 0;
-            return false;
-        }
-
         void Settle()
         {
-            if (Outdated()) { settle.Start(AnswerMs); return; }
             if (!sceneComing && Connected && Behind) { settle.Start(BehindMs); return; }
-            if (linkAfterFade && Connected && fadeTo == null)
-            {
-                bool changing = State["link"] != 1;
-                Set("link", 1, linkedByRule);
-                if (changing) return; // wait for the link acknowledgement before accepting device values
-            }
+            if (linkAfterFade && Connected && fadeTo == null) { Set("link", 1, linkedByRule); return; }
             own.Clear();
-            previousVolumes.Clear();
+            sentVolumes.Clear();
             bool recalled = sceneComing;
             sceneComing = false;
             if (!Connected) return;
             if (recalled) SceneRecalled?.Invoke();
-            Accept(recalled);
+            if (!Accept() && recalled) Changed?.Invoke(true);
         }
 
-        /// The DAC hasn't come to the volume that was set last yet.
-        bool Behind => Environment.TickCount - sentAt < MostBehindMs
-            && (IsDelayed("vol") || IsDelayed("optVol"));
+        /// The DAC hasn't come to the volume that was set last yet: it is still at one that was set before. One that was never set here is its own.
+        bool Behind => Environment.TickCount - sentAt < MostBehindMs && (IsBehind("vol") || IsBehind("optVol"));
+        bool IsBehind(string key) => own.Contains(key) && said[key] != State[key] && sentVolumes.Contains(key + said[key]);
+        readonly HashSet<string> sentVolumes = new HashSet<string>();
 
-        bool IsDelayed(string key) => own.Contains(key) && said[key] != State[key] && previousVolumes.Contains((key, said[key]));
-
-        void RememberVolumes()
+        /// Before a volume is sent.
+        void NoteVolumes(double vol, double optVol)
         {
-            previousVolumes.Add(("vol", State["vol"]));
-            previousVolumes.Add(("optVol", State["optVol"]));
+            sentVolumes.Add("vol" + vol);
+            sentVolumes.Add("optVol" + optVol);
         }
 
         /// Takes over what the DAC says.
-        void Accept(bool force = false)
+        bool Accept()
         {
             if (!own.Contains("mask") && said.Has("mask") && said["mask"] != State["mask"])
             {
@@ -199,7 +173,8 @@ namespace DacEqSwitcher
             bool any = false;
             foreach (var s in said.All.ToList()) if (!own.Contains(s.Key)) any |= State.Set(s.Key, s.Value);
             CheckScene();
-            if (any || force) Changed?.Invoke(true);
+            if (any) Changed?.Invoke(true);
+            return any;
         }
 
         // -------------------------------------------------------------- changing --
@@ -210,22 +185,24 @@ namespace DacEqSwitcher
             if (!Known) return;
             if (key == "link")
             {
-                linkAfterFade = value == 1 && fadeTo.HasValue;
+                linkAfterFade = value == 1 && fadeTo != null;   // or the other volume would go along with the rest of it
                 if (linkAfterFade) { linkedByRule = byRule; return; }
             }
-            if (key == "mask" && fadeTo.HasValue && State["mask"] != value) Set("vol", fadeTo.Value, byRule);
+            if (key == "mask" && fadeTo != null && State["mask"] != value) Set("vol", fadeTo.Value, byRule);   // the volume is for the output that played until now
             if (key == "vol" || key == "mask" || key == "fixed" || key == "power") StopFade();
-            if (State.Has(key) && State[key] == value) return;
-            if (key == "vol" || key == "optVol") RememberVolumes();
-            double move = value - State[key];
+            double vol = State["vol"], optVol = State["optVol"];
             if (!State.Set(key, value)) return;
-            if (key == "vol" && State["link"] == 1) State["optVol"] = Step(State["optVol"] + move);   // the DAC does the same
+            if (key == "vol") MoveLinked(value - vol);
+            if (key == "vol" || key == "optVol") NoteVolumes(vol, optVol);
             if (Model.Kind == "dx1") KeepSense();
             Send(key);
             if (byRule && sceneMark != null) sceneMark = Mark;
             CheckScene();
             Changed?.Invoke(false);
         }
+
+        /// The DAC does the same.
+        void MoveLinked(double by) { if (State["link"] == 1) State["optVol"] = Step(State["optVol"] + by); }
 
         void Send(string key)
         {
@@ -267,12 +244,11 @@ namespace DacEqSwitcher
             if (fadeTo == null || !Known) { StopFade(); return; }
             double to = fadeTo.Value, part = (Environment.TickCount - fadeStart) / (double)FadeMs;
             if (part >= 1) { Set("vol", to); return; }
-            double value = Step(fadeFrom + (to - fadeFrom) * part);
-            if (State["vol"] != value)
+            double vol = State["vol"], optVol = State["optVol"];
+            if (State.Set("vol", Step(fadeFrom + (to - fadeFrom) * part)))
             {
-                RememberVolumes();
-                if (State["link"] == 1) State["optVol"] = Step(State["optVol"] + value - State["vol"]);
-                State["vol"] = value;
+                MoveLinked(State["vol"] - vol);
+                NoteVolumes(vol, optVol);
                 Send("vol");
                 Changed?.Invoke(false);
             }
@@ -292,32 +268,118 @@ namespace DacEqSwitcher
             return Math.Max(-99, Math.Min(0, db));
         }
 
-        // ---------------------------------------------------------------- scenes --
-        public void SetAll(IDictionary<string, double> values)
+        /// The nearest value a setting that isn't a list has.
+        public static double Nearest(string type, double value)
+        {
+            switch (type)
+            {
+                case "micVol": return Math.Max(0, Math.Min(100, Math.Round(value)));
+                case "bal":
+                case "optBal": return Math.Max(-9.5, Math.Min(9.5, Math.Round(value * 2) / 2));
+                default: return Step(value);
+            }
+        }
+
+        // ------------------------------------------------------------- snapshots --
+        int recalls;
+
+        /// Changes many settings at once. What this DAC doesn't have is left out.
+        public void SetAll(IDictionary<string, double> wanted)
         {
             if (!Known) return;
             StopFade();
-            linkAfterFade = false;
-            var keys = values.Keys.Where(k => State.Has(k) && values[k] != State[k]).ToList();
-            if (keys.Count == 0) return;
-            RememberVolumes();
-            double before = State["vol"];
-            foreach (var key in keys) State[key] = values[key];
-            if (Model is Dx1) KeepSense();
-            own.UnionWith(keys);
-            if (keys.Any(k => volumes.Contains(k) || outputs.Contains(k)))
+            var before = State["vol"];
+            NoteVolumes(before, State["optVol"]);
+            var changed = wanted.Where(w => State.Has(w.Key) && State[w.Key] != w.Value).Select(w => w.Key).ToList();
+            foreach (var key in changed) State[key] = wanted[key];
+            if (changed.Count == 0) return;
+            if (Model.Kind == "dx1") KeepSense();
+            own.UnionWith(changed);
+            if (changed.Any(k => volumes.Contains(k) || outputs.Contains(k)))
             {
                 own.UnionWith(volumes);
                 own.UnionWith(outputs);
             }
             sentAt = Environment.TickCount;
             sceneComing = false;
-            connection.Send("snapshot " + ++recalls, Model.WriteAll(keys, State, State["vol"] < before));
-            settle.Start(1200);
+            connection.Send("snapshot " + ++recalls, Model.WriteAll(changed, State, State["vol"] < before));   // none replaces another: each only has what is different
+            settle.Start(SnapshotMs);
             CheckScene();
             Changed?.Invoke(false);
         }
 
+        // ------------------------------------------------------------- Local PEQ --
+        double peqsRead;
+        bool peqsChanged;   // since they were last asked for
+
+        /// The three EQs in the DAC, or null as long as they aren't known.
+        public PeqProfile[] Peqs { get; private set; }
+
+        /// They are what this DAC told since it was connected.
+        public bool PeqsKnown => Known && peqsRead > 0;
+
+        /// Counts up when they changed other than by this app.
+        public int PeqVersion { get; private set; }
+
+        /// The DAC told what it has. True if a change that was sent isn't in it.
+        public event Action<bool> PeqsTold;
+        bool peqsSent;
+
+        void TakePeqs()
+        {
+            peqsRead = said["peqsRead"];
+            if (peqsChanged) return;   // asked before the last change; it is asked again
+            bool same = Peqs != null && Peqs.Select(p => p.Mark()).SequenceEqual(Model.Peqs.Select(p => p.Mark()));
+            bool refused = peqsSent && !same;
+            peqsSent = false;
+            if (!same)
+            {
+                Peqs = Model.Peqs;
+                PeqVersion++;
+            }
+            PeqsTold?.Invoke(refused);
+        }
+
+        /// Changes the EQ at a place, from 0. The DAC only takes changes of the one that is selected.
+        public void ChangePeq(int at, Action<PeqProfile> change)
+        {
+            var eq = Peqs[at];
+            change(eq);
+            var changes = eq.Store();
+            if (changes.Count == 0) return;
+            int on = (int)State["peq"];
+            bool visits = on != at + 1 && !(on == 0 && said["peqAt"] == at);
+            if (visits) connection.Send("visit " + ++recalls, new[] { Model.SelectPeq(at), null });
+            foreach (var c in changes) connection.Send("peq " + at + " " + c[0].Key, c.Select(s => Model.SetPeq(s.Key, s.Value)));
+            if (visits)
+            {
+                own.Add("peq");
+                settle.Start(SettleMs);
+                connection.Send("peq", Model.Write("peq", State));   // back to how it was
+            }
+            CheckLater();
+        }
+
+        public void RenamePeq(int at, string name)
+        {
+            connection.Send("peqName " + at, Model.RenamePeq(at, Peqs[at].Rename(name)));
+            CheckLater();
+        }
+
+        void CheckLater()
+        {
+            peqsChanged = peqsSent = true;
+            peqCheck.Start(PeqCheckMs);
+            Changed?.Invoke(false);
+        }
+
+        void CheckPeqs()
+        {
+            peqsChanged = false;
+            if (Connected) connection.Send("peqs", Model.ReadPeqs());
+        }
+
+        // ---------------------------------------------------------------- scenes --
         public void RecallScene(int scene)
         {
             if (!Known || scene < 1 || scene > Model.Scenes) return;
@@ -403,7 +465,7 @@ namespace DacEqSwitcher
             settle.Dispose();
             fadeStep.Dispose();
             resetStep.Dispose();
-            Peq.Dispose();
+            peqCheck.Dispose();
             connection.Dispose();
         }
     }

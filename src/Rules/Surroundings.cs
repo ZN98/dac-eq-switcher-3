@@ -39,7 +39,7 @@ namespace DacEqSwitcher
         static readonly string[] types = { "run", "front", "full", "lock", "idle", "day", "time" };
 
         /// Watches what these rules need.
-        public virtual void Watch(IReadOnlyList<Rule> rules)
+        public virtual void Watch(IList<Rule> rules)
         {
             usesOpen = rules.Any(r => r.Uses("run"));
             usesFront = rules.Any(r => r.Uses("front"));

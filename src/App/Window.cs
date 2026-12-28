@@ -19,9 +19,7 @@ namespace DacEqSwitcher
         const int DpiMessage = 0x02E0, DarkTitle = 20, TitleColor = 35;
         static readonly Color back = Color.FromArgb(13, 11, 11), title = Color.FromArgb(17, 14, 14);
 
-        readonly Settings settings;
-        readonly DacControl dac;
-        readonly Action lookAgain;   // at what Windows does not tell by itself
+        readonly App app;
         readonly UiBridge bridge;
         readonly Later refresh;
         readonly SynchronizationContext main = SynchronizationContext.Current;
@@ -30,12 +28,9 @@ namespace DacEqSwitcher
         int dpi = Dpi;
         bool opening, closeOnceOpen;   // WebView2 can't be stopped while it starts: its processes would stay
 
-        /// connect: joins the page in this window to the app.
-        public Window(Settings settings, DacControl dac, Action lookAgain, Func<IUiHost, UiBridge> connect)
+        public Window(App app)
         {
-            this.settings = settings;
-            this.dac = dac;
-            this.lookAgain = lookAgain;
+            this.app = app;
             Text = Program.Name;
             Icon = Icon.ExtractAssociatedIcon(App.ExePath);
             AutoScaleMode = AutoScaleMode.None;
@@ -43,7 +38,7 @@ namespace DacEqSwitcher
             MaximizeBox = false;
             StartPosition = FormStartPosition.Manual;
             BackColor = back;
-            bridge = connect(this);
+            bridge = new UiBridge(app, this);
             refresh = new Later(OnRefresh);
         }
 
@@ -61,6 +56,7 @@ namespace DacEqSwitcher
             var hidden = new CaptionOptions { Which = NoCaption | NoIcon, Mask = NoCaption | NoIcon };
             SetWindowThemeAttribute(Handle, 1, ref hidden, Marshal.SizeOf(hidden));
             dpi = GetDpiForWindow(Handle);
+            var settings = app.Settings;
             Point? last = settings.Left == null ? (Point?)null : new Point(settings.Left.Value, settings.Top.Value);
             // where it was, unless that screen is gone
             if (last is Point at && Screen.AllScreens.Any(s => s.WorkingArea.Contains(at.X + Handhold, at.Y + Handhold))) FitTo(Screen.FromPoint(new Point(at.X + Handhold, at.Y + Handhold)), at);
@@ -116,10 +112,10 @@ namespace DacEqSwitcher
             FillWithView();
 
             var web = view.CoreWebView2;
-            var options = web.Settings;
-            options.AreDefaultContextMenusEnabled = options.AreDevToolsEnabled = options.IsStatusBarEnabled = options.IsZoomControlEnabled = false;
-            options.AreBrowserAcceleratorKeysEnabled = options.IsBuiltInErrorPageEnabled = options.AreHostObjectsAllowed = false;
-            options.IsReputationCheckingRequired = false;
+            var settings = web.Settings;
+            settings.AreDefaultContextMenusEnabled = settings.AreDevToolsEnabled = settings.IsStatusBarEnabled = settings.IsZoomControlEnabled = false;
+            settings.AreBrowserAcceleratorKeysEnabled = settings.IsBuiltInErrorPageEnabled = settings.AreHostObjectsAllowed = false;
+            settings.IsReputationCheckingRequired = false;
             web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
             web.WebResourceRequested += (s, a) => a.Response = Answer(a.Request.Uri);
             web.NewWindowRequested += (s, a) => a.Handled = true;
@@ -135,7 +131,7 @@ namespace DacEqSwitcher
             };
             web.Navigate(Address + "index.html");
             view.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
-            dac.WindowOpen = true;
+            app.Dac.WindowOpen = true;
             OnRefresh();
         }
 
@@ -156,7 +152,7 @@ namespace DacEqSwitcher
 
         void OnRefresh()
         {
-            lookAgain();
+            app.Refresh();
             refresh.Start(RefreshMs);
         }
 
@@ -166,7 +162,7 @@ namespace DacEqSwitcher
             if (view == null) return;
             bool visible = WindowState != FormWindowState.Minimized;
             view.IsVisible = visible;
-            dac.WindowOpen = bridge.Awake = visible;
+            app.Dac.WindowOpen = bridge.Awake = visible;
             if (visible) { FillWithView(); OnRefresh(); }
             else
             {
@@ -216,10 +212,16 @@ namespace DacEqSwitcher
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             var place = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-            settings.StorePlace(place.Left, place.Top);
-            dac.WindowOpen = false;
+            if (app.Settings.Left != place.Left || app.Settings.Top != place.Top)
+            {
+                app.Settings.Left = place.Left;
+                app.Settings.Top = place.Top;
+                app.Settings.Save();
+            }
+            app.Dac.WindowOpen = false;
             refresh.Dispose();
             bridge.Dispose();
+            app.StopListening();
             view?.Close();
             view = null;
             environment = null;

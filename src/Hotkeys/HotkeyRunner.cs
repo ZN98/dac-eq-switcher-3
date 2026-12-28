@@ -20,7 +20,7 @@ namespace DacEqSwitcher
         readonly IKeyboard keyboard;
         readonly Later release;
         readonly Stack<Held> held = new Stack<Held>();
-        IReadOnlyList<Hotkey> hotkeys = new List<Hotkey>();
+        List<Hotkey> hotkeys = new List<Hotkey>();
         readonly HashSet<Hotkey> refused = new HashSet<Hotkey>();
         Hotkey down;                // only known for keys that repeat or hold something
         bool recording, paused;
@@ -39,7 +39,7 @@ namespace DacEqSwitcher
         /// Windows didn't let the app have this key, usually because another program has it.
         public bool Refused(Hotkey hotkey) => refused.Contains(hotkey);
 
-        public void Use(IReadOnlyList<Hotkey> list)
+        public void Use(List<Hotkey> list)
         {
             Unregister();
             hotkeys = list;
@@ -134,6 +134,7 @@ namespace DacEqSwitcher
             }
         }
 
+        /// What is only for as long as a key is held stays as it is now, because a snapshot was recalled meanwhile.
         public void Forget()
         {
             release.Stop();

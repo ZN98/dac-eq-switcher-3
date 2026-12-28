@@ -14,7 +14,7 @@ import {
   eqWorks,
   hasMic,
   idle,
-  namesOf,
+  inputs,
   isDx1,
   kiloHertz,
   outputKey,
@@ -330,7 +330,7 @@ export function render() {
 
   fill($('#scene'), rounds(Array.from({ length: dac.scenes }, (_, i) => [i + 1, 'C' + (i + 1), 'Local scene C' + (i + 1)])));
   pressOne($('#scene'), dac.scene);
-  fill($('#input'), rounds(namesOf('input').map((name, i) => [i, INPUTS[name] ?? name, name])));
+  fill($('#input'), rounds(inputs().map((name, i) => [i, INPUTS[name] ?? name, name])));
   pressOne($('#input'), v.input);
   renderOutput(v);
 }

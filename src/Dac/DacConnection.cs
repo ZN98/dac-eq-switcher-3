@@ -29,7 +29,6 @@ namespace DacEqSwitcher
         readonly List<KeyValuePair<string, byte[][]>> outbox = new List<KeyValuePair<string, byte[][]>>();
         readonly Thread thread;
         volatile bool stopping, paused, windowOpen;
-        bool talking, sending;   // with the lock on the outbox
 
         /// All raised on the main thread.
         public event Action<DacModel> Connected;
@@ -70,9 +69,6 @@ namespace DacEqSwitcher
             wake.Set();
         }
 
-        /// Everything that was to be sent is. Also if there is no DAC.
-        public bool Idle { get { lock (outbox) return !talking || outbox.Count == 0 && !sending; } }
-
         void Run()
         {
             while (!stopping)
@@ -86,7 +82,7 @@ namespace DacEqSwitcher
                             if (link != null)
                             {
                                 Log.Write("Connected to the " + model.Name);
-                                lock (outbox) { outbox.Clear(); talking = sending = true; }
+                                lock (outbox) outbox.Clear();
                                 main.Post(_ => Connected?.Invoke(model), null);
                                 Talk(link, model);
                             }
@@ -97,7 +93,6 @@ namespace DacEqSwitcher
                         Log.Write("DAC: " + ex.Message);
                     }
                 }
-                lock (outbox) talking = sending = false;
                 if (stopping) return;
                 main.Post(_ => Disconnected?.Invoke(), null);
                 wake.WaitOne(error ? RetryMs : Timeout.Infinite);
@@ -149,18 +144,19 @@ namespace DacEqSwitcher
                 }
                 else if (count > 0 && count < buffer.Length) wake.WaitOne(Environment.TickCount - heard > QuietAfterMs ? QuietReadMs : BusyReadMs);
             }
-            // Flush any remaining edits before the link closes.
-            while (NextToSend(out var pending)) SendAll(link, pending);
+            Finish(link);
         }
+
+        /// What was still to be sent goes out before the app rests or closes.
+        void Finish(IDacLink link) { while (NextToSend(out var messages)) SendAll(link, messages); }
 
         bool NextToSend(out byte[][] messages)
         {
             lock (outbox)
             {
                 messages = outbox.Count > 0 ? outbox[0].Value : null;
-                sending = messages != null;
-                if (sending) outbox.RemoveAt(0);
-                return sending;
+                if (messages != null) outbox.RemoveAt(0);
+                return messages != null;
             }
         }
 
