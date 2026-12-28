@@ -1,7 +1,7 @@
 /* Settings of the app itself. */
 
 import { infoHtml, row, segments, show, toggle, watch } from './controls.js';
-import { $, choose, confirm, fill, icon, note, read } from './dom.js';
+import { $, choose, confirm, dateName, fill, icon, note, read } from './dom.js';
 import { call, send } from './host.js';
 import { APP_EXPLAINED } from './info.js';
 import { peqLimit } from './rate.js';
@@ -77,16 +77,24 @@ async function resetDac() {
 
 async function backUp() {
   const file = await call('backup.save');
-  if (file) note('Saved as ' + file);
+  if (!file) return;
+  const without = S.hasPeq && !S.peqKnown;
+  note(`Saved as ${file}${without ? '. The Local PEQ profiles are not in it, because the DAC is not connected' : ''}`);
 }
 
 async function restore() {
-  const day = await call('backup.choose');
-  if (!day) return;
-  const date = new Date(day).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const backup = await call('backup.choose');
+  if (!backup) return;
   const text = 'Your settings, snapshots, rules, hotkeys and EAPO profiles will be replaced with the ones in the backup.';
-  if (!(await confirm(`Restore the backup of ${date}?`, text, 'Restore'))) return;
-  await call('backup.restore');
+  const away = backup.local && S.peqReadOnly; // or a DAC without them
+  const choice = await choose(
+    `Restore the backup of ${dateName(backup.day)}?`,
+    away && S.hasPeq ? `${text} The Local PEQ profiles cannot be restored, because the DAC is not connected.` : text,
+    'Restore',
+    ...(backup.local && !away ? ['Restore with Local PEQ profiles'] : []),
+  );
+  if (choice == null) return;
+  await call('backup.restore', { local: choice === 1 });
   note('Backup restored');
 }
 

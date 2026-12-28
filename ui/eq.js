@@ -130,7 +130,7 @@ function usedBy(name) {
 
 async function remove() {
   const { name } = E;
-  if (!(await confirm(`Delete the EAPO profile ${name}?`, usedBy(name), 'Delete'))) return;
+  if (!(await confirm(`Delete the EAPO profile ${name}?`, `It will be moved to the Recycle Bin. ${usedBy(name)}`.trim(), 'Delete'))) return;
   await stored();
   await call('eq.delete', { name });
 }

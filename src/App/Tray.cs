@@ -36,8 +36,8 @@ namespace DacEqSwitcher
             icon.BalloonTipClicked += (s, e) => ShowWindow();
 
             app.Changed += Refresh;
-            app.Exit += ExitThread;
-            app.Notice += (title, text) => icon.ShowBalloonTip(NoticeMs, title, text, ToolTipIcon.None);
+            app.Updates.Exit += ExitThread;
+            app.Notifications.Notice += (title, text) => icon.ShowBalloonTip(NoticeMs, title, text, ToolTipIcon.None);
             messages = new WindowsMessages();
             messages.DevicesChanged += app.DevicesChanged;
             messages.TimeChanged += app.RunRules;
@@ -59,9 +59,9 @@ namespace DacEqSwitcher
             Add("Open", ShowWindow);
             menu.MenuItems[0].DefaultItem = true;
             Add(Plain(Status), null, false, false);
-            if (app.Updater.Available != null) Add("Update to version " + Updater.Name(app.Updater.Available), Update);
+            if (app.Updates.Updater.Available != null) Add("Update to version " + Updater.Name(app.Updates.Updater.Available), Update);
             Add("-", null);
-            var quick = QuickMenu.Now(app);
+            var quick = app.Menu.Now();
             foreach (var item in quick)
             {
                 var line = Line(item.Name, item.Act, item.On, item.Enabled);
@@ -84,29 +84,31 @@ namespace DacEqSwitcher
         /// Windows underlines the letter after a single &.
         static string Plain(string text) => text.Replace("&", "&&");
 
-        string Status => (app.Dac.Paused ? "Paused" : app.Dac.Connected ? app.ModelName : "DAC not connected") + ": " + (!app.EqOn ? QuickMenu.EqSwitch(app) + " off" : app.UsesPeq ? "Local PEQ profile EQ" + app.Settings.LastPeq : "EAPO profile " + Settings.EqName(app.Eq));
+        EqPlayback Eq => app.Playback;
+
+        string Status => (app.Dac.Paused ? "Paused" : app.Dac.Connected ? app.Audio.Model : "DAC not connected") + ": " + (!Eq.On ? app.Menu.EqSwitch + " off" : Eq.Local ? "Local PEQ profile EQ" + Eq.PeqToUse : "EAPO profile " + Settings.EqName(Eq.Selected));
 
         void ToggleEq()
         {
-            if (app.UsesPeq || app.Eq != Settings.NoEq) app.SetEqOn(!app.EqOn);   // otherwise nothing would show that it's off
+            if (Eq.Local || Eq.Selected != Settings.NoEq) app.Actions.TurnEq(!Eq.On);   // otherwise nothing would show that it's off
         }
 
         async void Update()
         {
-            string problem = await app.InstallUpdate(window != null);
+            string problem = await app.Updates.InstallUpdate(window != null);
             if (problem != null) MessageBox.Show(problem, Program.Name);
         }
 
         void Refresh()
         {
-            bool on = app.EqOn, none = !app.UsesPeq && app.Eq == Settings.NoEq;
+            bool on = Eq.On, none = !Eq.Local && Eq.Selected == Settings.NoEq;
             string tip = Program.Name + "\n" + Status;
             icon.Text = tip.Length > MaxTip ? tip.Substring(0, MaxTip - 1) + "…" : tip;
 
             if (!on) Draw(null, grey);
             else if (app.Dac.Paused) Draw("II", grey);
             else if (!app.Dac.Connected || none) Draw("–", grey);
-            else Draw(app.UsesPeq ? app.Settings.LastPeq.ToString() : app.Eq.Substring(0, 1).ToUpper(), orange);
+            else Draw(Eq.Local ? Eq.PeqToUse.ToString() : Eq.Selected.Substring(0, 1).ToUpper(), orange);
         }
 
         /// A disc with the first letter of the EQ, or a ring if there is no text.
@@ -144,7 +146,7 @@ namespace DacEqSwitcher
         {
             if (window == null)
             {
-                window = new Window(app);
+                window = app.CreateWindow();
                 window.FormClosed += (s, e) =>
                 {
                     window = null;

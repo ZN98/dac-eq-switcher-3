@@ -112,7 +112,7 @@ namespace DacEqSwitcher
                 capture = (IAudioCaptureClient)service;
                 if (!Did("play", client.Start())) return;
                 into.Start(rate);
-                int heard = Environment.TickCount, came = 0;
+                int heard = Environment.TickCount, received = 0;
                 var samples = new float[0];
                 while (Wanted(name) && Environment.TickCount - heard < SilentMs)
                 {
@@ -126,7 +126,7 @@ namespace DacEqSwitcher
                         if (samples.Length < count) samples = new float[count];
                         if ((flags & Silent) != 0) Array.Clear(samples, 0, count); else Marshal.Copy(data, samples, 0, count);
                         capture.ReleaseBuffer(frames);
-                        came += frames;
+                        received += frames;
                         for (int i = 0; i < count; i += channels)
                         {
                             float sample = channels == 1 ? samples[i] : (samples[i] + samples[i + 1]) / 2;
@@ -139,7 +139,7 @@ namespace DacEqSwitcher
                     wake.WaitOne(EveryMs);
                 }
                 client.Stop();
-                if (Wanted(name) && !heardAny) Failed("the DAC plays, but Windows passed on " + came + " samples without sound");
+                if (Wanted(name) && !heardAny) Failed("the DAC plays, but Windows passed on " + received + " samples without sound");
             }
             finally
             {

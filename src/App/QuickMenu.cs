@@ -14,8 +14,8 @@ namespace DacEqSwitcher
         public Obj ToJson() => new Obj { ["name"] = Name, ["do"] = Do.Select(a => (object)a.ToJson()).ToList() };
 
         /// Its name. One the app gave by itself for turning the EQ on and off goes along with which EQ is used.
-        public string Title(App app) =>
-            Do.Count == 1 && Do[0].Type == "eqOn" && (Name == "EQ" || Name == "EAPO EQ" || Name == "Local PEQ") ? QuickMenu.EqSwitch(app) : Name;
+        public string Title(string eqSwitch) =>
+            Do.Count == 1 && Do[0].Type == "eqOn" && (Name == "EQ" || Name == "EAPO EQ" || Name == "Local PEQ") ? eqSwitch : Name;
 
         /// Null if it isn't one this version knows.
         public static MenuEntry FromJson(Obj o)
@@ -26,13 +26,10 @@ namespace DacEqSwitcher
             return actions == null || string.IsNullOrWhiteSpace(name) ? null : new MenuEntry { Name = name, Do = actions };
         }
 
-        const string SnapshotName = "Recall snapshot ";
-
-        /// A snapshot got another name. An item that is called after it follows.
         public void RenameSnapshot(string from, string to)
         {
-            foreach (var a in Do) a.RenameSnapshot(from, to);
-            if (Name == SnapshotName + from) Name = SnapshotName + to;
+            foreach (var action in Do) action.RenameSnapshot(from, to);
+            if (Name == "Recall snapshot " + from) Name = "Recall snapshot " + to;
         }
 
         /// An EQ got another name, or null: it was deleted. An item that is called after it follows.
@@ -46,8 +43,34 @@ namespace DacEqSwitcher
     }
 
     /// The menu of the tray icon to change things without the window. The user makes it on Settings.
-    static class QuickMenu
+    sealed class QuickMenu
     {
+        readonly SettingControl actions;
+        readonly Settings settings;
+
+        public QuickMenu(SettingControl actions, Settings settings)
+        {
+            this.actions = actions;
+            this.settings = settings;
+        }
+
+        public void Replace(IReadOnlyList<MenuEntry> entries) => settings.StoreTrayMenu(entries);
+
+        public void RenameEq(string from, string to)
+        {
+            foreach (var entry in settings.TrayMenu) entry.RenameEq(from, to);
+            Replace(settings.TrayMenu);
+        }
+
+        public void RenameSnapshot(string from, string to)
+        {
+            foreach (var entry in settings.TrayMenu) entry.RenameSnapshot(from, to);
+            Replace(settings.TrayMenu);
+        }
+
+        /// Items that recall a deleted snapshot go with it.
+        public void RemoveSnapshot(string name) => Replace(settings.TrayMenu.Where(e => !e.Do.Any(a => a.Recalls(name))).ToList());
+
         /// One line: something to click, or with Choices a list to pick from.
         public sealed class Item
         {
@@ -66,73 +89,33 @@ namespace DacEqSwitcher
         static MenuEntry One(string name, string type, How how) => new MenuEntry { Name = name, Do = { new QuickAction { Type = type, How = how, Value = 1.0 } } };
 
         /// The items as they are now.
-        public static List<Item> Now(App app) => app.Settings.TrayMenu.Select(e => Build(app, e)).ToList();
+        public List<Item> Now() => settings.TrayMenu.Select(Build).ToList();
 
-        static Item Build(App app, MenuEntry entry)
+        Item Build(MenuEntry entry)
         {
             var list = entry.Do.FirstOrDefault(a => a.How == How.Choose);
             if (list == null)
-                return new Item { Name = entry.Title(app), Enabled = entry.Do.Any(a => Works(app, a.Type)), On = entry.Do.All(a => IsOn(app, a)), Act = () => Run(app, entry.Do) };
-            var item = new Item { Name = entry.Title(app), Enabled = Works(app, list.Type), Choices = new List<Item>() };
+                return new Item { Name = entry.Title(EqSwitch), Enabled = entry.Do.Any(a => actions.Of(a.Type).Works()), On = entry.Do.All(a => IsOn(a)), Act = () => Run(entry.Do) };
+            var item = new Item { Name = entry.Title(EqSwitch), Enabled = actions.Of(list.Type).Works(), Choices = new List<Item>() };
             if (!item.Enabled) return item;
-            object now = app.Get(list.Type);
-            foreach (var c in Choices(app, list.Type).Where(c => list.Among == null || list.Among.Contains(c.Key)))
+            object now = actions.Get(list.Type);
+            foreach (var c in actions.Of(list.Type).OptionsNow.Where(c => list.Among == null || list.Among.Contains(c.Key)))
             {
                 var picked = entry.Do.Where(a => a != list).Concat(new[] { new QuickAction { Type = list.Type, How = How.Set, Value = c.Key } });
-                item.Choices.Add(new Item { Name = c.Value, Enabled = true, On = c.Key.Equals(now), Act = () => Run(app, picked) });
+                item.Choices.Add(new Item { Name = c.Value, Enabled = true, On = c.Key.Equals(now), Act = () => Run(picked) });
             }
             return item;
         }
 
-        static void Run(App app, IEnumerable<QuickAction> actions)
+        void Run(IEnumerable<QuickAction> all)
         {
-            foreach (var a in actions.OrderBy(a => ChangeOrder.Of(a.Type, a.Value)).ToList()) a.Run(app);
+            foreach (var a in all.OrderBy(a => ChangeOrder.Of(a.Type, a.Value)).ToList()) a.Run(actions);
         }
 
-        static bool IsOn(App app, QuickAction a) =>
-            Works(app, a.Type) && (a.How == How.Toggle && 1.0.Equals(app.Get(a.Type)) || a.How == How.Set && a.Value.Equals(app.Get(a.Type)));
-
-        static readonly Dictionary<string, string> names = new Dictionary<string, string>
-        {
-            { "eq", "EAPO profile" }, { "peq", "Local PEQ profile" }, { "scene", "Local scene" }, { "snapshot", "Snapshot" }, { "input", "Input" }, { "outs", "Output" }, { "gain", "Headphone gain" },
-            { "filter", "PCM filter" }, { "mute", "DAC mute" }, { "micMute", "Microphone mute" }, { "bright", "Screen brightness" }, { "power", "DAC power" },
-            { "rate", "Sample rate" },
-        };
+        bool IsOn(QuickAction a) =>
+            actions.Of(a.Type).Works() && (a.How == How.Toggle && 1.0.Equals(actions.Get(a.Type)) || a.How == How.Set && a.Value.Equals(actions.Get(a.Type)));
 
         /// What turns the EQ on and off is called, by which of the two is used.
-        public static string EqSwitch(App app) => app.UsesPeq ? "Local PEQ" : "EAPO EQ";
-
-        /// How something is now, in words. Null if there are none for it.
-        public static string Describe(App app, string type)
-        {
-            string name = type == "eqOn" ? EqSwitch(app) : names.TryGetValue(type, out string known) ? known : null;
-            if (name == null || !Works(app, type)) return null;
-            object now = app.Get(type);
-            if (type == "eqOn" || type == "mute" || type == "micMute" || type == "power") return name + ": " + (1.0.Equals(now) ? "On" : type == "power" ? "Standby" : "Off");
-            string value = Choices(app, type).FirstOrDefault(c => c.Key.Equals(now)).Value;
-            return value == null ? null : name + ": " + value;
-        }
-
-        static IEnumerable<KeyValuePair<object, string>> Choices(App app, string type)
-        {
-            if (type == "eq") return app.Eqs.Names().Concat(new[] { Settings.NoEq }).Select(n => new KeyValuePair<object, string>(n, Settings.EqName(n)));
-            if (type == "snapshot") return app.Settings.Snapshots.Select(s => new KeyValuePair<object, string>(s.Name, s.Name));
-            if (type == "scene") return Enumerable.Range(1, app.Dac.Model.Scenes).Select(n => new KeyValuePair<object, string>((double)n, "C" + n));
-            if (type == "rate") return app.Among(type).Select(r => new KeyValuePair<object, string>(r, ((double)r / 1000).ToString(System.Globalization.CultureInfo.InvariantCulture) + "kHz"));
-            var all = app.Dac.Model.Choices(type);
-            if (type == "outs" && app.Dac.State["fixed"] == 1) all = all.Where(c => ((int)c.Key & 2) == 0);   // fixed 0 dB leaves headphones out
-            return all.Select(c => new KeyValuePair<object, string>(c.Key, c.Value));
-        }
-
-        public static bool Works(App app, string type)
-        {
-            if (type == "eq") return !app.UsesPeq;
-            if (type == "eqOn" && !app.UsesPeq) return app.Eq != Settings.NoEq;
-            if (type == "snapshot") return app.Dac.Known && app.Settings.Snapshots.Count > 0;
-            if (!app.Dac.Known || (type == "peq" || type == "peqRoute") && !app.UsesPeq) return false;
-            if (type == "micMute") { app.Get(type); return app.MicMuted != null; }   // Get looks first
-            if (app.Get(type) == null) return false;
-            return type != "gain" || app.Dac.Model.Kind != "dx1" || ((int)app.Dac.State["mask"] & 2) != 0;
-        }
+        public string EqSwitch => actions.Of("eqOn").Info.Name;
     }
 }

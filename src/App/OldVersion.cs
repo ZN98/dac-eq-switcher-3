@@ -18,16 +18,12 @@ namespace DacEqSwitcher
             {
                 string file = Path.Combine(from, "settings.json"), profiles = Path.Combine(from, "EQ profiles");
                 var old = File.Exists(file) ? (Obj)Json.Parse(File.ReadAllText(file)) : new Obj();
-                if (Directory.Exists(from)) settings.LocalPeq = false;   // version 2 only had Equalizer APO
+                if (Directory.Exists(from)) settings.StoreLocalPeq(false);   // version 2 only had Equalizer APO
                 if (Directory.Exists(profiles)) TakeEqs(profiles, new HashSet<string>(old.Items("SwapProfiles").OfType<string>()), eqs);
 
-                settings.DefaultEq = Known(eqs, old.Str("DefaultProfile"));
-                settings.EqOn = !old.Flag("EqOff");
-                settings.CheckUpdates = !old.Flag("NoUpdateCheck");
-                settings.RepairApo = !old.Flag("NoAutoApoRepair");
-                settings.ApoSetup = old.Str("ApoInstall");
-                settings.Rules = old.Items("Rules").OfType<Obj>().Select(r => TakeRule(r, eqs)).Where(r => r != null).ToList();
-                Rule.GiveNames(settings.Rules);
+                var rules = old.Items("Rules").OfType<Obj>().Select(r => TakeRule(r, eqs)).Where(r => r != null).ToList();
+                Rule.GiveNames(rules);
+                settings.TakeVersion2(old, Known(eqs, old.Str("DefaultProfile")), rules);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is FormatException || ex is InvalidCastException)
             {

@@ -5,22 +5,18 @@ import { $, $$, confirm, esc, icon, note } from './dom.js';
 import { send } from './host.js';
 import { EXPLAINED } from './info.js';
 import {
-  DX1_OPTIONS,
-  FIXED,
   FIXED_SHORT,
   FIXED_WITHIN,
-  filters,
-  KNOB_ACTIONS,
   PHONES,
   S,
   hasMic,
   idle,
   idleKnob,
-  inputs,
   isDx1,
-  numbered,
+  about,
+  namesOf,
+  optionsOf,
   outputs,
-  peqs,
   singleOutputs,
 } from './state.js';
 import { setOutputs, setVolume } from './volume.js';
@@ -31,53 +27,48 @@ const page = $('#p-dac');
    In the order of the sound: input, output, volume. Then what it is controlled with, and last the device itself. */
 const card = (title, rows) => `<section><h2>${title}</h2>${rows}</section>`;
 
+/* A row for a setting, by its name. */
+const named = (control) => (key) => control(key, about(key).name, about(key).options);
+const buttons = named(segments);
+const list = named(picker);
+const onOff = named(toggle);
+const sides = named(balance);
+const level = (key, min, max, unit) => slider(key, about(key).name, min, max, unit);
+
 function buildDx1() {
   const scenes = [1, 2, 3].map((n) => `<button class="btn" data-scene="${n}">Save to C${n}</button>`).join('');
+  // the DAC counts line out / headphones, optical and both from 0; as bits they are one more
+  const routes = optionsOf('peqRoute')
+    .slice(0, 2)
+    .map(([at, name]) => [at + 1, name]);
   page.innerHTML =
     `<header><div><b>Local scenes</b>${scenes}</div></header><div class="col">` +
-    card('Input', segments('input', 'Input', inputs()) + segments('optMode', 'Optical input mode', DX1_OPTIONS.optMode)) +
+    card('Input', buttons('input') + buttons('optMode')) +
     card(
       'Output',
-      several('mask', 'Output', singleOutputs()) +
-        segments('gain', 'Headphone gain', ['Low', 'High']) +
-        picker('filter', 'PCM filter', filters()) +
-        segments('peq', 'Local PEQ profile', peqs()) +
-        several(
-          'peqRoute',
-          'Local PEQ output routing',
-          numbered(DX1_OPTIONS.peqRoute.slice(0, 2)).map(([at, name]) => [at + 1, name]),
-        ),
+      several('mask', about('outs').name, singleOutputs()) +
+        buttons('gain') +
+        list('filter') +
+        buttons('peq') +
+        several('peqRoute', about('peqRoute').name, routes),
     ) +
     card(
       'Volume',
-      toggle('fixed', FIXED) +
-        toggle('link', 'Link LO/HP and OPT volumes') +
-        segments('target', 'Volume to control', DX1_OPTIONS.target) +
-        slider('vol', 'Line out / headphones volume', -99, 0, 'dB') +
-        slider('optVol', 'Optical volume', -99, 0, 'dB') +
-        balance('bal', 'Line out / headphones balance') +
-        balance('optBal', 'Optical balance'),
+      onOff('fixed') +
+        onOff('link') +
+        buttons('target') +
+        level('vol', -99, 0, 'dB') +
+        level('optVol', -99, 0, 'dB') +
+        sides('bal') +
+        sides('optBal'),
     ) +
     '</div><div class="col">' +
-    card(
-      'Screen and power',
-      segments('bright', 'Screen brightness', ['1', '2', '3']) +
-        segments('show', 'Screen shows', DX1_OPTIONS.show) +
-        segments('off', 'Screen off after', DX1_OPTIONS.off) +
-        segments('standby', 'Auto standby', DX1_OPTIONS.standby),
-    ) +
-    card(
-      'Remote',
-      toggle('remote', 'Remote control') +
-        segments('arrow', 'Remote ◀ ▶ keys', DX1_OPTIONS.arrow) +
-        picker('rmute', 'Remote mute key', DX1_OPTIONS.rmute),
-    ) +
-    card('Microphone', slider('micVol', 'Microphone volume', 0, 100, '%')) +
+    card('Screen and power', buttons('bright') + buttons('show') + buttons('off') + buttons('standby')) +
+    card('Remote', onOff('remote') + buttons('arrow') + list('rmute')) +
+    card('Microphone', level('micVol', 0, 100, '%')) +
     card(
       'Knob',
-      picker('k1', 'Knob single press', KNOB_ACTIONS) +
-        picker('k2', 'Knob double press', KNOB_ACTIONS) +
-        `<button class="opt" id="cycle"><span>Options to cycle through</span>${icon('chevron')}</button>`,
+      list('k1') + list('k2') + `<button class="opt" id="cycle"><span>Options to cycle through</span>${icon('chevron')}</button>`,
     ) +
     '</div>';
   $$('[data-scene]', page).forEach((button) => (button.onclick = () => saveScene(+button.dataset.scene)));
@@ -106,16 +97,16 @@ async function saveScene(scene) {
 }
 
 function buildDx5() {
-  const table = S.dac.settings;
   const rows = (name) =>
-    table
-      .filter((s) => s.card === name)
-      .map(({ key, label, options }) => {
-        if (options.join() === 'Off,On') return toggle(key, label);
-        return (options.length < 4 && options.join('').length < 24 ? segments : picker)(key, label, options);
+    S.dac.page
+      .filter(({ card }) => card === name)
+      .map(({ key }) => {
+        const { kind, options } = about(key);
+        if (kind === 'switch') return onOff(key);
+        return (options.length < 4 && namesOf(key).join('').length < 24 ? buttons : list)(key);
       })
       .join('');
-  const volume = slider('vol', 'Line out / headphones volume', -99, 0, 'dB');
+  const volume = level('vol', -99, 0, 'dB');
   page.innerHTML =
     `<header></header><div class="col">${card('Input', rows('Input'))}${card('Output', rows('Output'))}${card('Volume', volume + rows('Volume'))}</div>` +
     `<div class="col">${card('Screen', rows('Display'))}${card('Power', rows('Power'))}${card('Remote and knob', rows('Keys'))}</div>`;
@@ -143,7 +134,7 @@ async function change(key, value) {
   }
   if (key === 'peqRoute') {
     if (!value) return note('At least one output must be selected');
-    value -= 1; // the DAC counts line out / headphones, optical and both from 0; as bits they are one more
+    value -= 1; // see buildDx1
   }
   if (key === 'fixed' && value && !S.toldFixed) {
     const text =
@@ -178,20 +169,22 @@ export function render() {
 }
 
 /* ---- what the knob and remote step through ---- */
+/* The DAC's list, the setting it is for, and its title if that is another one. */
 const CYCLES = [
-  ['cycOutput', 'Output', () => outputs().map(([, name]) => name)],
-  ['cycFixed', `Output at ${FIXED_SHORT}`, () => ['Line out', 'Optical', 'Line out + optical']],
-  ['cycRoute', 'Local PEQ output routing', () => DX1_OPTIONS.peqRoute],
-  ['cycFilter', 'PCM filter', filters],
-  ['cycEq', 'Local PEQ profile', peqs],
-  ['cycScene', 'Recall local scene', () => ['C1', 'C2', 'C3']],
+  ['cycOutput', 'outs'],
+  ['cycFixed', 'outs', `Output at ${FIXED_SHORT}`],
+  ['cycRoute', 'peqRoute'],
+  ['cycFilter', 'filter'],
+  ['cycEq', 'peq'],
+  ['cycScene', 'scene'],
 ];
 
 function chooseCycle() {
   const dialog = $('#dialog');
-  const group = ([key, title, names]) => {
-    const ticks = names().map(
-      (name, i) => `<label><input type="checkbox" value="${1 << i}"${S.v[key] & (1 << i) ? ' checked' : ''}>${esc(name)}</label>`,
+  const group = ([key, t, title = about(t).name]) => {
+    const options = t === 'outs' ? outputs(key === 'cycFixed') : optionsOf(t);
+    const ticks = options.map(
+      ([, name], i) => `<label><input type="checkbox" value="${1 << i}"${S.v[key] & (1 << i) ? ' checked' : ''}>${esc(name)}</label>`,
     );
     const idles = !S.localPeq && ['cycEq', 'cycRoute'].includes(key);
     return `<fieldset class="ticks" data-cycle="${key}" aria-label="${title}"${idles ? ' disabled' : ''}><b>${title}</b><div>${ticks.join('')}</div></fieldset>`;

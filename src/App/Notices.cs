@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -28,29 +29,74 @@ namespace DacEqSwitcher
                 default: return "Could not change the EAPO profile";
             }
         }
+    }
 
-        /// What a hotkey did, in words.
-        public static string Describe(App app, Hotkey hotkey)
+    /// Decides what the user hears about, and says it.
+    sealed class Notifications
+    {
+        readonly Settings settings;
+        readonly QuickMenu menu;
+        readonly SettingControl actions;
+        readonly EqPlayback playback;
+
+        /// A title and a text.
+        public event Action<string, string> Notice;
+
+        public Notifications(Settings settings, QuickMenu menu, SettingControl actions, EqPlayback playback)
         {
-            if (hotkey.Do.All(a => !QuickMenu.Works(app, a.Type))) return "Nothing was changed";
-            var words = hotkey.Do.Select(a => Describe(app, a.Type)).Where(w => w != null).ToList();
-            return words.Count > 0 ? string.Join("\n", words) : "A setting was changed";
+            this.settings = settings;
+            this.menu = menu;
+            this.actions = actions;
+            this.playback = playback;
         }
 
-        /// With a real minus sign, as in the window.
-        static string Minus(object number) => number.ToString().Replace('-', '−');
+        public void TurnOn(bool on) => settings.StoreNotices(on, settings.NotifyAbout);
 
-        static string Describe(App app, string type)
+        /// Turns notifying about something on or off.
+        public void About(string kind, bool on)
         {
-            object now = app.Get(type);
-            if (now == null) return null;
-            switch (type)
-            {
-                case "vol": return "Line out / headphones volume: " + Minus(now) + "dB";
-                case "optVol": return "Optical volume: " + Minus(now) + "dB";
-                case "micVol": return "Microphone volume: " + now + "%";
-                default: return QuickMenu.Describe(app, type);
-            }
+            var about = settings.NotifyAbout.Where(k => k != kind).ToList();
+            if (on) about.Add(kind);
+            settings.StoreNotices(settings.Notify, about);
+        }
+
+        /// Whether the user wants to hear about this. forced: the rule or hotkey notifies whatever App settings say.
+        bool Wants(string kind, bool forced = false) => forced || settings.Notify && settings.NotifyAbout.Contains(kind);
+
+        public void RulesChanged(IReadOnlyList<Rule> before, IReadOnlyList<Rule> after)
+        {
+            if (!Tell("started", after.Except(before))) Tell("ended", before.Except(after).Where(settings.Rules.Contains));
+        }
+
+        /// True if there was something to tell.
+        bool Tell(string what, IEnumerable<Rule> rules)
+        {
+            var names = rules.Where(r => Wants(Notices.Rules, r.Notify)).Select(r => r.Name).ToList();
+            if (names.Count > 0) Notice?.Invoke("Rule " + what + ": " + string.Join(", ", names), Eq);
+            return names.Count > 0;
+        }
+
+        string Eq => !playback.On ? menu.EqSwitch + ": off" : playback.Local ? "Local PEQ profile: EQ" + (playback.PeqAt + 1) : "EAPO profile: " + Settings.EqName(playback.Selected);
+
+        public void HotkeyUsed(Hotkey h)
+        {
+            if (Wants(Notices.Hotkeys, h.Notify)) Notice?.Invoke("Hotkey: " + string.Join(" + ", Keys.Names(h.Modifiers, h.Key)), Describe(h));
+        }
+
+        public void ApoProblem(EqualizerApo.State state)
+        {
+            if (Wants(Notices.Apo)) Notice?.Invoke("Equalizer APO problem", Notices.Describe(state));
+        }
+
+        /// UpdateSession already asked whether the user wants to know.
+        public void UpdateAvailable(string version) => Notice?.Invoke(Program.Name + " " + version, "An update is available in App settings");
+
+        /// What a hotkey did, in words.
+        string Describe(Hotkey hotkey)
+        {
+            if (hotkey.Do.All(a => !actions.Of(a.Type).Works())) return "Nothing was changed";
+            var words = hotkey.Do.Select(a => actions.Of(a.Type).Now()).Where(w => w != null).ToList();
+            return words.Count > 0 ? string.Join("\n", words) : "A setting was changed";
         }
     }
 }

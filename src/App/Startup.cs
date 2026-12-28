@@ -6,6 +6,18 @@ using Microsoft.Win32;
 
 namespace DacEqSwitcher
 {
+    interface IUserEnvironment
+    {
+        bool StartWithWindows { get; set; }
+        void Migrate(Settings settings, EqStore eqs);
+    }
+
+    sealed class WindowsUser : IUserEnvironment
+    {
+        public bool StartWithWindows { get => Startup.On; set => Startup.On = value; }
+        public void Migrate(Settings settings, EqStore eqs) => OldVersion.TakeOver(settings, eqs);
+    }
+
     /// Whether Windows starts the app. Until 3.0.1 the entry had another name, which versions 1 and 2 use as well; it is
     /// replaced, so that only one of them is started.
     static class Startup

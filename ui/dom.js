@@ -194,8 +194,25 @@ export function tellMissing(dialog, what, wrong = false) {
   $('.main', dialog).disabled = !!what;
 }
 
+/** The top line of an editor. title: what is on the left, as HTML. */
+export const editorTitle = (title) =>
+  `<div class="title">${title}<span class="problem" role="status"></span>` +
+  '<button class="btn main">Save</button><button class="btn" data-cancel>Cancel</button></div>';
+
 /** On the bottom line of an editor. */
 export const deleteButton = `<button class="quiet" data-delete>${icon('bin')}Delete</button>`;
+
+/** What the buttons of an editor do. remove: true if it is gone, and the editor closes. other: for every other button. */
+export function editorButtons(dialog, { save, remove, other }) {
+  dialog.onclick = async ({ target }) => {
+    const button = target.closest('button');
+    if (!button) return;
+    if (button.matches('[data-cancel]')) dialog.close();
+    else if (button.matches('.main')) save();
+    else if (!button.matches('[data-delete]')) other(button);
+    else if (await remove()) dialog.close();
+  };
+}
 
 /* A list (select) opens the app's own menu, so that every menu looks the same. */
 function openList(list) {
@@ -260,6 +277,10 @@ export function choose(title, text, ...names) {
 
 /** Asks before something that can't be taken back. True if confirmed. */
 export const confirm = async (title, text, ok) => (await choose(title, text, ok)) === 0;
+
+/** A day as in 27 December 2026. day: 2026-12-27 */
+export const dateName = (day) =>
+  new Date(day).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /** Says something that has to be read. lines: one below the other. */
 export function tell(title, ...lines) {
