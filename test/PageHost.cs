@@ -13,18 +13,18 @@ namespace DacEqSwitcher.Tests
         readonly UiBridge bridge;
         string[] files = new string[0];
 
-        PageHost(Loop loop)
+        PageHost(Loop loop, bool dx5)
         {
-            test = new TestApp(loop);
+            test = new TestApp(loop, true, dx5);
             Fill();
             test.App.Refresh();
-            bridge = new UiBridge(test.App, this);
-            test.App.Notice += (title, text) => Post(Json.Write(new Obj { ["notice"] = title }));
+            bridge = test.App.Connect(this);
+            test.App.Notifications.Notice += (title, text) => Post(Json.Write(new Obj { ["notice"] = title }));
         }
 
-        public static void Run(Loop loop)
+        public static void Run(Loop loop, bool dx5)
         {
-            var host = new PageHost(loop);
+            var host = new PageHost(loop, dx5);
             new Thread(() =>
             {
                 string line;
@@ -49,7 +49,7 @@ namespace DacEqSwitcher.Tests
             {
                 var eq = new Eq { Preamp = preamp };
                 eq.Tabs.Add(new EqTab { Filters = filters.ToList() });
-                test.App.SaveEq(name, eq);
+                test.App.Profiles.Save(name, eq);
             };
             Func<string, double, double, double, EqFilter> f = (type, fc, gain, q) => new EqFilter { Type = type, Fc = fc, Gain = gain, Q = q };
             add("Headphones", -4.5, new[] { f("LS", 105, 5, .7), f("PK", 210, -2.4, 1), f("PK", 2900, -3.2, 1.6), f("PK", 5600, 3, 2.4), f("HS", 10000, -2, .7) });
@@ -57,7 +57,7 @@ namespace DacEqSwitcher.Tests
             add("Speakers", -2, new[] { f("PK", 62, -5, 3), f("LS", 90, 2, .7), f("HS", 9000, 1.5, .7) });
             var night = test.Rule("Quiet at night", "time", new List<object> { "22:00", "07:00" }, "vol", -45, "bright", 0);
             night.On = false;
-            test.App.SetRules(new List<Rule>
+            test.App.Rules.Replace(new List<Rule>
             {
                 test.Rule("Counter-Strike 2", "run", "cs2.exe", "outs", 2, "vol", -30, "gain", 1, "eq", "Headphones"),
                 test.Rule("Headphones", "out", 2.0, "eq", "Headphones"), test.Rule("Speakers", "out", 1.0, "eq", "Speakers"), night,
@@ -83,19 +83,46 @@ namespace DacEqSwitcher.Tests
                 case "clip": test.Sim.Play(true); break;
                 case "plug": test.Sim.Unplugged = rest == "out"; test.App.Dac.Look(); break;
                 case "running": test.Around.True.Clear(); if (rest != "") test.Around.True.Add(rest); test.App.RunRules(); break;
+                case "idle": new Waiting(test.App, () => Post("{\"idle\":true}")); break;
                 case "ask":
                     Post(Json.Write(new Obj
                     {
                         ["test"] = new Obj
                         {
-                            ["active"] = test.Active, ["mistakes"] = string.Join(", ", test.Sim.Mistakes), ["names"] = test.App.Eqs.Names(),
-                            ["rules"] = test.App.Settings.Rules.Select(r => r.ToJson()).ToList(), ["mic"] = test.Audio.Muted || test.Sim.MicMuted == 1, ["live"] = test.App.LiveRules.Count,
+                            ["active"] = test.Active, ["mistakes"] = string.Join(", ", test.Sim.Mistakes.Concat(test.Dx5?.Mistakes ?? new List<string>())), ["names"] = test.App.Eqs.Names(),
+                            ["rules"] = test.App.Settings.Rules.Select(r => r.ToJson()).ToList(), ["mic"] = test.Audio.Muted || test.Sim.MicMuted == 1, ["live"] = test.App.Rules.Live.Count,
                             ["micVol"] = test.Audio.Volume, ["resets"] = test.Sim.Resets, ["opened"] = test.Audio.Music.Opened, ["peq"] = test.Sim.Peq, ["route"] = (int)(test.Sim.OutputFrame(2) >> 6),
-                            ["peqs"] = test.Sim.Peqs.Select(w => (object)PeqProfile.FromWords(w).Mark()).ToList(), ["snapshots"] = test.App.Settings.Snapshots.Select(s => (object)s.Name).ToList(),
-                            ["volume"] = test.Sim.Decibels(4), ["output"] = (int)test.Sim.OutputFrame(2),
+                            ["peqs"] = test.Sim.Peqs.Select(w => (object)PeqText.Of(w)).ToList(), ["snapshots"] = test.App.Settings.Snapshots.Select(s => (object)s.Name).ToList(),
+                            ["dx5"] = test.Dx5 == null ? null : Enumerable.Range(0, 52).Select(i => (object)(double)test.Dx5[i]).ToList(), ["volume"] = test.Sim.Decibels(4), ["output"] = (int)test.Sim.OutputFrame(2),
                         },
                     }));
                     break;
+            }
+        }
+
+        /// Says when the app has sent everything to the DAC and the page has heard of it.
+        sealed class Waiting
+        {
+            const int LookMs = 20;
+            readonly App app;
+            readonly Action done;
+            readonly Later look;
+            int quiet;
+
+            public Waiting(App app, Action done)
+            {
+                this.app = app;
+                this.done = done;
+                look = new Later(Look);
+                Look();
+            }
+
+            void Look()
+            {
+                quiet = app.Dac.Idle ? quiet + 1 : 0;
+                if (quiet < 3) { look.Start(LookMs); return; }
+                look.Dispose();
+                done();
             }
         }
 

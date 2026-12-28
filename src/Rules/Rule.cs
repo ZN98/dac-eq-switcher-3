@@ -15,6 +15,14 @@ namespace DacEqSwitcher
         public bool Includes; // for the DX1 II's outputs: these play, and maybe others too
         public object Value;
 
+        public bool Matches(object now, bool supportsMask, bool threshold)
+        {
+            if (now == null) return false;
+            if (Includes) return supportsMask && (((int)(double)now & Number) == Number) != Not;
+            if (threshold) return Not ? (double)now < (double)Value : (double)now > (double)Value;
+            return now.Equals(Value) != Not;
+        }
+
         public string Text => (Value as string ?? "").ToLowerInvariant();
         public int Number => Value is double d ? (int)d : 0;
     }
@@ -77,8 +85,8 @@ namespace DacEqSwitcher
             return known ? rule : null;
         }
 
-        /// A scene is several settings at once, which couldn't be put back one by one.
-        static bool CanSet(string type) => type != null && type != "scene" && type != "snapshot" && !type.StartsWith("cyc");
+        /// A scene or snapshot cannot be undone one setting at a time.
+        static bool CanSet(string type) => type != null && type != "snapshot" && type != "scene" && !type.StartsWith("cyc");
 
         static bool CanWaitFor(string type) => type != null && type != "cap" && type != "snapshot" && !type.StartsWith("cyc");
 

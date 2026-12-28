@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 
 namespace DacEqSwitcher.Tests
 {
@@ -11,13 +12,15 @@ namespace DacEqSwitcher.Tests
         {
             if (args.Length == 2 && args[0] == "--window") { RealWindow.Run(args[1]); return 0; }
             var bin = RecycleBin.Put;
-            RecycleBin.Put = folder => Directory.Delete(folder, true);
+            RecycleBin.Put = path => { if (Directory.Exists(path)) Directory.Delete(path, true); else File.Delete(path); };
             var loop = new Loop();
-            if (args.Length > 0 && args[0] == "--ui") { PageHost.Run(loop); return 0; }
-            if (args.Length > 1 && args[0] == "--only") { AppTests.Only(loop, args[1]); return Check.Report(); }
+            if (args.Length > 0 && args[0] == "--ui") { PageHost.Run(loop, args.Contains("dx5")); return 0; }
+            RebuildTests.Run(loop);
             EqTests.Run();
             ApoTests.Run();
             AppTests.Run(loop);
+            Dx5Tests.Run(loop);
+            SafetyTests.Run(loop);
             AppTests.RealRecycleBin(bin);
             return Check.Report();
         }

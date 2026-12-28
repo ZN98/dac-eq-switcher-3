@@ -1,115 +1,54 @@
-/* What rules and hotkeys can do. Each setting is listed once: its name, its kind and its choices. The kind decides
-   how it is chosen and put in words. An action is { t: setting, v: value }; a hotkey's also has how, and among which values. */
+/* What rules and hotkeys can do. What each setting is called and can be comes from the app (about); its kind decides how it is
+   chosen and put in words. An action is { t: setting, v: value }; a hotkey's also has how, and among which values. */
 
 import { $$, confirm, esc, icon, iconButton, menu } from './dom.js';
 import { minus, readNumber } from './fields.js';
 import {
-  DX1_OPTIONS,
-  FIXED,
   FIXED_WITHIN,
-  KNOB_ACTIONS,
   MOST_BALANCE,
   NO_EQ,
   PHONES,
   S,
   balanceName,
-  eqName,
-  filters,
-  idleKnob,
-  inputs,
+  idleOption,
   isDx1,
   kiloHertz,
+  about,
   numbered,
   outputKey,
   outputs,
-  peqs,
 } from './state.js';
 import { snap } from './volume.js';
 
 const quiet = (key) => () => Math.min(-30, S.v[key] ?? -30);
 
-/* kind: switch (1 or 0), list (one of options, as [value, name]), balance (the same, from left to right), db, percent, or none, which only is there or isn't.
-   start: the value it begins with, if it isn't how the DAC is set.
-   options can be given a value to keep, even if it isn't there now.
-   menu: its name under its heading in the menu, where that says enough. */
-const RATES = [44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000, 705600, 768000];
-const ratesOf = ({ formats }) => (formats.length ? [...new Set(formats.map(([rate]) => rate))] : RATES);
-/** With one that isn't there now, such as a screen that is off, as long as it is what was chosen. */
-const and = (all, kept) => (kept == null || all.includes(kept) ? all : [...all, kept]);
-const SHARED = {
-  eq: {
-    name: 'EAPO profile',
-    kind: 'list',
-    options: () => [...S.eqs, NO_EQ].map((name) => [name, eqName(name)]),
-    start: () => (S.eq === NO_EQ && S.eqs[0]) || S.eq,
-  },
-  eqOn: {
-    get name() {
-      return S.localPeq ? 'Local PEQ' : 'EAPO EQ';
-    },
-    kind: 'switch',
-  },
-  scene: {
-    name: 'Recall local scene',
-    kind: 'list',
-    options: () => Array.from({ length: S.dac.scenes }, (_, i) => [i + 1, 'C' + (i + 1)]),
-    start: () => 1,
-  },
-  snapshot: {
-    name: 'Recall snapshot',
-    kind: 'list',
-    options: () => S.snapshots.map((name) => [name, name]),
-    start: () => S.snapshot ?? S.snapshots[0],
-  },
-  outs: { name: 'Output', kind: 'list', options: () => outputs(), start: () => S.v[outputKey()] },
-  input: { name: 'Input', kind: 'list', options: () => numbered(inputs()) },
-  gain: { name: 'Headphone gain', kind: 'list', options: () => numbered(['Low', 'High']) },
-  filter: { name: 'PCM filter', kind: 'list', options: () => numbered(filters()) },
-  bright: { name: 'Screen brightness', kind: 'list', options: () => numbered(['1', '2', '3']) },
-  vol: { name: 'Line out / headphones volume', kind: 'db', start: quiet('vol') },
-  mute: { name: 'DAC mute', kind: 'switch' },
-  micMute: { name: 'Microphone mute', kind: 'switch' },
-  micVol: { name: 'Microphone volume', kind: 'percent', start: () => S.micVol ?? 50 },
-  power: { name: 'DAC power', kind: 'switch' },
-  remote: { name: 'Remote control', kind: 'switch' },
-  notify: { name: 'Notification (forced)', kind: 'none' },
-  rate: {
-    name: 'Sample rate',
-    kind: 'list',
-    options: (kept) => and(ratesOf(S), kept).map((hz) => [hz, kiloHertz(hz)]),
-    start: () => S.rate,
-  },
+/* The value an action begins with, if it isn't how the DAC is set. */
+const STARTS = {
+  eq: () => (S.eq === NO_EQ && S.eqs[0]) || S.eq,
+  scene: () => 1,
+  snapshot: () => S.snapshot ?? S.snapshots[0],
+  outs: () => S.v[outputKey()],
+  vol: quiet('vol'),
+  optVol: quiet('optVol'),
+  micVol: () => S.micVol ?? 50,
+  rate: () => S.rate,
 };
+const NOTIFY = { name: 'Notification (forced)', kind: 'none' }; // only is there or isn't
+const UNKNOWN = { name: 'Not on this DAC', kind: 'list', options: () => [] };
+const BALANCES = Array.from({ length: 4 * MOST_BALANCE + 1 }, (_, i) => i / 2 - MOST_BALANCE).map((db) => [db, balanceName(db)]);
 
-const dx1List = (name, key) => ({ name, kind: 'list', options: () => numbered(DX1_OPTIONS[key]) });
-const balances = Array.from({ length: 4 * MOST_BALANCE + 1 }, (_, i) => i / 2 - MOST_BALANCE).map((db) => [db, balanceName(db)]);
-const DX1 = {
-  peq: { name: 'Local PEQ profile', kind: 'list', options: () => numbered(peqs()) },
-  peqRoute: dx1List('Local PEQ output routing', 'peqRoute'),
-  bal: { name: 'Line out / headphones balance', kind: 'balance', options: () => balances },
-  optBal: { name: 'Optical balance', kind: 'balance', options: () => balances },
-  optVol: { name: 'Optical volume', kind: 'db', start: quiet('optVol') },
-  fixed: { name: FIXED, kind: 'switch' },
-  link: { name: 'Link LO/HP and OPT volumes', kind: 'switch' },
-  optMode: dx1List('Optical input mode', 'optMode'),
-  target: dx1List('Volume to control', 'target'),
-  show: dx1List('Screen shows', 'show'),
-  off: dx1List('Screen off after', 'off'),
-  standby: dx1List('Auto standby', 'standby'),
-  k1: dx1List('Knob single press', 'press'),
-  k2: dx1List('Knob double press', 'press'),
-  arrow: dx1List('Remote ◀ ▶ keys', 'arrow'),
-  rmute: dx1List('Remote mute key', 'rmute'),
-};
-
-/** The DX5 II's own settings come from the app as a table. */
-function dx5(key) {
-  const found = S.dac.settings?.find((s) => s.key === key);
-  return found && { name: found.label, kind: 'list', options: () => numbered(found.options) };
+/** What a list can be. kept: a value to keep, even if it isn't there now, such as a sample rate. */
+function optionsWith(t, kept) {
+  const { options } = about(t);
+  return t !== 'rate' || kept == null || options.some(([hz]) => hz === kept) ? options : [...options, [kept, kiloHertz(kept)]];
 }
 
-const UNKNOWN = { name: 'Not on this DAC', kind: 'list', options: () => [] };
-export const setting = (t) => SHARED[t] ?? (isDx1() ? DX1[t] : dx5(t)) ?? UNKNOWN;
+export function setting(t) {
+  if (t === 'notify') return NOTIFY;
+  const found = about(t);
+  if (!found) return UNKNOWN;
+  return { ...found, start: STARTS[t], options: found.kind === 'balance' ? () => BALANCES : (kept) => optionsWith(t, kept) };
+}
 
 /* The menus for adding something, column by column under the headings of DAC settings: what is used often, and advanced.
    'rules' is what rules do, 'conditions' what they wait for, and 'tray' the menu of the tray icon. */
@@ -209,7 +148,7 @@ function withRest(usual, advanced) {
   const headings = { Display: SCREEN, Power: SCREEN };
   const headingOf = ({ key, card }) => (card !== 'Keys' ? (headings[card] ?? card) : key.startsWith('remote') ? 'Remote' : 'Knob');
   const columns = advanced.map((column) => column.map(([heading, keys]) => [heading, [...keys]]));
-  for (const own of S.dac.settings) {
+  for (const own of S.dac.page) {
     if (own.key === 'out' || listed.includes(own.key)) continue;
     const heading = headingOf(own);
     const group = columns.flat().find(([name]) => name === heading);
@@ -269,7 +208,7 @@ export function addMenu(button, where, used, nameOf, add, known = {}) {
       .filter((column) => column.length);
   menu(button, ready(usual), undefined, ready(isDx1() ? advanced : withRest(usual, advanced)));
 }
-export const menuName = (t) => setting(t).menu ?? setting(t).name;
+export const menuName = (t) => setting(t).name;
 
 export function startValue(t) {
   const { kind, start } = setting(t);
@@ -295,9 +234,9 @@ const LEAST = 0.5;
 /* ---- in words ---- */
 
 export function valueName(t, v) {
-  const { kind, options } = setting(t);
+  const { kind, options, off } = setting(t);
   if (NUMBERS[kind]) return minus(v) + NUMBERS[kind].unit;
-  if (kind === 'switch') return v ? 'On' : t === 'power' ? 'Standby' : 'Off';
+  if (kind === 'switch') return v ? 'On' : off;
   return options(v).find(([value]) => value === v)?.[1] ?? '';
 }
 
@@ -361,12 +300,12 @@ export const part = (label, controls, { bad, and, needed } = {}) =>
   `<div class="part${bad ? ' bad' : ''}"><span>${and ? '<i>and</i>' : ''}${esc(label)}</span><div>${controls}${needed ? '<span class="kept"></span>' : iconButton('x', 'Remove')}</div></div>`;
 export const addButton = (label) => `<button data-add aria-haspopup="menu">${icon('plus')}${label}</button>`;
 
-/** Chooses one of a setting's options. The list numbers them. cannot: whether one can't be chosen. */
-export const optionControl = (label, options, v, cannot = () => false) =>
+/** Chooses one of the options of a setting (t). The list numbers them. cannot: whether one can't be chosen. */
+export const optionControl = (t, label, options, v, cannot = () => false) =>
   select(
     'v',
     label,
-    options.map((option, i) => [i, option[1], cannot(option[0]) || (KNOB_ACTIONS.includes(option) && idleKnob(option[0]))]),
+    options.map((option, i) => [i, option[1], cannot(option[0]) || idleOption(t, option[0])]),
     options.findIndex(([value]) => value === v),
   );
 
@@ -418,10 +357,10 @@ export function valueControl({ t, v, needed }, actions = []) {
   const { name, kind, options } = setting(t);
   if (kind === 'none') return '';
   if (needed && v === 0) return `<select disabled aria-label="${name}"><option>Off</option></select>`;
-  if (t === 'outs' && actions.some((a) => a.t === 'fixed' && a.v === 1)) return optionControl(name, options(), v, hasPhones);
+  if (t === 'outs' && actions.some((a) => a.t === 'fixed' && a.v === 1)) return optionControl(t, name, options(), v, hasPhones);
   if (NUMBERS[kind]) return number(name, v, NUMBERS[kind]);
   if (kind === 'switch') return select('v', name, numbered([valueName(t, 1), valueName(t, 0)]), 1 - v);
-  return optionControl(name, options(v), v);
+  return optionControl(t, name, options(v), v);
 }
 
 /** The value that was chosen in it. raw: what the control says. */
@@ -486,6 +425,8 @@ const POWER = [
 const FIXED_WAYS = HOWS.switch.slice(1, 3);
 const waysOf = (t) => (t === 'power' ? POWER : t === 'fixed' ? FIXED_WAYS : HOWS[setting(t).kind]);
 const CHOOSE = ['choose', null, 'Choose from a list'];
+/* The settings that an item of the tray menu can open a list for. */
+const LISTED = ['eq', 'peq', 'scene', 'rate', 'input', 'outs', 'filter', 'gain', 'bright'];
 
 /** The ways there are. where: 'hotkeys' or 'tray'. chooses: another action of the same item opens a list already. */
 function hows(t, where, chooses) {
@@ -494,7 +435,7 @@ function hows(t, where, chooses) {
   if (only) return where === 'tray' ? [CHOOSE, ...only] : only;
   // no scene to go back to when the key is let go
   if (where === 'hotkeys') return all.filter(([how]) => !(t === 'scene' && how === 'hold'));
-  const lists = !chooses && (t === 'eq' || t === 'scene' || t === 'rate' || t in S.dac.choices);
+  const lists = !chooses && LISTED.includes(t);
   return [...(lists ? [CHOOSE] : []), ...all.filter(([how]) => how !== 'hold')];
 }
 

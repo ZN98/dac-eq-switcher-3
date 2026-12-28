@@ -37,7 +37,12 @@ namespace DacEqSwitcher.Tests
     {
         readonly BlockingCollection<Action> work = new BlockingCollection<Action>();
 
-        public override void Post(SendOrPostCallback d, object state) => work.Add(() => d(state));
+        public override void Post(SendOrPostCallback d, object state)
+        {
+            // The USB reader can post one last callback as the test page closes.
+            try { work.Add(() => d(state)); }
+            catch (InvalidOperationException) when (work.IsAddingCompleted) { }
+        }
 
         public Loop() => SetSynchronizationContext(this);
 
@@ -54,7 +59,22 @@ namespace DacEqSwitcher.Tests
             return true;
         }
 
-        public void For(int ms) => Until(() => false, ms);
+        /// Whether the app is still at something, such as sending to the DAC. Null: there is no app.
+        public Func<bool> Busy;
+        const int EchoMs = 60, MostMs = 10000;
+
+        /// Runs for a while, and on until the app is done: a slow PC takes longer than the time says.
+        public void For(int ms)
+        {
+            Until(() => false, ms);
+            bool late = Busy?.Invoke() == true;
+            if (late)
+            {
+                Until(() => !Busy(), MostMs);
+                Until(() => false, EchoMs);   // the DAC answers
+            }
+            while (work.TryTake(out var action)) action();
+        }
         public void Forever() { foreach (var action in work.GetConsumingEnumerable()) action(); }
         public void Stop() => work.CompleteAdding();
     }
@@ -98,11 +118,18 @@ namespace DacEqSwitcher.Tests
     sealed class FakeSurroundings : Surroundings
     {
         public readonly HashSet<string> True = new HashSet<string>();
-        public override void Watch(IList<Rule> rules) { }
+        public override void Watch(IReadOnlyList<Rule> rules) { }
         public override void Look() { }
         public override int NextLook() => 0;
         public override bool Holds(Condition c, IList<Condition> with) => True.Contains(c.Value as string ?? c.Type) != c.Not;
         public override void Dispose() { }
+    }
+
+    // Backups and new installations must never write to the tester's startup key or read their v2 profiles.
+    sealed class TestUser : IUserEnvironment
+    {
+        public bool StartWithWindows { get; set; }
+        public void Migrate(Settings settings, EqStore eqs) { }
     }
 
     sealed class FakeAudio : AudioDevices
@@ -114,8 +141,8 @@ namespace DacEqSwitcher.Tests
         public bool Muted;
         public override SoundFormat Format(string model) { System.Threading.Thread.Sleep(SlowMs); return new SoundFormat { Rate = Rate, Bits = Bits }; }
         public int Bits = 24;
-        public bool Refuses;
         public override List<SoundFormat> Formats(string model) => new[] { 44100, 48000, 96000 }.SelectMany(r => new[] { 16, 24, 32 }.Select(b => new SoundFormat { Rate = r, Bits = b })).ToList();
+        public bool Refuses;
         public override bool SetFormat(string model, SoundFormat f) { if (Refuses) return false; Rate = f.Rate; Bits = f.Bits; return true; }
         public override bool? MicMuted(string model) => Muted;
         public override void SetMicMuted(string model, bool muted) => Muted = muted;
@@ -158,7 +185,22 @@ namespace DacEqSwitcher.Tests
         }
 
         public void Unregister(int id) => Check.That(registered.Remove(id), "only what was registered is given back");
-        public bool IsDown(int key) => Down.Contains(key);
+        int releaseChecks;
+
+        public bool IsDown(int key)
+        {
+            if (Down.Contains(key)) return true;
+            releaseChecks++;
+            return false;
+        }
+
+        public void ReleaseAndWait(Loop loop)
+        {
+            int previous = releaseChecks;
+            Down.Clear();
+            // Observe the timer's actual poll, including on a busy CI runner.
+            Check.That(loop.Until(() => releaseChecks > previous, 1000), "key release polled");
+        }
 
         /// Presses it, or lets it repeat if it is down already.
         public void Press(int modifiers, int key, bool hold = false)
@@ -168,5 +210,14 @@ namespace DacEqSwitcher.Tests
         }
 
         public void Dispose() => Check.Same(0, registered.Count, "every key is given back");
+    }
+
+    /// A Local PEQ profile in one line, for comparing.
+    static class PeqText
+    {
+        public static string Of(uint[] words) => PeqSlot.Decode(words) is PeqSlot slot ? Of(slot.Profile) : null;
+        public static string Of(PeqProfile p) => p.Name + "|" + Of(p.Left) + "|" + Of(p.Right);
+        static string Of(PeqProfile.Side s) => FormattableString.Invariant($"{s.Preamp}:") +
+            string.Join(",", s.Filters.Select(f => FormattableString.Invariant($"{f.Type} {f.Fc} {f.Gain} {f.Q} {f.On}")));
     }
 }

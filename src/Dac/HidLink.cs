@@ -25,7 +25,6 @@ namespace DacEqSwitcher
     /// The DAC's control interface over USB HID.
     sealed class HidLink : IDacLink
     {
-        public const string UsbNumbers = "VID_152A&PID_8750";
         const int VendorId = 0x152A;          // Thesycon, used by TOPPING
         const int ControlUsagePage = 1;       // the DAC also has an interface for media keys
         const int DriverBuffer = 512;         // reports; Windows drops the oldest when it is full

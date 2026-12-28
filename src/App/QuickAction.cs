@@ -14,6 +14,7 @@ namespace DacEqSwitcher
         object Get(string type);              // null if there is no such setting now
         void Change(string type, object value);
         List<object> Among(string type);      // what there is to go through, for an action without a list of its own
+        double Nearest(string type, double value);   // that the setting has
     }
 
     /// One thing a hotkey or an item of the menu does.
@@ -58,13 +59,14 @@ namespace DacEqSwitcher
             if (Among.Count == 0) Among = null;
         }
 
-        /// A snapshot got another name.
         public void RenameSnapshot(string from, string to)
         {
             if (Type != "snapshot") return;
             if (from.Equals(Value)) Value = to;
             if (Among != null) Among = Among.Select(v => from.Equals(v) ? to : v).ToList();
         }
+
+        public bool Recalls(string snapshot) => Type == "snapshot" && How == How.Set && snapshot.Equals(Value);
 
         /// Does it once. What a key only holds is up to HotkeyRunner.
         public void Run(IActionTarget target)
@@ -78,16 +80,16 @@ namespace DacEqSwitcher
                 case How.Toggle: target.Change(Type, now.Equals(0.0) ? 1.0 : 0.0); break;
                 case How.Next: Move(target, now, 1); break;
                 case How.Previous: Move(target, now, -1); break;
-                case How.Up: target.Change(Type, Moved((double)now, (double)Value)); break;
-                case How.Down: target.Change(Type, Moved((double)now, -(double)Value)); break;
+                case How.Up: target.Change(Type, Moved(target, (double)now, (double)Value)); break;
+                case How.Down: target.Change(Type, Moved(target, (double)now, -(double)Value)); break;
             }
         }
 
         /// The DAC doesn't have every half dB, but a step always goes somewhere.
-        double Moved(double from, double by)
+        double Moved(IActionTarget target, double from, double by)
         {
-            double to = DacControl.Nearest(Type, from + by);
-            return to == from ? DacControl.Nearest(Type, from + Math.Sign(by)) : to;
+            double to = target.Nearest(Type, from + by);
+            return to == from ? target.Nearest(Type, from + Math.Sign(by)) : to;
         }
 
         /// The next one in the list, and after the last the first again.

@@ -40,7 +40,7 @@ Two EQ modes are available, one at a time.
 | Inputs | USB | USB and optical |
 | Sample rate | Any | Up to 192kHz |
 
-Both have separate left and right channels, a preamp, import and export, and a graph of the frequency response. Equalizer APO profiles add automatic preamp, tabs, mute and solo.
+Equalizer APO profiles are only applied to the DAC. Both have separate left and right channels, a preamp, import and export, and a graph of the frequency response. Equalizer APO profiles add automatic preamp, tabs, mute and solo.
 
 **Import formats:** Equalizer APO and AutoEq presets, Peace configurations, graphic EQ curves and impulse responses. Local PEQ imports presets that consist of filters and a preamp.
 
@@ -70,7 +70,7 @@ A snapshot saves the complete setup under a name: all DAC settings, the EQ mode 
 Home shows a real-time spectrum of the sound that Windows sends to the DAC. Level meters with clipping indication require DAC firmware 16.19 or later.
 
 ### Backup
-Settings, snapshots, rules, hotkeys and EAPO profiles can be backed up to a single file and restored on any PC.
+Settings, snapshots, rules, hotkeys, EAPO profiles and Local PEQ profiles can be backed up to a single file and restored on any PC. The Local PEQ profiles can also be restored to how they were before the first change.
 
 ## Getting started
 
@@ -101,11 +101,14 @@ dotnet build DacEqSwitcher.csproj -c Release
 | `src/Eq` | EQ profiles, import and frequency response |
 | `src/Apo` | Equalizer APO setup |
 | `src/Rules`, `src/Hotkeys` | Rules and hotkeys |
-| `src/App` | Application core, window, tray icon and updates |
+| `src/Playback` | EQ in use, profiles, snapshots and Windows audio format |
+| `src/Automation` | Applies settings for the interface, rules and hotkeys |
+| `src/Presentation` | Connection between the app and its interface |
+| `src/App` | Application start, window, tray icon, backup and updates |
 | `ui` | Interface, shown with the WebView2 runtime of Windows |
 | `test` | Tests with a simulated DAC |
 
-Every push is built and tested on Windows by [GitHub Actions](.github/workflows/build.yml). The program file and the settings folder keep the former name of the app, DAC EQ Switcher.
+[REBUILD.md](REBUILD.md) describes the structure in detail. Every push is built and tested on Windows by [GitHub Actions](.github/workflows/build.yml). The program file and the settings folder keep the former name of the app, DAC EQ Switcher.
 
 ## License
 

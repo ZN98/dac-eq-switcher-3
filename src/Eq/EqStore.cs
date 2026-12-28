@@ -44,10 +44,11 @@ namespace DacEqSwitcher
             if (!Directory.EnumerateFileSystemEntries(FilesOf(name)).Any()) Directory.Delete(FilesOf(name));
         }
 
+        /// It goes to the Recycle Bin.
         public void Delete(string name)
         {
-            File.Delete(PathOf(name));
-            if (HasFiles(name)) Directory.Delete(FilesOf(name), true);
+            RecycleBin.Put(PathOf(name));
+            if (HasFiles(name)) RecycleBin.Put(FilesOf(name));
         }
 
         /// with: a folder on the same drive that takes the place of this one, or null. The old EQs go to the Recycle Bin.
@@ -123,11 +124,11 @@ namespace DacEqSwitcher
             return EqText.Read(text);
         }
 
-        /// Reads a file for its filters only.
         public static Eq Read(string file)
         {
             string text = Decode(File.ReadAllBytes(file));
-            return EqText.Read(Path.GetExtension(file).ToLowerInvariant() == ".peace" || text.TrimStart().StartsWith("[Frequencies]") ? Peace.Convert(text) : text);
+            bool peace = Path.GetExtension(file).Equals(".peace", StringComparison.OrdinalIgnoreCase) || text.TrimStart().StartsWith("[Frequencies]");
+            return EqText.Read(peace ? Peace.Convert(text) : text);
         }
 
         /// The impulse responses a file would bring along: itself, or what its Convolution lines point to.

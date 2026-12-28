@@ -265,7 +265,7 @@ namespace DacEqSwitcher.Tests
                     case 0x110C: peqNamed = value; return;
                     case 0x110D:
                         if (count != 4 || index > 3) Mistakes.Add("name frame " + index + " of " + count);
-                        Peqs[peqNamed][index] = index < 3 ? value : Peqs[peqNamed][3] & 0xFF000000 | value & 0xFFFFFF;
+                        if (!KeepsPeqs) Peqs[peqNamed][index] = index < 3 ? value : Peqs[peqNamed][3] & 0xFF000000 | value & 0xFFFFFF;
                         return;
                     case 0x7700: StoreScene(value); return;
                     case 0x7800: RecallScene(value); return;

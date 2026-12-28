@@ -26,6 +26,7 @@ namespace DacEqSwitcher.Tests
                 Remembered();
                 Defaults();
                 LeftAlone();
+                OnlyOnTheDac();
             }
             finally { Clear(); }
         }
@@ -126,6 +127,42 @@ namespace DacEqSwitcher.Tests
             Device(New, 1, "TOPPING DX1 II");
             Check.Same(ApoDevices.Ok, Repair("-"), "repairs with nothing to go by");
             Check.Same(ApoDevices.PreMixGuid + ApoDevices.PostMixGuid, In(New, Sfx) + In(New, Efx), "the way Device Selector does");
+        }
+
+        /// Equalizer APO may be on other devices, which the EQ isn't for.
+        static void OnlyOnTheDac()
+        {
+            using (var folder = new TempFolder())
+            {
+                Fresh();
+                string file = folder.Write("daceqswitcher_active.txt", "");
+                folder.Write("config.txt", "Include: daceqswitcher_active.txt\r\n");
+                var eq = new Eq { Preamp = -3 };
+                System.Func<string> now = () => File.ReadAllText(file).Replace("\r\n", "|");
+                Device(Other, 1, "Realtek(R) Audio", Sfx, ApoDevices.PreMixGuid);
+                Device(New, 1, "DX1 II", Sfx, DriverSfx);
+                var apo = new EqualizerApo(folder.Path);
+                apo.Use("A", eq, null, "DX1 II");
+                Check.Same("Preamp: -3 dB|", now(), "not limited while Equalizer APO is not on the DAC");
+                using (var fx = Registry.CurrentUser.CreateSubKey(Render + "\\" + New + "\\FxProperties")) fx.SetValue(Sfx, ApoDevices.PreMixGuid);
+                apo.Check("DX1 II");
+                Check.Same("Device: " + New + "|Preamp: -3 dB|Device: all|", now(), "once it is, only the DAC gets it");
+                var time = File.GetLastWriteTimeUtc(file);
+                System.Threading.Thread.Sleep(30);
+                apo.Check("DX1 II");
+                apo.Use("A", eq, null, "DX1 II");
+                Check.Same(time, File.GetLastWriteTimeUtc(file), "and it is not written again");
+                Device(Old, 4, "DX1 II", Sfx, ApoDevices.PreMixGuid);
+                apo.Check("DX1 II");
+                Check.That(now().Contains(New) && now().Contains(Old) && !now().Contains(Other), "with every device that it was before");
+                apo.Use(null, null, null, "DX1 II");
+                Check.Same("# No EQ|", now(), "no EQ");
+                apo.Check("DX1 II");
+                Check.Same("# No EQ|", now(), "stays none");
+                apo = new EqualizerApo(folder.Path);
+                apo.Use("A", eq, null, "DX1 II");
+                Check.That(now().StartsWith("Device: "), "from the first time on after a start");
+            }
         }
 
         static void LeftAlone()

@@ -1,6 +1,6 @@
 """Drives the interface in a browser, connected to the real app with a simulated DAC (Tests.exe --ui).
 
-    python test/ui.py <Tests.exe> [folder for screenshots] [test]
+    python test/ui.py <Tests.exe> [folder for screenshots] [test ...]
 """
 
 import functools
@@ -40,8 +40,8 @@ class Files(http.server.SimpleHTTPRequestHandler):
 class App:
     """The page and the program behind it."""
 
-    def __init__(self, browser, program):
-        command = [program, '--ui'] if os.name == 'nt' else ['mono', program, '--ui']
+    def __init__(self, browser, program, dac='dx1'):
+        command = ([] if os.name == 'nt' else ['mono']) + [program, '--ui', dac]
         self.program = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding='utf-8')
         self.out = queue.Queue()
         threading.Thread(target=lambda: [self.out.put(line) for line in self.program.stdout], daemon=True).start()
@@ -73,15 +73,24 @@ class App:
             message = json.loads(self.out.get())
             if 'test' in message:
                 answer = message['test']
+            elif 'idle' in message:
+                self.idle = True
             elif 'notice' not in message:
                 self.page.evaluate('m => fromApp(m)', message)
         return answer
 
     def wait(self, ms=250):
+        """At least so long, and until the program is done: a slow PC takes longer."""
         end = time.time() + ms / 1000
         while time.time() < end:
             self.deliver()
             self.page.wait_for_timeout(10)
+        self.idle = False
+        self.tell('!idle')
+        end = time.time() + 10
+        while not self.idle and time.time() < end:
+            self.deliver()
+            self.page.wait_for_timeout(5)
 
     def ask(self):
         """What the program and the simulated DAC know."""
@@ -102,7 +111,7 @@ class App:
     def close(self):
         self.page.close()
         self.program.stdin.close()
-        self.program.wait(10)
+        check(self.program.wait(10) == 0, "the page host closed cleanly")
         self.server.shutdown()
 
 
@@ -122,8 +131,8 @@ def main():
         shots.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         browser = p.chromium.launch(channel='msedge' if os.name == 'nt' else None)  # Edge is what WebView2 uses
-        for test in TESTS if len(sys.argv) < 4 else [globals()[sys.argv[3]]]:
-            app = App(browser, program)
+        for test in TESTS if len(sys.argv) < 4 else [globals()[name] for name in sys.argv[3:]]:
+            app = App(browser, program, getattr(test, 'dac', 'dx1'))
             try:
                 test(app, shots)
             except Exception as e:
@@ -1104,6 +1113,7 @@ def settings(app, shots):
     app.do(lambda p: p.click('[data-page="set"]'))
     app.do(lambda p: p.click('[data-act="backup.restore"]'), 500)
     snap(app, shots, 'restore')
+    check(page.locator('#dialog button').all_inner_texts() == ['Restore', 'Restore with Local PEQ profiles', 'Cancel'], 'the Local PEQ profiles only if asked for')
     app.do(lambda p: p.click('#dialog .main'), 900)
     app.do(lambda p: p.click('[data-page="eq"]'))
     check(page.is_hidden('#noEq') and page.locator('#eqs option').count() > 0, 'the backup brings them back')
@@ -1185,7 +1195,99 @@ def reasons(app, shots):
     check(page.is_hidden('#away'), 'and back')
 
 
-TESTS = [pages, side, reasons, home, dac_settings, typed_values, fields, eq_profiles, impulse_response, local_peq, peq_profiles, snapshots, together, rules, hotkeys, settings]
+def peq_editor(app, shots):
+    page = app.page
+    go(app, 'set')
+    app.do(lambda p: p.click('[data-key=localPeq] [data-v="1"]'))
+    app.do(lambda p: p.click('#dialog .main'), 900)
+    go(app, 'peq')
+    check(page.is_hidden('#peqReadOnly') and page.locator('#peqs option').count() == 3, 'the bank can be edited')
+    app.do(lambda p: p.select_option('#peqs', '1'), 700)
+    check(app.ask()['peq'] == 2, 'selecting the second local profile')
+    app.do(lambda p: p.click('#peqFilters .add'))
+    app.do(lambda p: (p.focus("#points .point"), p.keyboard.press("ArrowDown")))
+    app.do(lambda p: (p.fill('#peqPreamp', '-3.5'), p.keyboard.press('Tab')), 2000)
+    check(page.locator('#peqFilters .filter').count() == 1 and '3.5' in page.input_value('#peqPreamp'), 'filter and preamp survive a readback')
+    app.do(lambda p: p.click('#peqMenu'))
+    app.do(lambda p: p.click('#menu button:has-text("Rename")'))
+    app.do(lambda p: (p.fill('#dialog input', 'Office'), p.keyboard.press('Enter')), 2000)
+    check('Office' in page.locator('#peqs option:checked').inner_text(), 'the name survives a readback')
+    snap(app, shots, 'peq-editor')
+    with tempfile.TemporaryDirectory() as folder:
+        preset = pathlib.Path(folder) / 'Export.txt'
+        app.tell(f'!files {preset}')
+        app.do(lambda p: p.click('#peqMenu'))
+        app.do(lambda p: p.click('#menu button:has-text("Export")'))
+        check(preset.exists() and '-3.5' in preset.read_text() and 'Filter:' in preset.read_text(), 'export keeps preamp')
+        app.do(lambda p: p.click('#peqMenu'))
+        app.do(lambda p: p.click('#menu button:has-text("Reset")'))
+        app.do(lambda p: p.click('#dialog .main'), 2000)
+        check(page.locator('#peqFilters .filter').count() == 0, 'reset clears the profile')
+        app.do(lambda p: p.click('#peqImport'), 2100)
+        check(page.locator('#peqFilters .filter').count() == 1 and '3.5' in page.input_value('#peqPreamp'), 'import restores the profile')
+    check(not app.ask()['mistakes'], 'the simulated DAC accepted all editor commands')
+
+
+def peq_original(app, shots):
+    """Going back to a profile as it was before the first change, and from a backup."""
+    page = app.page
+    go(app, 'set')
+    app.do(lambda p: p.click('[data-key=localPeq] [data-v="1"]'))
+    app.do(lambda p: p.click('#dialog .main'), 900)
+    backup = pathlib.Path(tempfile.mkdtemp(), 'Backup.zip')
+    app.tell(f'!files {backup}')
+    go(app, 'peq')
+    first = app.ask()['peqs']
+    app.do(lambda p: p.click('#peqFilters .add'))
+    app.do(lambda p: p.fill('#peqFilters [data-field=g]', '-4.5'))
+    app.do(lambda p: p.keyboard.press('Enter'), 500)
+    changed = app.ask()['peqs']
+    go(app, 'set')
+    app.do(lambda p: p.click('[data-act="backup.save"]'), 500)
+    check(page.inner_text('#note') == 'Saved as Backup.zip', page.inner_text('#note'))
+    go(app, 'peq')
+    app.do(lambda p: p.click('#peqMenu'))
+    app.do(lambda p: p.click('#menu button:has-text("Restore original")'))
+    snap(app, shots, 'peq-original')
+    check(page.inner_text('#dialog h2') == 'Restore the original Local PEQ profile EQ1?', page.inner_text('#dialog h2'))
+    app.do(lambda p: p.click('#dialog .main'), 900)
+    check(changed != first and app.ask()['peqs'] == first and page.locator('#peqFilters .filter').count() == 0, 'as it was at first')
+    go(app, 'set')
+    app.do(lambda p: p.click('[data-act="backup.restore"]'), 500)
+    app.do(lambda p: p.click('#dialog button:has-text("with Local PEQ")'), 900)
+    check(app.ask()['peqs'] == changed, 'from the backup')
+    go(app, 'peq')
+    check(page.locator('#peqFilters .filter').count() == 1, 'and the page shows it')
+
+
+def dx5(app, shots):
+    """The page with a DX5 II, which has other settings and no Local PEQ."""
+    page = app.page
+    said = lambda at: app.ask()['dx5'][at]
+    check(page.inner_text('#vol') == '40' and page.locator('#eqPick').is_visible(), 'Home')
+    snap(app, shots, 'dx5-home')
+    go(app, 'dac')
+    check(page.locator('#p-dac .opt').count() == 29, f"every setting has a row: {page.locator('#p-dac .opt').count()}")
+    app.do(lambda p: p.click('#p-dac [data-key=gain] [data-v="1"]'))
+    app.do(lambda p: p.click('#p-dac [data-key=remote]'))
+    app.do(lambda p: p.select_option('#p-dac [data-key=filter]', '5'), 700)
+    check((said(13), said(22), said(18)) == (1, 1, 5), 'changed in the DAC')
+    snap(app, shots, 'dx5-settings')
+    go(app, 'rules')
+    app.do(lambda p: p.click('#newRule'))
+    app.do(lambda p: p.click('#ruleDialog [data-list=do] [data-add]'))
+    names = page.locator('#menu button').all_text_contents()
+    check('Polarity' in names and 'Local PEQ profile' not in names and 'Not on this DAC' not in names, f'actions for this DAC: {names}')
+    app.do(lambda p: p.keyboard.press('Escape'))
+    app.do(lambda p: p.keyboard.press('Escape'))
+    go(app, 'set')
+    check(page.locator('[data-key=localPeq]').count() == 0, 'no EQ mode to choose')
+    check(not app.ask()['mistakes'], f"nothing wrong was sent: {app.ask()['mistakes']}")
+
+
+dx5.dac = 'dx5'
+
+TESTS = [pages, side, reasons, home, dac_settings, typed_values, fields, eq_profiles, impulse_response, local_peq, peq_profiles, peq_editor, peq_original, dx5, snapshots, together, rules, hotkeys, settings]
 
 if __name__ == '__main__':
     main()
