@@ -96,7 +96,7 @@ namespace DacEqSwitcher
                 : scene ? Engine.Recalled(settings.Rules, key => DacControl.SceneHas(key == "outs" ? "mask" : key), false)
                 : Engine.Run(settings.Rules);
             snapshot = scene = false;
-            actions.RestoreLink();
+            actions.RestoreOutputs();
             var held = Engine.ToJson(settings.Rules);
             if ((held.Count > 0 || settings.Held.Count > 0) && Json.Write(held) != Json.Write(settings.Held))
             {

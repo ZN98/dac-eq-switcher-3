@@ -18,6 +18,7 @@ namespace DacEqSwitcher
         double? previousMask;
         double previousLink;
         bool restoreLink, wasFixed;
+        double? restoreTarget;   // the volume to control before a rule turned its output off
         string OutputKey => dac.Model is Dx5 ? "out" : "mask";
         public string VolumeInUse => dac.Model?.VolumeInUse(dac.State) ?? "vol";
         public RuleEngine Engine { get; }
@@ -242,15 +243,25 @@ namespace DacEqSwitcher
                 if (key == "vol") { dac.FadeVolume(value); return; }
                 if (key != OutputKey && key != "fixed" && key != "peq" && !dac.State.Has(key)) return;
                 bool linked = dac.State["link"] == 1;
+                double target = dac.State["target"];
                 dac.Set(key, value, true);
-                if (key == OutputKey || key == "fixed") restoreLink |= linked && dac.State["link"] == 0;
+                if (key != OutputKey && key != "fixed") return;
+                restoreLink |= linked && dac.State["link"] == 0;
+                if (dac.State["target"] != target) restoreTarget = restoreTarget ?? target;
                 return;
             }
             if (key == "link") restoreLink = false;
+            if (key == "target" || key == OutputKey) restoreTarget = null;
             if (key == "fixed" && value == 1)
             {
                 previousMask = dac.State["mask"];
                 previousLink = dac.State["link"];
+            }
+            if (key == "fixed" && value == 0 && previousMask == null && dac.State["maskBefore"] > 0)
+            {
+                // It was turned on before this app was started, or on the DAC, which remembers it too.
+                previousMask = dac.State["maskBefore"];
+                previousLink = dac.State["linkBefore"];
             }
             if (key == "fixed" && value == 0 && previousMask.HasValue)
             {
@@ -272,12 +283,20 @@ namespace DacEqSwitcher
         public void Recalled(bool snapshot)
         {
             restoreLink = false;
+            restoreTarget = null;
             if (snapshot) previousMask = null;
         }
 
-        public void RestoreLink()
+        public void RestoreOutputs()
         {
-            if (!restoreLink || Engine.Holds("outs") || Engine.Holds("fixed")) return;
+            if (Engine.Holds("outs") || Engine.Holds("fixed")) return;
+            if (restoreTarget.HasValue)
+            {
+                double target = restoreTarget.Value;
+                restoreTarget = null;
+                if (!Engine.Holds("target")) dac.Set("target", target, true);
+            }
+            if (!restoreLink) return;
             restoreLink = false;
             dac.Set("link", 1, true);
         }

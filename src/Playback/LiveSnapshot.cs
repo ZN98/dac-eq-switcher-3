@@ -25,6 +25,9 @@ namespace DacEqSwitcher
             dac.Known && snapshot.LocalPeq == playback.Local && snapshot.EqOn == playback.On &&
             (snapshot.LocalPeq ? snapshot.Peq == playback.PeqAt + 1 : snapshot.Eq == playback.Selected) &&
             (snapshot.Rate == 0 || snapshot.Rate == audio.Rate && snapshot.Bits == audio.Bits) &&
-            snapshot.Dac.All(pair => Snapshot.Volumes.Contains(pair.Key) || dac.State.Has(pair.Key) && pair.Value == dac.State[pair.Key]);
+            snapshot.Dac.All(pair => Snapshot.Volumes.Contains(pair.Key) || pair.Key == "target" && !Choice(dac.State) || dac.State.Has(pair.Key) && pair.Value == dac.State[pair.Key]);
+
+        /// Whether there is a choice of the volume to control. Otherwise it is that of the only output, whatever was stored.
+        static bool Choice(DacState state) => state["fixed"] == 0 && ((int)state["mask"] & Dx1.Optical) != 0 && ((int)state["mask"] & (Dx1.LineOut | Dx1.Headphones)) != 0;
     }
 }

@@ -168,6 +168,13 @@ namespace DacEqSwitcher
         public void RunRules() => Evaluate(false);
         public void DevicesChanged() { Dac.Look(); Monitor.Schedule(); }
 
+        /// The PC was asleep.
+        public void Resumed()
+        {
+            Dac.AskEverything();
+            DevicesChanged();
+        }
+
         /// Looks at what Windows does not tell by itself.
         public void Refresh()
         {

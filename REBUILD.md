@@ -64,7 +64,7 @@ The encoder coalesces updates for the same band. An inactive profile edit can te
 
 | Check | Outcome |
 | --- | --- |
-| C# tests | 942 passed, 0 failed, under Mono with a simulated DX1 II and DX5 II |
+| C# tests | 963 passed, 0 failed, under Mono with a simulated DX1 II and DX5 II |
 | Interface tests | All passed in Chromium, with the compiled app and a simulated DX1 II |
 | Native window, tray icon, Windows audio, Equalizer APO, hotkeys and USB | Not tested yet. These need Windows and the DAC |
 

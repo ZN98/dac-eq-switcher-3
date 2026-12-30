@@ -25,7 +25,7 @@ namespace DacEqSwitcher
         readonly DacConnection connection;
         readonly DacState said = new DacState();
         const int AnswerAllMs = 4000;  // after connecting, for the DAC to tell its settings
-        readonly Later settle, fadeStep, resetStep, firmwareCheck;
+        readonly Later settle, fadeStep, resetStep, answerCheck;
         readonly HashSet<(string Key, double Value)> previousVolumes = new HashSet<(string, double)>();
         bool linkAfterFade, linkedByRule;
         int recalls;
@@ -72,7 +72,7 @@ namespace DacEqSwitcher
             settle = new Later(Settle);
             fadeStep = new Later(FadeStep);
             resetStep = new Later(ResetStep);
-            firmwareCheck = new Later(CheckFirmware);
+            answerCheck = new Later(CheckAnswers);
             Peq = new LocalPeqDevice(connection, State, said, () => { own.Add("peq"); settle.Start(SettleMs); });
         }
 
@@ -115,7 +115,8 @@ namespace DacEqSwitcher
             Scene = 0;
             sceneMark = null;
             connectedAt = Environment.TickCount;
-            firmwareCheck.Start(AnswerAllMs);
+            askedAgain = 0;
+            answerCheck.Start(AnswerAllMs);
             Changed?.Invoke(true);
         }
 
@@ -124,19 +125,39 @@ namespace DacEqSwitcher
             Problem = problem;
             StopFade();
             resetStep.Stop();
-            firmwareCheck.Stop();
+            answerCheck.Stop();
             Peq.Connect(null);
             Connected = false;
             Changed?.Invoke(true);
         }
 
-        /// A DX1 II before firmware 16.01 has other commands for its outputs and volumes. It answers, but never says anything about these.
-        void CheckFirmware()
+        /// Whether it has told everything by now. What is missing is asked for again, a few times.
+        void CheckAnswers()
         {
-            if (!(Model is Dx1) || !said.Has("power") || said.Has("vol")) return;
-            Problem = DacProblem.OldFirmware;
+            if (!(Model is Dx1 dx1) || !said.Has("power")) return;
+            if (said.Has("vol"))
+            {
+                var missing = Model.SnapshotKeys.Where(k => !said.Has(k)).ToList();
+                if (missing.Count == 0 || ++askedAgain > MostAskedAgain) return;
+                Log.Write("DAC: nothing about " + string.Join(", ", missing));
+                AskEverything();
+                return;
+            }
+            // Before firmware 16.01 there were other commands for the outputs and volumes. It answers, but never says anything about these.
+            Problem = dx1.OtherFormat ? DacProblem.NewFirmware : DacProblem.OldFirmware;
             Log.Write("DAC: the firmware is not supported");
             Changed?.Invoke(true);
+        }
+
+        const int MostAskedAgain = 2;
+        int askedAgain;
+
+        /// Greets the DAC again and asks for all its settings, as when it is connected. After the PC slept it may not tell changes any more.
+        public void AskEverything()
+        {
+            if (!Connected) return;
+            connection.Send("hello", Model.Hello());
+            answerCheck.Start(AnswerAllMs);
         }
 
         void OnReceived(List<Frame> frames)
@@ -238,7 +259,7 @@ namespace DacEqSwitcher
             double move = value - State[key];
             if (!State.Set(key, value)) return;
             if (key == "vol") MoveOptical(State["optVol"], move);
-            if (Model.Kind == "dx1") KeepSense();
+            if (Model.Kind == "dx1") KeepSense(outputs.Contains(key));
             if (key == "peq" && value > 0) Peq.Selected((int)value - 1);
             Send(key);
             if (byRule && sceneMark != null) sceneMark = Mark;
@@ -256,14 +277,16 @@ namespace DacEqSwitcher
             connection.Send(key, Model.Write(key, State));
         }
 
-        /// Fixed 0 dB is for line out and optical, and leaves nothing to link. Linking takes both kinds of output.
-        void KeepSense()
+        /// Fixed 0 dB is for line out and optical, and leaves nothing to link. Linking takes both kinds of output. The volume to
+        /// control is of an output that is on. sent: these settings go to the DAC now.
+        void KeepSense(bool sent)
         {
             int mask = (int)State["mask"];
             if (State["fixed"] == 1) mask = (mask & 5) == 0 ? 5 : mask & 5;
             bool both = (mask & 3) != 0 && (mask & 4) != 0;
             State["mask"] = mask;
             if (!both || State["fixed"] == 1) State["link"] = 0;
+            if (sent && !both && State["fixed"] == 0 && State.Has("target")) State["target"] = (mask & 4) != 0 ? 1 : 0;
         }
 
         /// The volume that is set or being faded to.
@@ -331,7 +354,7 @@ namespace DacEqSwitcher
             RememberVolumes();
             double before = State["vol"];
             foreach (var key in keys) State[key] = values[key];
-            if (Model is Dx1) KeepSense();
+            if (Model is Dx1) KeepSense(keys.Any(outputs.Contains));
             if (keys.Contains("peq") && State["peq"] > 0) Peq.Selected((int)State["peq"] - 1);
             own.UnionWith(keys);
             if (keys.Any(k => volumes.Contains(k) || outputs.Contains(k)))
@@ -431,7 +454,7 @@ namespace DacEqSwitcher
         {
             settle.Dispose();
             fadeStep.Dispose();
-            firmwareCheck.Dispose();
+            answerCheck.Dispose();
             resetStep.Dispose();
             Peq.Dispose();
             connection.Dispose();

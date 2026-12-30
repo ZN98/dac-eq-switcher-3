@@ -22,8 +22,8 @@ namespace DacEqSwitcher.Tests
             { 0x8109, 0 }, { 0x810E, 0 }, { 0x810F, 0 }, { 0x8200, 1 << 16 }, { 0x8300, 4 << 16 }, { 0x7100, 1 }, { 0x1204, 0 }, { 0x1206, 0 }, { 0x1107, 48000 },
             { 0x810B, 0 }, { 0x810C, 0 },
         };
-        readonly uint[] output = { 0, 0, 1, 590, 650, 600, 700, 0, 0, 0, 0, 0, 0 };   // by frame: state, headphones, line out, both, optical, mute
-        readonly uint[] cycle = { 0, 0, 127, 7, 7, 255, 15, 7 };
+        readonly uint[] output = { 0, 0x3F02, 1, 590, 650, 600, 700, 0, 0, 0, 0, 0, 0 };   // by frame: state, headphones, line out, both, optical, mute
+        readonly uint[] cycle = { 0, 0x3F01, 127, 7, 7, 255, 15, 7 };
         readonly Dictionary<uint, uint[]> scenes = new Dictionary<uint, uint[]>();
         static readonly int[] sceneRegisters = { 0x7300, 0x7500, 0x7B00, 0x7C00, 0x810B, 0x810C };
         bool connected;
@@ -175,12 +175,17 @@ namespace DacEqSwitcher.Tests
             }
         }
 
+        public uint Format { set { lock (gate) output[1] = value; } }   // of the outputs and volumes; 2 is the one that is known
+        public int Lost;           // a setting it doesn't tell the next time
+        public int Greeted;        // how often it was asked for everything
         public bool OldFirmware;   // before 16.01, without this command
         void ReportOutput() { if (!OldFirmware) for (int i = 1; i <= 12; i++) Report(Output, output[i], i, 12); }
 
         void ReportAll()
         {
-            foreach (var v in values.Where(v => v.Key != 0x1204 && v.Key != 0x1206)) Report(v.Key, v.Value);
+            Greeted++;
+            foreach (var v in values.Where(v => v.Key != 0x1204 && v.Key != 0x1206 && v.Key != Lost)) Report(v.Key, v.Value);
+            Lost = 0;
             for (int i = 1; i <= 7; i++) Report(Cycle, cycle[i], i, 7);
             ReportOutput();
         }
@@ -284,6 +289,14 @@ namespace DacEqSwitcher.Tests
                         if (count != 12) Mistakes.Add("output frame with count " + count);
                         if (index >= 3 && index <= 6 && value > 990) Mistakes.Add("volume " + value);
                         if (index == 2 && (value & 7) == 0) Mistakes.Add("no output left");
+                        if (index == 2)
+                        {
+                            bool analog = (value & 3) != 0, optical = (value & 4) != 0, isFixed = (value & 8) != 0, wasFixed = (output[2] & 8) != 0;
+                            if (!isFixed && ((value & 32) != 0 ? !optical : !analog)) Mistakes.Add("the volume to control is of an output that is off: " + value);
+                            if ((value & 16) != 0 && (isFixed || !analog || !optical)) Mistakes.Add("linked without both: " + value);
+                            if (isFixed && !wasFixed) output[8] = 1 | (output[2] & 7) << 1 | (output[2] >> 4 & 1) << 4 | (output[2] >> 5 & 1) << 5;   // it remembers how it was before
+                            if (!isFixed) output[8] = 0;
+                        }
                         if (index == ((output[2] & 3) == 3 ? 5 : (output[2] & 3) == 2 ? 3 : 4) && (output[2] & 16) != 0) output[6] = (uint)Math.Max(0, Math.Min(990, output[6] + ((int)value - (int)output[index])));
                         if (SlowMs > 0 && index >= 3 && index <= 6)
                         {

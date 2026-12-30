@@ -123,7 +123,7 @@ namespace DacEqSwitcher.Tests
                 Check.Same(127.0, s["cycOutput"], "outputs to cycle through");
 
                 var every = new[] { "filter:0", "gain:1", "bright:2", "optMode:1", "off:4", "show:1", "arrow:1", "rmute:1", "input:1", "remote:0", "standby:3", "k1:6", "k2:14",
-                    "cycOutput:5", "cycFixed:1", "cycRoute:6", "cycFilter:128", "cycEq:3", "cycScene:3", "optVol:-20", "mute:1", "target:1", "mask:6", "link:1" };
+                    "cycOutput:5", "cycFixed:1", "cycRoute:6", "cycFilter:128", "cycEq:3", "cycScene:3", "optVol:-20", "mute:1", "mask:6", "target:1", "link:1" };
                 foreach (var one in every)
                 {
                     var kv = one.Split(':');

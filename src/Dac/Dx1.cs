@@ -32,8 +32,13 @@ namespace DacEqSwitcher
                   Reset = 0x7F00, ResetOwnEq = 0x8106;
 
         // Frames of the Output block
-        const int OutputFrames = 12, FrameState = 2, FrameHeadphones = 3, FrameLine = 4, FrameBoth = 5, FrameOptical = 6, FrameMute = 7;
+        const int OutputFrames = 12, FrameFormat = 1, FrameState = 2, FrameHeadphones = 3, FrameLine = 4, FrameBoth = 5, FrameOptical = 6, FrameMute = 7, FrameBefore = 8;   // before: how it was before fixed 0 dB
         const int CycleFrames = 7;
+        const int OutputFormat = 2, CycleFormat = 1;   // the first frame of each says how the others are to be read
+        bool cycleKnown = true;
+
+        /// It tells its outputs and volumes in a way that isn't known yet.
+        public bool OtherFormat { get; private set; }
 
         // What Power says; any other number means it is busy, for example with a reset
         const int On = 1, Asleep = 2, ScreenIsOff = 11;
@@ -188,7 +193,7 @@ namespace DacEqSwitcher
             switch (f.Cmd)
             {
                 case Output: return ReadOutput(f, s);
-                case Cycle: return f.Index > 0 && f.Index < cycles.Length && cycles[f.Index] != null && s.Set(cycles[f.Index], v);
+                case Cycle: if (f.Index == FrameFormat) cycleKnown = (f.Value & 255) == CycleFormat; return cycleKnown && f.Index > 0 && f.Index < cycles.Length && cycles[f.Index] != null && s.Set(cycles[f.Index], v);
                 case Power: return s.Set("busy", v == On || v == Asleep || v == ScreenIsOff ? 0 : 1) | s.Set("power", v == Asleep ? 0 : 1);
                 case Balance: return ReadBalance(s, "bal", v);
                 case OpticalBalance: return ReadBalance(s, "optBal", v);
@@ -233,8 +238,10 @@ namespace DacEqSwitcher
             return Frame.Write(cmd, v <= 0 ? -v : v + MostBalance);
         }
 
-        static bool ReadOutput(Frame f, DacState s)
+        bool ReadOutput(Frame f, DacState s)
         {
+            if (f.Index == FrameFormat) OtherFormat = (f.Value & 255) != OutputFormat;
+            if (OtherFormat) return false;
             switch (f.Index)
             {
                 case FrameState:
@@ -250,6 +257,9 @@ namespace DacEqSwitcher
                 case FrameBoth: return ReadVolume(s, "volBoth", f.Value) && ShowVolume(s);
                 case FrameOptical: return ReadVolume(s, "optVol", f.Value);
                 case FrameMute: return s.Set("mute", (f.Value & 3) != 0 ? 1 : 0);
+                case FrameBefore:
+                    bool known = (f.Value & 1) != 0;
+                    return s.Set("maskBefore", known ? f.Value >> 1 & 7 : 0) | s.Set("linkBefore", known ? f.Value >> 4 & 1 : 0);
                 default: return false;
             }
         }

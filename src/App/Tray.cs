@@ -40,6 +40,7 @@ namespace DacEqSwitcher
             app.Notifications.Notice += (title, text) => icon.ShowBalloonTip(NoticeMs, title, text, ToolTipIcon.None);
             messages = new WindowsMessages();
             messages.DevicesChanged += app.DevicesChanged;
+            messages.Resumed += app.Resumed;
             messages.TimeChanged += app.RunRules;
             messages.Locked += locked => around.Locked = locked;
             trim = new Later(Memory.Trim);
@@ -86,7 +87,7 @@ namespace DacEqSwitcher
 
         EqPlayback Eq => app.Playback;
 
-        string Away => app.Dac.Problem == DacProblem.NotSupported ? "DAC not supported" : app.Dac.Problem == DacProblem.InUse ? "DAC in use by another program" : app.Dac.Problem == DacProblem.OldFirmware ? "DAC firmware not supported" : "DAC not connected";
+        string Away => app.Dac.Problem == DacProblem.NotSupported ? "DAC not supported" : app.Dac.Problem == DacProblem.InUse ? "DAC in use by another program" : app.Dac.Problem == DacProblem.OldFirmware || app.Dac.Problem == DacProblem.NewFirmware ? "DAC firmware not supported" : "DAC not connected";
 
         string Status => (app.Dac.Paused ? "Paused" : app.Dac.Connected && app.Dac.Problem == DacProblem.None ? app.Audio.Model : Away) + ": " + (!Eq.On ? app.Menu.EqSwitch + " off" : Eq.Local ? "Local PEQ profile EQ" + Eq.PeqToUse : "EAPO profile " + EqStore.Title(Eq.Selected));
 
@@ -190,9 +191,9 @@ namespace DacEqSwitcher
     sealed class WindowsMessages : NativeWindow
     {
         const int DeviceChange = 0x0219, PowerBroadcast = 0x0218, TimeChange = 0x001E, SessionChange = 0x02B1;
-        const int Resumed = 0x12, SessionLock = 7, SessionUnlock = 8;
+        const int Awake = 0x12, SessionLock = 7, SessionUnlock = 8;
 
-        public event Action DevicesChanged, TimeChanged;
+        public event Action DevicesChanged, Resumed, TimeChanged;
         public event Action<bool> Locked;
 
         public WindowsMessages()
@@ -204,7 +205,8 @@ namespace DacEqSwitcher
         protected override void WndProc(ref Message m)
         {
             long what = m.WParam.ToInt64();
-            if (m.Msg == DeviceChange || m.Msg == PowerBroadcast && what == Resumed) DevicesChanged?.Invoke();
+            if (m.Msg == DeviceChange) DevicesChanged?.Invoke();
+            else if (m.Msg == PowerBroadcast && what == Awake) Resumed?.Invoke();
             else if (m.Msg == TimeChange) TimeChanged?.Invoke();
             else if (m.Msg == SessionChange && (what == SessionLock || what == SessionUnlock)) Locked?.Invoke(what == SessionLock);
             base.WndProc(ref m);

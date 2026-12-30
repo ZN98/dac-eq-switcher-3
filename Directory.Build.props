@@ -5,7 +5,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <LangVersion>7.3</LangVersion>
     <RootNamespace>DacEqSwitcher</RootNamespace>
-    <Version>3.2.1</Version>
+    <Version>3.2.2</Version>
     <Company>ZN98</Company>
     <Product>DAC Control</Product>
     <Copyright>Copyright 2026 ZN98</Copyright>

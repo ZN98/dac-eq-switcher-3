@@ -5,7 +5,7 @@ using System.Linq;
 namespace DacEqSwitcher
 {
     /// Why the DAC can't be used. None: no DAC is plugged in.
-    enum DacProblem { None, NotSupported, InUse, NotRecognized, OldFirmware }
+    enum DacProblem { None, NotSupported, InUse, NotRecognized, OldFirmware, NewFirmware }
 
     /// A DAC is plugged in, but can't be controlled now.
     sealed class DacUnavailableException : Exception

@@ -15,6 +15,7 @@ namespace DacEqSwitcher.Tests
             LocalPeqBackup(loop);
             Finding(loop);
             OldFirmware(loop);
+            LikeToppingHome(loop);
             LocalPeqOrder(loop);
             LinkedVolumes(loop);
             RulesOfABackup(loop);
@@ -214,6 +215,83 @@ namespace DacEqSwitcher.Tests
                 loop.Until(() => t.App.Dac.Known);
                 loop.For(4500);
                 Check.Same(DacProblem.None, t.App.Dac.Problem, "and it works after an update");
+            }
+        }
+
+        /// What TOPPING Home takes care of too.
+        static void LikeToppingHome(Loop loop)
+        {
+            Func<TestApp, string> outputs = a => FormattableString.Invariant($"{a.App.Dac.State["mask"]} {a.App.Dac.State["target"]} {a.App.Dac.State["link"]} {a.App.Dac.State["fixed"]}");
+            using (var t = new TestApp(loop))
+            {
+                // the volume to control goes along with the outputs
+                t.App.Actions.Change("outs", 4.0);
+                t.Settle();
+                Check.Same("4 1 0 0 36", outputs(t) + " " + (t.Sim.OutputFrame(2) & 63), "only optical: its volume is controlled");
+                t.App.Actions.Change("outs", 5.0);
+                t.Settle();
+                Check.Same("5 1 0 0", outputs(t), "it stays when line out comes on too");
+                t.App.Actions.Change("outs", 2.0);
+                t.Settle();
+                Check.Same("2 0 0 0", outputs(t), "and goes back without optical");
+                t.App.Actions.Change("outs", 5.0);
+                t.App.Rules.Replace(new List<Rule> { t.Rule("Optical", "run", "x", "outs", 4) });
+                t.Settle();
+                t.Around.True.Add("x");
+                t.App.RunRules();
+                t.Settle();
+                Check.Same("4 1 0 0", outputs(t), "also with a rule");
+                t.Around.True.Clear();
+                t.App.RunRules();
+                t.Settle();
+                Check.Same("5 0 0 0", outputs(t), "which puts it back when it ends");
+                t.App.Rules.Replace(new List<Rule>());
+
+                // a snapshot from before, with an output that is off as the volume to control
+                t.App.Actions.Change("outs", 4.0);
+                t.Settle();
+                t.App.Snapshots.Save("Optical");
+                t.App.Settings.Snapshots.Single().Dac["target"] = 0;
+                t.App.Actions.Change("outs", 1.0);
+                t.Settle();
+                t.App.Snapshots.Recall("Optical");
+                loop.For(1500);
+                Check.Same("4 1 0 0 Optical", outputs(t) + " " + t.App.Actions.CurrentSnapshot, "an older snapshot still works");
+
+                // after the PC slept
+                int greeted = t.Sim.Greeted;
+                t.App.Resumed();
+                t.Settle();
+                Check.That(t.Sim.Greeted > greeted && t.App.Dac.Known, "after sleep the DAC is asked for everything again");
+            }
+            using (var t = new TestApp(loop, false))
+            {
+                // fixed 0 dB from before the app was started
+                t.Sim.TurnedOutputTo(8, 1 | 7 << 1 | 1 << 4);
+                t.Sim.TurnedOutputTo(2, 5 | 8);
+                t.App.Start();
+                loop.Until(() => t.App.Dac.Known);
+                t.Settle();
+                t.App.Actions.Change("fixed", 0.0);
+                t.Settle();
+                Check.Same("7 0 1 0", outputs(t), "fixed 0 dB off: the outputs from before it, which the DAC remembers");
+            }
+            using (var t = new TestApp(loop, false))
+            {
+                t.Sim.Lost = 0x7C00;
+                t.App.Start();
+                loop.Until(() => t.App.Dac.Known);
+                Check.That(!t.App.Dac.State.Has("optMode") && !t.App.Actions.Of("optMode").Works(), "a setting that is missing can't be used");
+                Check.That(loop.Until(() => t.App.Dac.State.Has("optMode"), 6000), "and is asked for again");
+                loop.For(9000);
+                Check.Same(2, t.Sim.Greeted, "but not once everything is there");
+            }
+            using (var t = new TestApp(loop, false))
+            {
+                t.Sim.Format = 3;
+                t.App.Start();
+                Check.That(loop.Until(() => t.App.Dac.Problem == DacProblem.NewFirmware, 8000) && !t.App.Dac.Known, "firmware that tells its outputs in another way is left alone");
+                Check.Same(t.Sim.Written, 2, "and nothing is changed");
             }
         }
 
