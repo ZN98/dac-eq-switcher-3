@@ -14,6 +14,7 @@ namespace DacEqSwitcher.Tests
             RecycleBins(loop);
             LocalPeqBackup(loop);
             Finding(loop);
+            OldFirmware(loop);
             LocalPeqOrder(loop);
             LinkedVolumes(loop);
             RulesOfABackup(loop);
@@ -193,6 +194,26 @@ namespace DacEqSwitcher.Tests
                 t.App.Dac.Look();
                 Check.That(loop.Until(() => t.App.Dac.Known, 3000), "but a DAC that is plugged in is found");
                 t.Settle();
+            }
+        }
+
+        /// One that never tells its volume says why nothing works, until it is updated.
+        static void OldFirmware(Loop loop)
+        {
+            using (var t = new TestApp(loop, false))
+            {
+                t.Sim.OldFirmware = true;
+                t.App.Start();
+                Check.That(loop.Until(() => t.App.Dac.Problem == DacProblem.OldFirmware, 8000) && t.App.Dac.Connected && !t.App.Dac.Known, "firmware that is too old is recognized");
+                t.Sim.Unplugged = true;
+                t.App.Dac.Look();
+                Check.That(loop.Until(() => !t.App.Dac.Connected) && t.App.Dac.Problem == DacProblem.None, "nothing is said about it once it is unplugged");
+                t.Sim.OldFirmware = false;
+                t.Sim.Unplugged = false;
+                t.App.Dac.Look();
+                loop.Until(() => t.App.Dac.Known);
+                loop.For(4500);
+                Check.Same(DacProblem.None, t.App.Dac.Problem, "and it works after an update");
             }
         }
 

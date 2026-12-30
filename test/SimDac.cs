@@ -175,7 +175,8 @@ namespace DacEqSwitcher.Tests
             }
         }
 
-        void ReportOutput() { for (int i = 1; i <= 12; i++) Report(Output, output[i], i, 12); }
+        public bool OldFirmware;   // before 16.01, without this command
+        void ReportOutput() { if (!OldFirmware) for (int i = 1; i <= 12; i++) Report(Output, output[i], i, 12); }
 
         void ReportAll()
         {

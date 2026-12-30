@@ -70,7 +70,11 @@ export const idle = {
 };
 
 /* What keeps the DAC away, by the name the app gives it. Anything else is not connected: unplugged, off, or not answering. */
-const PROBLEMS = { NotSupported: ['DAC not supported', 'Not supported'], InUse: ['DAC in use by another program', 'In use'] };
+const PROBLEMS = {
+  NotSupported: ['DAC not supported', 'Not supported'],
+  InUse: ['DAC in use by another program', 'In use'],
+  OldFirmware: ['DAC firmware not supported. Update it with TOPPING Home.', 'Not supported'],
+};
 const problem = () => PROBLEMS[S.dac.problem] ?? ['DAC not connected', 'Not connected'];
 
 /** Why nothing that needs the DAC works. */

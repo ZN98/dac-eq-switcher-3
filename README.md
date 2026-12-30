@@ -197,7 +197,7 @@ The menu of the tray icon is customizable. Each item performs one or more action
 | | Support |
 |:--|:--|
 | **Operating system** | Windows 10 or 11, 64-bit |
-| **TOPPING DX1 II** | All functions |
+| **TOPPING DX1 II** | All functions. Requires firmware V16.01.23.01 or later, which can be installed with [TOPPING Home](https://home.toppingaudio.com). |
 | **TOPPING DX5 II** | All functions except Local PEQ. Only tested with a simulated DAC. |
 | **Connection** | USB |
 | **Equalizer APO** | Only required for EAPO profiles |

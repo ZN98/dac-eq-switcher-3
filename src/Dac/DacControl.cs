@@ -24,7 +24,8 @@ namespace DacEqSwitcher
 
         readonly DacConnection connection;
         readonly DacState said = new DacState();
-        readonly Later settle, fadeStep, resetStep;
+        const int AnswerAllMs = 4000;  // after connecting, for the DAC to tell its settings
+        readonly Later settle, fadeStep, resetStep, firmwareCheck;
         readonly HashSet<(string Key, double Value)> previousVolumes = new HashSet<(string, double)>();
         bool linkAfterFade, linkedByRule;
         int recalls;
@@ -71,6 +72,7 @@ namespace DacEqSwitcher
             settle = new Later(Settle);
             fadeStep = new Later(FadeStep);
             resetStep = new Later(ResetStep);
+            firmwareCheck = new Later(CheckFirmware);
             Peq = new LocalPeqDevice(connection, State, said, () => { own.Add("peq"); settle.Start(SettleMs); });
         }
 
@@ -113,6 +115,7 @@ namespace DacEqSwitcher
             Scene = 0;
             sceneMark = null;
             connectedAt = Environment.TickCount;
+            firmwareCheck.Start(AnswerAllMs);
             Changed?.Invoke(true);
         }
 
@@ -121,8 +124,18 @@ namespace DacEqSwitcher
             Problem = problem;
             StopFade();
             resetStep.Stop();
+            firmwareCheck.Stop();
             Peq.Connect(null);
             Connected = false;
+            Changed?.Invoke(true);
+        }
+
+        /// A DX1 II before firmware 16.01 has other commands for its outputs and volumes. It answers, but never says anything about these.
+        void CheckFirmware()
+        {
+            if (!(Model is Dx1) || !said.Has("power") || said.Has("vol")) return;
+            Problem = DacProblem.OldFirmware;
+            Log.Write("DAC: the firmware is not supported");
             Changed?.Invoke(true);
         }
 
@@ -418,6 +431,7 @@ namespace DacEqSwitcher
         {
             settle.Dispose();
             fadeStep.Dispose();
+            firmwareCheck.Dispose();
             resetStep.Dispose();
             Peq.Dispose();
             connection.Dispose();
