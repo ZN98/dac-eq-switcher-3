@@ -86,7 +86,9 @@ namespace DacEqSwitcher
 
         EqPlayback Eq => app.Playback;
 
-        string Status => (app.Dac.Paused ? "Paused" : app.Dac.Connected ? app.Audio.Model : "DAC not connected") + ": " + (!Eq.On ? app.Menu.EqSwitch + " off" : Eq.Local ? "Local PEQ profile EQ" + Eq.PeqToUse : "EAPO profile " + EqStore.Title(Eq.Selected));
+        string Away => app.Dac.Problem == DacProblem.NotSupported ? "DAC not supported" : app.Dac.Problem == DacProblem.InUse ? "DAC in use by another program" : "DAC not connected";
+
+        string Status => (app.Dac.Paused ? "Paused" : app.Dac.Connected ? app.Audio.Model : Away) + ": " + (!Eq.On ? app.Menu.EqSwitch + " off" : Eq.Local ? "Local PEQ profile EQ" + Eq.PeqToUse : "EAPO profile " + EqStore.Title(Eq.Selected));
 
         void ToggleEq()
         {

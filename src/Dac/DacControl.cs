@@ -46,6 +46,9 @@ namespace DacEqSwitcher
         public DacModel Model { get; private set; }
         public bool Connected { get; private set; }
 
+        /// Why it isn't connected.
+        public DacProblem Problem { get; private set; }
+
         /// The scene in use: the one last recalled or saved, until one of its settings other than a volume changes. 0: none.
         public int Scene { get; private set; }
 
@@ -98,6 +101,7 @@ namespace DacEqSwitcher
         {
             Model = model;
             Connected = true;
+            Problem = DacProblem.None;
             said.Clear();
             State.Clear();
             own.Clear();
@@ -112,8 +116,9 @@ namespace DacEqSwitcher
             Changed?.Invoke(true);
         }
 
-        void OnDisconnected()
+        void OnDisconnected(DacProblem problem)
         {
+            Problem = problem;
             StopFade();
             resetStep.Stop();
             Peq.Connect(null);

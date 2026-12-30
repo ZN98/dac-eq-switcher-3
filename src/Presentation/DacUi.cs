@@ -46,7 +46,7 @@ namespace DacEqSwitcher
             state["dac"] = new Obj
             {
                 ["name"] = audio.Model, ["kind"] = model?.Kind ?? "dx1", ["scenes"] = model?.Scenes ?? 3, ["page"] = model?.Page?.ToList(),
-                ["on"] = dac.Known, ["paused"] = dac.Paused, ["scene"] = dac.Scene, ["firmware"] = settings.Firmware, ["newFirmware"] = updates.NewFirmware,
+                ["on"] = dac.Known, ["paused"] = dac.Paused, ["problem"] = dac.Problem.ToString(), ["scene"] = dac.Scene, ["firmware"] = settings.Firmware, ["newFirmware"] = updates.NewFirmware,
             };
             state["v"] = values;
             var settingsOf = new Obj();

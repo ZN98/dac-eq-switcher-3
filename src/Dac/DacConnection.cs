@@ -18,6 +18,7 @@ namespace DacEqSwitcher
         const int LevelMs = 40;          // how loud it is is passed on this often at most
         const int NoAnswerMs = 5000;     // this long after a question without an answer: reconnect
         const int RetryMs = 3000;        // after an error
+        const int LongestRetryMs = 30000;   // while a DAC is plugged in that Windows doesn't say enough about, less and less often
         const int QuietAfterMs = 2000;   // the DAC may send empty reports all the time; once it has nothing to say,
         const int BusyReadMs = 10, QuietReadMs = 30;   // they are left in Windows' buffer, which is emptied this often
 
@@ -33,7 +34,7 @@ namespace DacEqSwitcher
 
         /// All raised on the main thread.
         public event Action<DacModel> Connected;
-        public event Action Disconnected;
+        public event Action<DacProblem> Disconnected;
         public event Action<List<Frame>> Received;
         public event Action<Levels> LevelsRead;
 
@@ -75,9 +76,12 @@ namespace DacEqSwitcher
 
         void Run()
         {
+            int tries = 0;
+            string told = null;
             while (!stopping)
             {
-                bool error = false;
+                int retry = Timeout.Infinite;   // until Windows reports a change
+                var problem = DacProblem.None;
                 if (!paused)
                 {
                     try
@@ -85,22 +89,32 @@ namespace DacEqSwitcher
                         using (var link = open(out var model))
                             if (link != null)
                             {
+                                tries = 0;
+                                told = null;
                                 Log.Write("Connected to the " + model.Name);
                                 lock (outbox) { outbox.Clear(); talking = sending = true; }
                                 main.Post(_ => Connected?.Invoke(model), null);
                                 Talk(link, model);
                             }
                     }
+                    catch (DacUnavailableException ex)
+                    {
+                        problem = ex.Problem;
+                        if (problem == DacProblem.InUse) retry = RetryMs;
+                        if (problem == DacProblem.NotRecognized) retry = Math.Min(++tries * RetryMs, LongestRetryMs);
+                        if (told != ex.Message) Log.Write("DAC: " + ex.Message);
+                        told = ex.Message;
+                    }
                     catch (Exception ex)
                     {
-                        error = true;
+                        retry = RetryMs;
                         Log.Write("DAC: " + ex.Message);
                     }
                 }
                 lock (outbox) talking = sending = false;
                 if (stopping) return;
-                main.Post(_ => Disconnected?.Invoke(), null);
-                wake.WaitOne(error ? RetryMs : Timeout.Infinite);
+                main.Post(_ => Disconnected?.Invoke(problem), null);
+                if (wake.WaitOne(retry)) tries = 0;   // something changed, so it can be there soon
             }
         }
 

@@ -1189,6 +1189,13 @@ def reasons(app, shots):
     go(app, 'home')
     app.wait(1200)
     check(page.inner_text('#away b') == 'DAC not connected' and page.is_hidden('#away button'), 'Home says so')
+    for problem, said, short in (('NotSupported', 'DAC not supported', 'Not supported'), ('InUse', 'DAC in use by another program', 'In use'), ('NotRecognized', 'DAC not connected', 'Not connected')):
+        app.tell(f'!problem {problem}')
+        app.wait()
+        check((page.inner_text('#away b'), page.inner_text('#dacState')) == (said, short), f'{problem}: {page.inner_text("#away b")}')
+        snap(app, shots, f'away-{problem}')
+    app.tell('!problem None')
+    app.wait()
     snap(app, shots, 'away-home')
     app.tell('!plug in')
     app.wait(1000)

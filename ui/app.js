@@ -2,7 +2,7 @@
 
 import { $, $$, explain, note } from './dom.js';
 import { listen, send } from './host.js';
-import { S, kiloHertz, namesOf, whyAway } from './state.js';
+import { S, awayShort, kiloHertz, namesOf, whyAway } from './state.js';
 import * as home from './home.js';
 import * as dac from './dac.js';
 import * as eq from './eq.js';
@@ -22,7 +22,7 @@ function renderFoot() {
   const { dac: device, v } = S;
   $('#dacName').textContent = device.name ?? 'DAC';
   const rate = v.rate ? kiloHertz(v.rate) : '';
-  $('#dacState').textContent = device.paused ? 'Paused' : !device.on ? 'Not connected' : v.power ? rate : 'Standby';
+  $('#dacState').textContent = device.paused ? 'Paused' : !device.on ? awayShort() : v.power ? rate : 'Standby';
   $('#dacStat').classList.toggle('off', !device.on || !v.power);
   $('#dacRate').textContent = device.paused ? 'Paused' : !device.on ? 'No DAC' : v.power ? rate : 'Standby';
   settings.renderStatus();

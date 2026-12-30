@@ -26,7 +26,6 @@ namespace DacEqSwitcher
     sealed class HidLink : IDacLink
     {
         const int VendorId = 0x152A;          // Thesycon, used by TOPPING
-        const int ControlUsagePage = 1;       // the DAC also has an interface for media keys
         const int DriverBuffer = 512;         // reports; Windows drops the oldest when it is full
 
         readonly SafeFileHandle handle;
@@ -43,35 +42,59 @@ namespace DacEqSwitcher
             outBuffer = Marshal.AllocHGlobal(outLength);
         }
 
-        /// Opens the first supported DAC. Null if none is connected; throws if it's in use by another program.
+        /// Opens the first supported DAC. Null if none is connected; throws if there is one that can't be used.
         public static IDacLink Open(out DacModel model)
         {
             model = null;
-            int error = 0;
+            var all = Interfaces();
+            bool taken = false;
+            foreach (var control in DacFinder.Controls(all))
+            {
+                var h = CreateFile(control.Path, GenericRead | GenericWrite, ShareAll, IntPtr.Zero, OpenExisting, FlagOverlapped, IntPtr.Zero);
+                if (h.IsInvalid)
+                {
+                    int error = Marshal.GetLastWin32Error();
+                    taken |= error == AccessDenied || error == SharingViolation;
+                    h.Dispose();
+                    continue;
+                }
+                HidD_SetNumInputBuffers(h, DriverBuffer);
+                Log.Write("USB: " + control);
+                model = DacModel.For(control.Product);
+                return new HidLink(h, control.InputLength, control.OutputLength);
+            }
+            var problem = taken ? DacProblem.InUse : DacFinder.ProblemOf(all);
+            if (problem == DacProblem.None) return null;
+            throw new DacUnavailableException(problem, problem + ": " + DacFinder.Describe(all));
+        }
+
+        /// Everything from this maker of USB chips, which is also in DACs of other brands.
+        static List<HidInterface> Interfaces()
+        {
+            var all = new List<HidInterface>();
             foreach (var path in Paths())
             {
                 if (path.IndexOf("vid_" + VendorId.ToString("x4"), StringComparison.OrdinalIgnoreCase) < 0) continue;
                 using (var probe = CreateFile(path, 0, ShareAll, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero))
                 {
+                    var found = new HidInterface { Path = path };
+                    all.Add(found);
                     if (probe.IsInvalid) continue;
-                    var found = DacModel.For(Product(probe) ?? ProductByOpening(path));
-                    if (found == null || !Caps(probe, out var caps)) continue;
-                    if (caps.UsagePage != ControlUsagePage || caps.InputLength <= Frame.Length || caps.OutputLength <= Frame.Length) continue;
-                    var h = CreateFile(path, GenericRead | GenericWrite, ShareAll, IntPtr.Zero, OpenExisting, FlagOverlapped, IntPtr.Zero);
-                    model = found;
-                    if (h.IsInvalid) { error = Marshal.GetLastWin32Error(); h.Dispose(); continue; }
-                    HidD_SetNumInputBuffers(h, DriverBuffer);
-                    return new HidLink(h, caps.InputLength, caps.OutputLength);
+                    found.Product = Product(probe) ?? ProductByOpening(path);
+                    if (!Caps(probe, out var caps)) continue;
+                    found.UsagePage = caps.UsagePage;
+                    found.Usage = caps.Usage;
+                    found.InputLength = caps.InputLength;
+                    found.OutputLength = caps.OutputLength;
                 }
             }
-            if (error != 0) throw new Win32Exception(error);
-            return null;
+            return all;
         }
 
         static string Product(SafeFileHandle h)
         {
             var text = new byte[256];
-            return HidD_GetProductString(h, text, text.Length) ? Encoding.Unicode.GetString(text).Split('\0')[0] : null;
+            return HidD_GetProductString(h, text, text.Length) && text[0] + text[1] != 0 ? Encoding.Unicode.GetString(text).Split('\0')[0] : null;
         }
 
         /// Some systems only give the name to a program that could also use the device.
@@ -181,7 +204,7 @@ namespace DacEqSwitcher
 
         // -------------------------------------------------------------- Windows --
         const uint GenericRead = 0x80000000, GenericWrite = 0x40000000, ShareAll = 3, OpenExisting = 3, FlagOverlapped = 0x40000000;
-        const int PresentInterfaces = 0x12, IoPending = 997, Cancelled = 995;
+        const int PresentInterfaces = 0x12, IoPending = 997, Cancelled = 995, AccessDenied = 5, SharingViolation = 32;
 
         [StructLayout(LayoutKind.Sequential)]
         struct DeviceInterface { public int Size; public Guid Class; public int Flags; public IntPtr Reserved; }

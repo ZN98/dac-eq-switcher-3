@@ -98,6 +98,8 @@ namespace DacEqSwitcher.Tests
         uint micChanges;
 
         public bool Unplugged;
+        public DacProblem Problem;   // it is plugged in, but can't be used
+        public int Looks;            // how often it was looked for
         public readonly List<string> Mistakes = new List<string>();
         public int Written;
 
@@ -110,6 +112,8 @@ namespace DacEqSwitcher.Tests
 
         public static IDacLink Open(SimDac dac, out DacModel model)
         {
+            if (dac != null) dac.Looks++;
+            if (dac != null && dac.Problem != DacProblem.None) throw new DacUnavailableException(dac.Problem, "a test");
             model = dac == null || dac.Unplugged ? null : new Dx1();
             if (model == null) return null;
             dac.connected = false;

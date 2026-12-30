@@ -69,8 +69,13 @@ export const idle = {
   target: (v) => !both(v) || v.fixed || v.link,
 };
 
-/** Why nothing that needs the DAC works. It holds for all of it: unplugged, off, or plugged in but not answering. */
-export const whyAway = () => (S.dac.paused ? 'DAC Control is paused' : 'DAC not connected');
+/* What keeps the DAC away, by the name the app gives it. Anything else is not connected: unplugged, off, or not answering. */
+const PROBLEMS = { NotSupported: ['DAC not supported', 'Not supported'], InUse: ['DAC in use by another program', 'In use'] };
+const problem = () => PROBLEMS[S.dac.problem] ?? ['DAC not connected', 'Not connected'];
+
+/** Why nothing that needs the DAC works. */
+export const whyAway = () => (S.dac.paused ? 'DAC Control is paused' : problem()[0]);
+export const awayShort = () => problem()[1];
 
 /* Balance in dB: to the left below 0, to the right above. */
 export const MOST_BALANCE = 9.5;

@@ -13,6 +13,7 @@ namespace DacEqSwitcher.Tests
             SettingsFile();
             RecycleBins(loop);
             LocalPeqBackup(loop);
+            Finding(loop);
             LocalPeqOrder(loop);
             LinkedVolumes(loop);
             RulesOfABackup(loop);
@@ -149,6 +150,49 @@ namespace DacEqSwitcher.Tests
                     try { t.App.Transfer.Restore(file, true); } catch (IOException) { said = true; }
                     Check.That(said && t.App.Settings.Rules.Count == 1, "without the DAC nothing is restored halfway");
                 }
+            }
+        }
+
+        /// Which of the connections of a USB device is used, and what happens if there is none.
+        static void Finding(Loop loop)
+        {
+            Func<string, int, int, int, HidInterface> of = (name, page, usage, length) => new HidInterface { Path = name + page, Product = name, UsagePage = page, Usage = usage, InputLength = length, OutputLength = length };
+            var keys = of("DX1 II", 12, 1, 3);
+            var usual = of("DX1 II", 1, 0, 17);
+            var other = of("DX1 II", 0xFF00, 1, 17);
+            Func<HidInterface[], string> found = all => string.Join(" ", DacFinder.Controls(all).Select(i => i.UsagePage.ToString("X")));
+            Check.Same("1", found(new[] { keys, usual }), "the usual control of a DX1 II");
+            Check.Same("FF00", found(new[] { keys, other }), "the other one");
+            Check.Same("1 FF00", found(new[] { other, keys, usual }), "the usual one goes first");
+            Check.Same("", found(new[] { keys, of("DX1 II", 0xFF00, 2, 17), of("DX1 II", 0xFF00, 1, 65), of("DX5 II", 0xFF00, 1, 17), of("E50 II", 1, 0, 17), of(null, 1, 0, 17) }), "nothing that isn't certain");
+            foreach (var name in new[] { "DX1 II", "DX1\u2161", "TOPPING DX1 II", "Topping DX1-II", "DX1_II" }) Check.That(DacModel.For(name) is Dx1, "the name " + name);
+            Check.That(DacModel.For("DX1") == null && DacModel.For("DX3 Pro+") == null && DacModel.For(null) == null, "other models are not taken for it");
+            Check.Same("None NotRecognized NotRecognized NotSupported", string.Join(" ", DacFinder.ProblemOf(new HidInterface[0]), DacFinder.ProblemOf(new[] { keys }),
+                DacFinder.ProblemOf(new[] { of("E50 II", 1, 0, 17), of(null, 0, 0, 0) }), DacFinder.ProblemOf(new[] { of("E50 II", 1, 0, 17) })), "why there is none");
+
+            foreach (var problem in new[] { DacProblem.NotRecognized, DacProblem.InUse })
+                using (var t = new TestApp(loop, false))
+                {
+                    t.Sim.Problem = problem;
+                    t.App.Start();
+                    Check.That(loop.Until(() => t.App.Dac.Problem == problem) && !t.App.Dac.Connected, "it says why: " + problem);
+                    t.Sim.Problem = DacProblem.None;
+                    Check.That(loop.Until(() => t.App.Dac.Known, 5000) && t.App.Dac.Problem == DacProblem.None, "and it is found later without plugging it in again: " + problem);
+                    t.Settle();
+                }
+            using (var t = new TestApp(loop, false))
+            {
+                t.Sim.Problem = DacProblem.NotSupported;
+                t.App.Start();
+                loop.Until(() => t.App.Dac.Problem == DacProblem.NotSupported);
+                loop.For(300);
+                int looks = t.Sim.Looks;
+                loop.For(3500);
+                Check.Same(looks, t.Sim.Looks, "another model is not looked at again and again");
+                t.Sim.Problem = DacProblem.None;
+                t.App.Dac.Look();
+                Check.That(loop.Until(() => t.App.Dac.Known, 3000), "but a DAC that is plugged in is found");
+                t.Settle();
             }
         }
 

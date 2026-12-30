@@ -81,6 +81,7 @@ namespace DacEqSwitcher.Tests
                 case "keeps": test.Sim.KeepsPeqs = rest == "on"; break;
                 case "slow": test.Sim.SlowMs = int.Parse(rest); break;
                 case "clip": test.Sim.Play(true); break;
+                case "problem": test.Sim.Problem = (DacProblem)Enum.Parse(typeof(DacProblem), rest); test.App.Dac.Look(); break;
                 case "plug": test.Sim.Unplugged = rest == "out"; test.App.Dac.Look(); break;
                 case "running": test.Around.True.Clear(); if (rest != "") test.Around.True.Add(rest); test.App.RunRules(); break;
                 case "idle": new Waiting(test.App, () => Post("{\"idle\":true}")); break;
