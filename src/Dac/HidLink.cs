@@ -20,6 +20,9 @@ namespace DacEqSwitcher
         int Read(byte[] buffer, WaitHandle wake, int timeoutMs);
 
         void Write(byte[] frame);
+
+        /// It said something that makes sense.
+        void Answered();
     }
 
     /// The DAC's control interface over USB HID.
@@ -35,6 +38,10 @@ namespace DacEqSwitcher
 
         public int ReportLength => inLength;
 
+        static string silent;   // the path of the last one that never answered
+        string path;
+        public void Answered() { if (silent == path) silent = null; path = null; }
+
         HidLink(SafeFileHandle handle, int inLength, int outLength)
         {
             this.handle = handle; this.inLength = inLength; this.outLength = outLength;
@@ -48,7 +55,7 @@ namespace DacEqSwitcher
             model = null;
             var all = Interfaces();
             bool taken = false;
-            foreach (var control in DacFinder.Controls(all))
+            foreach (var control in DacFinder.Controls(all, silent))
             {
                 var h = CreateFile(control.Path, GenericRead | GenericWrite, ShareAll, IntPtr.Zero, OpenExisting, FlagOverlapped, IntPtr.Zero);
                 if (h.IsInvalid)
@@ -61,7 +68,7 @@ namespace DacEqSwitcher
                 HidD_SetNumInputBuffers(h, DriverBuffer);
                 Log.Write("USB: " + control);
                 model = DacModel.For(control.Product);
-                return new HidLink(h, control.InputLength, control.OutputLength);
+                return new HidLink(h, control.InputLength, control.OutputLength) { path = control.Path };
             }
             var problem = taken ? DacProblem.InUse : DacFinder.ProblemOf(all);
             if (problem == DacProblem.None) return null;
@@ -180,6 +187,7 @@ namespace DacEqSwitcher
 
         public void Dispose()
         {
+            if (path != null) silent = path;
             handle.Dispose();
             Marshal.FreeHGlobal(inBuffer);
             Marshal.FreeHGlobal(outBuffer);

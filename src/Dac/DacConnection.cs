@@ -5,6 +5,11 @@ using System.Threading;
 
 namespace DacEqSwitcher
 {
+    sealed class NoAnswerException : Exception
+    {
+        public NoAnswerException() : base("It doesn't answer") { }
+    }
+
     /// Finds the DAC, keeps one connection to it and passes messages both ways, on a thread of its own.
     /// That thread sleeps until the DAC says something, the app has something to send, or Windows reports
     /// that a device was plugged in. What the DAC says is handed over on the app's main thread.
@@ -18,7 +23,7 @@ namespace DacEqSwitcher
         const int LevelMs = 40;          // how loud it is is passed on this often at most
         const int NoAnswerMs = 5000;     // this long after a question without an answer: reconnect
         const int RetryMs = 3000;        // after an error
-        const int LongestRetryMs = 30000;   // while a DAC is plugged in that Windows doesn't say enough about, less and less often
+        const int LongestRetryMs = 60000;   // while there is none that can be used: less and less often, in case Windows didn't report it
         const int QuietAfterMs = 2000;   // the DAC may send empty reports all the time; once it has nothing to say,
         const int BusyReadMs = 10, QuietReadMs = 30;   // they are left in Windows' buffer, which is emptied this often
 
@@ -80,7 +85,8 @@ namespace DacEqSwitcher
             string told = null;
             while (!stopping)
             {
-                int retry = Timeout.Infinite;   // until Windows reports a change
+                int retry = RetryMs;
+                bool found = false;
                 var problem = DacProblem.None;
                 if (!paused)
                 {
@@ -89,7 +95,7 @@ namespace DacEqSwitcher
                         using (var link = open(out var model))
                             if (link != null)
                             {
-                                tries = 0;
+                                found = true;
                                 told = null;
                                 Log.Write("Connected to the " + model.Name);
                                 lock (outbox) { outbox.Clear(); talking = sending = true; }
@@ -100,20 +106,22 @@ namespace DacEqSwitcher
                     catch (DacUnavailableException ex)
                     {
                         problem = ex.Problem;
-                        if (problem == DacProblem.InUse) retry = RetryMs;
-                        if (problem == DacProblem.NotRecognized) retry = Math.Min(++tries * RetryMs, LongestRetryMs);
                         if (told != ex.Message) Log.Write("DAC: " + ex.Message);
                         told = ex.Message;
                     }
                     catch (Exception ex)
                     {
-                        retry = RetryMs;
-                        Log.Write("DAC: " + ex.Message);
+                        if (ex is NoAnswerException) problem = DacProblem.NotAnswering;
+                        if (told != ex.Message) Log.Write("DAC: " + ex.Message);
+                        told = ex.Message;
                     }
                 }
                 lock (outbox) talking = sending = false;
                 if (stopping) return;
                 main.Post(_ => Disconnected?.Invoke(problem), null);
+                if (paused) retry = Timeout.Infinite;
+                else if (!found && problem != DacProblem.InUse) retry = Math.Min(++tries * RetryMs, LongestRetryMs);
+                else tries = 0;
                 if (wake.WaitOne(retry)) tries = 0;   // something changed, so it can be there soon
             }
         }
@@ -123,6 +131,7 @@ namespace DacEqSwitcher
             var buffer = new byte[link.ReportLength * ReportsPerRead];
             SendAll(link, model.Hello());
             int polled = Environment.TickCount, heard = polled - 1, watched = polled, levelsSent = polled;
+            bool answered = false;
             Levels levels = null;
             while (!stopping && !paused)
             {
@@ -140,10 +149,10 @@ namespace DacEqSwitcher
                     watched = now;
                 }
                 bool waiting = heard - polled < 0;   // nothing heard since the last question
-                if (waiting && now - polled > NoAnswerMs) throw new TimeoutException("The DAC stopped answering");
+                if (waiting && now - polled > NoAnswerMs) throw answered ? (Exception)new TimeoutException("The DAC stopped answering") : new NoAnswerException();
                 int until = Math.Max(1, every - (now - polled));
                 if (windowOpen) until = Math.Min(until, WatchMs);
-                int count = link.Read(buffer, wake, waiting ? Math.Min(until, NoAnswerMs) : until);
+                int count = link.Read(buffer, wake, waiting ? Math.Min(until, NoAnswerMs - (now - polled) + 1) : until);
 
                 List<Frame> frames = null;
                 for (int at = 0; at + link.ReportLength <= count; at += link.ReportLength)
@@ -159,6 +168,8 @@ namespace DacEqSwitcher
                 if (frames != null)
                 {
                     heard = Environment.TickCount;
+                    if (!answered) link.Answered();
+                    answered = true;
                     main.Post(_ => Received?.Invoke(frames), null);
                 }
                 else if (count > 0 && count < buffer.Length) wake.WaitOne(Environment.TickCount - heard > QuietAfterMs ? QuietReadMs : BusyReadMs);

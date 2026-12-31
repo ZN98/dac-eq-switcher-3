@@ -74,6 +74,9 @@ namespace DacEqSwitcher
             "show", "off", "standby", "remote", "arrow", "rmute", "k1", "k2", "cycOutput", "cycFixed", "cycRoute", "cycFilter", "cycEq", "cycScene"
         };
 
+        /// Which firmware it has. TOPPING Home asks for this too, whatever the firmware.
+        public static byte[] AskFirmware => Frame.Read(Firmware);
+
         public override string VolumeInUse(DacState state) => VolumeSlot(state);
         public static byte[] SelectPeq(int at) => Frame.Write(EqInUse, at);
 
@@ -193,7 +196,7 @@ namespace DacEqSwitcher
             switch (f.Cmd)
             {
                 case Output: return ReadOutput(f, s);
-                case Cycle: if (f.Index == FrameFormat) cycleKnown = (f.Value & 255) == CycleFormat; return cycleKnown && f.Index > 0 && f.Index < cycles.Length && cycles[f.Index] != null && s.Set(cycles[f.Index], v);
+                case Cycle: if (f.Index == FrameFormat) cycleKnown = (f.Value & 255) <= CycleFormat; return cycleKnown && f.Index > 0 && f.Index < cycles.Length && cycles[f.Index] != null && s.Set(cycles[f.Index], v);
                 case Power: return s.Set("busy", v == On || v == Asleep || v == ScreenIsOff ? 0 : 1) | s.Set("power", v == Asleep ? 0 : 1);
                 case Balance: return ReadBalance(s, "bal", v);
                 case OpticalBalance: return ReadBalance(s, "optBal", v);
@@ -240,7 +243,7 @@ namespace DacEqSwitcher
 
         bool ReadOutput(Frame f, DacState s)
         {
-            if (f.Index == FrameFormat) OtherFormat = (f.Value & 255) != OutputFormat;
+            if (f.Index == FrameFormat) OtherFormat = (f.Value & 255) > OutputFormat;
             if (OtherFormat) return false;
             switch (f.Index)
             {

@@ -5,7 +5,7 @@ using System.Linq;
 namespace DacEqSwitcher
 {
     /// Why the DAC can't be used. None: no DAC is plugged in.
-    enum DacProblem { None, NotSupported, InUse, NotRecognized, OldFirmware, NewFirmware }
+    enum DacProblem { None, NotSupported, InUse, NotRecognized, NotAnswering, OldFirmware, NewFirmware }
 
     /// A DAC is plugged in, but can't be controlled now.
     sealed class DacUnavailableException : Exception
@@ -32,12 +32,13 @@ namespace DacEqSwitcher
 
         /// The ones that can control a supported DAC, the best one first. It also has one for media keys. A DX1 II can have its
         /// control under another number, which TOPPING Home accepts for this model only, with exactly this size.
-        public static List<HidInterface> Controls(IEnumerable<HidInterface> all)
+        /// silent: the path of one that was tried and never answered, so that another one gets its turn.
+        public static List<HidInterface> Controls(IEnumerable<HidInterface> all, string silent = null)
         {
             var known = all.Where(i => DacModel.For(i.Product) != null).ToList();
             var usual = known.Where(i => i.UsagePage == Usual && i.InputLength > Frame.Length && i.OutputLength > Frame.Length);
             var other = known.Where(i => DacModel.For(i.Product) is Dx1 && i.UsagePage == OfTheMaker && i.Usage == 1 && i.InputLength == ReportLength && i.OutputLength == ReportLength);
-            return usual.Concat(other).ToList();
+            return usual.Concat(other).OrderBy(i => silent != null && i.Path == silent).ToList();
         }
 
         /// Why none of these can be used.

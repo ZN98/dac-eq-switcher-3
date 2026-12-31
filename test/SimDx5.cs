@@ -46,6 +46,7 @@ namespace DacEqSwitcher.Tests
         /// Someone changes something on the DAC itself.
         public void TurnedTo(int at, uint value) { lock (gate) values[at] = value; }
 
+        public void Answered() { }
         public int ReportLength => 17;
 
         public int Read(byte[] buffer, WaitHandle wake, int timeoutMs)

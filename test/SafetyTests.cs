@@ -166,9 +166,10 @@ namespace DacEqSwitcher.Tests
             Check.Same("1", found(new[] { keys, usual }), "the usual control of a DX1 II");
             Check.Same("FF00", found(new[] { keys, other }), "the other one");
             Check.Same("1 FF00", found(new[] { other, keys, usual }), "the usual one goes first");
+            Check.Same("FF00 1", string.Join(" ", DacFinder.Controls(new[] { usual, other }, usual.Path).Select(i => i.UsagePage.ToString("X"))), "unless it never answered");
             Check.Same("", found(new[] { keys, of("DX1 II", 0xFF00, 2, 17), of("DX1 II", 0xFF00, 1, 65), of("DX5 II", 0xFF00, 1, 17), of("E50 II", 1, 0, 17), of(null, 1, 0, 17) }), "nothing that isn't certain");
-            foreach (var name in new[] { "DX1 II", "DX1\u2161", "TOPPING DX1 II", "Topping DX1-II", "DX1_II" }) Check.That(DacModel.For(name) is Dx1, "the name " + name);
-            Check.That(DacModel.For("DX1") == null && DacModel.For("DX3 Pro+") == null && DacModel.For(null) == null, "other models are not taken for it");
+            foreach (var name in new[] { "DX1 II", "DX1\u2161", "TOPPING DX1 II", "Topping DX1-II", "DX1_II", "DX1\u00B2", "\uFF24\uFF38\uFF11 \uFF29\uFF29" }) Check.That(DacModel.For(name) is Dx1, "the name " + name);
+            Check.That(DacModel.For("DX1") == null && DacModel.For("DX3 Pro+") == null && DacModel.For("DX5 II 2000") == null && DacModel.For(null) == null, "other models are not taken for it");
             Check.Same("None NotRecognized NotRecognized NotSupported", string.Join(" ", DacFinder.ProblemOf(new HidInterface[0]), DacFinder.ProblemOf(new[] { keys }),
                 DacFinder.ProblemOf(new[] { of("E50 II", 1, 0, 17), of(null, 0, 0, 0) }), DacFinder.ProblemOf(new[] { of("E50 II", 1, 0, 17) })), "why there is none");
 
@@ -187,10 +188,8 @@ namespace DacEqSwitcher.Tests
                 t.Sim.Problem = DacProblem.NotSupported;
                 t.App.Start();
                 loop.Until(() => t.App.Dac.Problem == DacProblem.NotSupported);
-                loop.For(300);
-                int looks = t.Sim.Looks;
-                loop.For(3500);
-                Check.Same(looks, t.Sim.Looks, "another model is not looked at again and again");
+                loop.For(10000);
+                Check.That(t.Sim.Looks >= 3 && t.Sim.Looks <= 6, "it is looked for less and less often: " + t.Sim.Looks);
                 t.Sim.Problem = DacProblem.None;
                 t.App.Dac.Look();
                 Check.That(loop.Until(() => t.App.Dac.Known, 3000), "but a DAC that is plugged in is found");
@@ -205,7 +204,7 @@ namespace DacEqSwitcher.Tests
             {
                 t.Sim.OldFirmware = true;
                 t.App.Start();
-                Check.That(loop.Until(() => t.App.Dac.Problem == DacProblem.OldFirmware, 8000) && t.App.Dac.Connected && !t.App.Dac.Known, "firmware that is too old is recognized");
+                Check.That(loop.Until(() => t.App.Dac.Problem == DacProblem.OldFirmware, 14000) && t.App.Dac.Connected && !t.App.Dac.Known, "firmware that is too old is recognized");
                 t.Sim.Unplugged = true;
                 t.App.Dac.Look();
                 Check.That(loop.Until(() => !t.App.Dac.Connected) && t.App.Dac.Problem == DacProblem.None, "nothing is said about it once it is unplugged");
@@ -285,6 +284,32 @@ namespace DacEqSwitcher.Tests
                 Check.That(loop.Until(() => t.App.Dac.State.Has("optMode"), 6000), "and is asked for again");
                 loop.For(9000);
                 Check.Same(2, t.Sim.Greeted, "but not once everything is there");
+            }
+            using (var t = new TestApp(loop, false))
+            {
+                t.Sim.Format = 0x3F01;
+                t.App.Start();
+                Check.That(loop.Until(() => t.App.Dac.Known, 4000), "an earlier format is still used");
+                t.Settle();
+            }
+            using (var t = new TestApp(loop, false))
+            {
+                t.Sim.Deaf = true;
+                t.App.Start();
+                Check.That(loop.Until(() => t.App.Dac.Problem == DacProblem.NotAnswering, 8000), "one that never answers");
+                t.Sim.Deaf = false;
+                Check.That(loop.Until(() => t.App.Dac.Known, 8000) && t.App.Dac.Problem == DacProblem.None, "and works as soon as it does");
+                t.Settle();
+            }
+            using (var t = new TestApp(loop, false))
+            {
+                // plugged in, but Windows said so too early and says nothing more
+                t.Sim.Unplugged = true;
+                t.App.Start();
+                loop.For(500);
+                t.Sim.Unplugged = false;
+                Check.That(loop.Until(() => t.App.Dac.Known, 8000), "a DAC is found although Windows didn't report it");
+                t.Settle();
             }
             using (var t = new TestApp(loop, false))
             {

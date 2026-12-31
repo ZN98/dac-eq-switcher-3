@@ -11,7 +11,7 @@ namespace DacEqSwitcher.Tests
     sealed class SimDac : IDacLink
     {
         const int Output = 0x810A, Cycle = 0x810D;
-        static readonly int[] safeToRead = { Output, 0x7100, 0x1204, 0x1206, 0x1106 };
+        static readonly int[] safeToRead = { Output, 0x7100, 0x1204, 0x1206, 0x1106, 0x8105 };
 
         readonly object gate = new object();
         readonly Queue<byte[]> reports = new Queue<byte[]>();
@@ -178,6 +178,7 @@ namespace DacEqSwitcher.Tests
         public uint Format { set { lock (gate) output[1] = value; } }   // of the outputs and volumes; 2 is the one that is known
         public int Lost;           // a setting it doesn't tell the next time
         public int Greeted;        // how often it was asked for everything
+        public bool Deaf;          // it is there, but never answers
         public bool OldFirmware;   // before 16.01, without this command
         void ReportOutput() { if (!OldFirmware) for (int i = 1; i <= 12; i++) Report(Output, output[i], i, 12); }
 
@@ -212,6 +213,7 @@ namespace DacEqSwitcher.Tests
 
         // -------------------------------------------------------------- IDacLink --
         public int ReportLength => 17;
+        public void Answered() { }
 
         public int Read(byte[] buffer, WaitHandle wake, int timeoutMs)
         {
@@ -231,6 +233,7 @@ namespace DacEqSwitcher.Tests
 
         public void Write(byte[] f)
         {
+            if (Deaf) return;
             if (Unplugged) throw new IOException("The DAC was unplugged");
             int cmd = f[5] << 8 | f[6], index = f[4], count = f[3];
             uint value = (uint)(f[7] << 24 | f[8] << 16 | f[9] << 8 | f[10]);

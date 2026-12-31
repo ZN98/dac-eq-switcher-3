@@ -7,9 +7,9 @@ This version fixes four problems of 3.2. The first one can overwrite Local PEQ p
 - A rule could start for a moment when a backup was restored.
 
 **Connection**
-- The app says why there is no connection: the DAC is not connected, not supported, or in use by another program.
+- The app says why there is no connection: the DAC is not connected, not supported, not answering, or in use by another program.
 - It also says when the firmware is not supported. The DX1 II requires V16.01.23.01 or later.
-- It keeps looking for a DAC that Windows does not recognize completely yet, and the log lists what was found.
+- It keeps looking for the DAC by itself, also if Windows does not report it. The log lists what was found.
 - After the PC wakes from sleep, all settings are read from the DAC again. A setting that the DAC did not report is requested again.
 
 **Improved**

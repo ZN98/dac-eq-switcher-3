@@ -73,6 +73,7 @@ export const idle = {
 const PROBLEMS = {
   NotSupported: ['DAC not supported', 'Not supported'],
   InUse: ['DAC in use by another program', 'In use'],
+  NotAnswering: ['DAC not answering. Unplug it and plug it in again.', 'Not answering'],
   NewFirmware: ['DAC firmware not supported. Update DAC Control.', 'Not supported'],
   OldFirmware: ['DAC firmware not supported. Update it with TOPPING Home.', 'Not supported'],
 };

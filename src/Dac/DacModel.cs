@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Collections.Generic;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace DacEqSwitcher
@@ -110,9 +111,10 @@ namespace DacEqSwitcher
         /// The model for a USB product name, or null if it isn't supported.
         public static DacModel For(string product)
         {
-            string name = Regex.Replace((product ?? "").ToUpperInvariant().Replace("Ⅱ", "II"), "[^A-Z0-9]", "");
-            if (name.Contains("DX1II")) return new Dx1();
-            if (name.Contains("DX5II")) return new Dx5();
+            // FormKC makes plain letters and digits of signs such as a Roman two or a raised 2
+            string name = Regex.Replace((product ?? "").Normalize(NormalizationForm.FormKC).ToUpperInvariant(), "[^A-Z0-9]", "");
+            if (name.Contains("DX1II") || name.Contains("DX12")) return new Dx1();
+            if (name.Contains("DX5II") && !name.Contains("DX5II2000")) return new Dx5();   // that one is another model
             return null;
         }
     }

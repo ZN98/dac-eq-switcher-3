@@ -24,7 +24,7 @@ namespace DacEqSwitcher
 
         readonly DacConnection connection;
         readonly DacState said = new DacState();
-        const int AnswerAllMs = 4000;  // after connecting, for the DAC to tell its settings
+        const int AnswerAllMs = 3000;  // after connecting, for the DAC to tell its settings
         readonly Later settle, fadeStep, resetStep, answerCheck;
         readonly HashSet<(string Key, double Value)> previousVolumes = new HashSet<(string, double)>();
         bool linkAfterFade, linkedByRule;
@@ -103,7 +103,7 @@ namespace DacEqSwitcher
         {
             Model = model;
             Connected = true;
-            Problem = DacProblem.None;
+            if (Problem != DacProblem.NotAnswering) Problem = DacProblem.None;   // until it does
             said.Clear();
             State.Clear();
             own.Clear();
@@ -143,9 +143,15 @@ namespace DacEqSwitcher
                 AskEverything();
                 return;
             }
+            if (!dx1.OtherFormat && ++askedAgain <= MostAskedAgain)
+            {
+                AskEverything();
+                connection.Send("firmware", new[] { Dx1.AskFirmware });
+                return;
+            }
             // Before firmware 16.01 there were other commands for the outputs and volumes. It answers, but never says anything about these.
             Problem = dx1.OtherFormat ? DacProblem.NewFirmware : DacProblem.OldFirmware;
-            Log.Write("DAC: the firmware is not supported");
+            Log.Write("DAC: the firmware is not supported: " + ((uint)said["firmware"]).ToString("X8"));
             Changed?.Invoke(true);
         }
 
@@ -162,6 +168,7 @@ namespace DacEqSwitcher
 
         void OnReceived(List<Frame> frames)
         {
+            if (Problem == DacProblem.NotAnswering || Problem == DacProblem.OldFirmware && said.Has("vol")) Problem = DacProblem.None;
             if (!Connected) return;
             answered = true;
             bool any = false;

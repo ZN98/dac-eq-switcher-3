@@ -87,7 +87,7 @@ namespace DacEqSwitcher
 
         EqPlayback Eq => app.Playback;
 
-        string Away => app.Dac.Problem == DacProblem.NotSupported ? "DAC not supported" : app.Dac.Problem == DacProblem.InUse ? "DAC in use by another program" : app.Dac.Problem == DacProblem.OldFirmware || app.Dac.Problem == DacProblem.NewFirmware ? "DAC firmware not supported" : "DAC not connected";
+        string Away => app.Dac.Problem == DacProblem.NotSupported ? "DAC not supported" : app.Dac.Problem == DacProblem.NotAnswering ? "DAC not answering" : app.Dac.Problem == DacProblem.InUse ? "DAC in use by another program" : app.Dac.Problem == DacProblem.OldFirmware || app.Dac.Problem == DacProblem.NewFirmware ? "DAC firmware not supported" : "DAC not connected";
 
         string Status => (app.Dac.Paused ? "Paused" : app.Dac.Connected && app.Dac.Problem == DacProblem.None ? app.Audio.Model : Away) + ": " + (!Eq.On ? app.Menu.EqSwitch + " off" : Eq.Local ? "Local PEQ profile EQ" + Eq.PeqToUse : "EAPO profile " + EqStore.Title(Eq.Selected));
 
