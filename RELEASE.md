@@ -2,7 +2,7 @@ This version fixes four problems of 3.2. The first one can overwrite Local PEQ p
 
 **Fixed**
 - Restoring a backup with the Local PEQ profiles could store a profile in the wrong slot of the DAC and leave another one unchanged. If a Local PEQ profile was wrong after a backup was restored, restore the backup again with this version.
-- Some DX1 II DACs were not found, although they were connected by USB. This probably affects firmware V16.24.23.24.
+- A DX1 II with firmware V16.24.23.24 was not found, although it was connected by USB.
 - A rule that raised the optical volume while the volumes were linked did not put them back when it ended.
 - A rule could start for a moment when a backup was restored.
 
